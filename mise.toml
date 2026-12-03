@@ -1,0 +1,5 @@
+# Toolchain for Snugcubby, installed with `mise install`.
+# Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
+[tools]
+go = "1.27.4"
+lefthook = "2.2.4"

@@ -1,0 +1,13 @@
+# Git hooks, installed with `lefthook install`.
+# Each command only runs when matching files are staged.
+pre-commit:
+  parallel: true
+  commands:
+    gofmt:
+      glob: "*.go"
+      # Fails on unformatted files and on files gofmt cannot parse.
+      run: out=$(gofmt -l {staged_files}) && [ -z "$out" ] || { echo "$out"; echo "Run gofmt -w on the files above"; exit 1; }
+    go-vet:
+      glob: "*.go"
+      # Vets only the packages being committed, each from its own module.
+      run: scripts/go-vet-staged.sh {staged_files}

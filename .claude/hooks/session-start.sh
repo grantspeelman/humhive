@@ -1,0 +1,44 @@
+#!/bin/bash
+# Installs the toolchain pinned in mise.toml for Claude Code cloud sessions.
+set -euo pipefail
+
+if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
+  exit 0
+fi
+
+cd "${CLAUDE_PROJECT_DIR:?}"
+
+# Install mise with its official installer (into ~/.local/bin) if it is missing.
+# Pinning the version skips the installer's release index on mise.jdx.dev, and
+# the download comes from GitHub; the installer checks its SHA-256 checksum.
+mise_version=2026.12.2
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v mise >/dev/null; then
+  curl -fsSL https://mise.run | MISE_VERSION="$mise_version" MISE_INSTALL_FROM_GITHUB=1 sh
+fi
+
+# Put mise and its shims on PATH for the whole session, once. Done before the
+# installs, so a failed install still leaves mise usable for fixing it.
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  for line in "export PATH=\"$HOME/.local/bin:\$PATH\"" "$(mise activate bash --shims)"; do
+    grep -qxF "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || echo "$line" >> "$CLAUDE_ENV_FILE"
+  done
+fi
+
+# Keep going after a failure so every step gets a chance, then report it.
+status=0
+fail() {
+  echo "session-start: $1" >&2
+  status=1
+}
+
+# mise install is quick (well under a second) and needs no network when the
+# tools are already installed, so it runs every time.
+mise trust --quiet mise.toml || fail "mise trust failed"
+mise install || fail "mise install failed; run 'mise install' to see why"
+
+# Each session starts from a fresh clone, so the git hooks are installed every time.
+# `mise which` works even when another tool failed to install, unlike `mise exec`.
+lefthook=$(mise which lefthook) && "$lefthook" install || fail "lefthook install failed; git hooks are not set up"
+
+exit "$status"
