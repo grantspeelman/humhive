@@ -92,7 +92,7 @@ so strangers can't even find them, let alone attack them.
 ## Read more
 
 The full brainstorm, with the security model, decisions, open risks and the first
-workflow, is in **[IBRAINSTORM.md](IBRAINSTORM.md)**.
+workflow, is in **[BRAINSTORM.md](BRAINSTORM.md)**.
 
 ## License
 
