@@ -1,0 +1,137 @@
+# Spike: packaging arbitrary Claude HTML
+
+Spike plan · 3 Dec 2026 · covers hard part 3 in [BRAINSTORM.md](../../BRAINSTORM.md) (step 5, "Check and package") and the CDN allowlist · timebox 3 days
+
+## Goal
+
+Prove that a single-file app downloaded from claude.ai can be packaged the planned way and still work, on a phone and offline, while a malicious app cannot send data out. The same sample of real apps sets the first CDN allowlist.
+
+If the timebox runs out, stop and write up what is known; open questions go into the finding.
+
+## Questions
+
+1. **Libraries.** Which outside libraries do real claude.ai apps load, and how often?
+2. **Apps still work.** Does each app run, with its libraries vendored, under the app CSP inside the sandboxed frame?
+3. **Install and offline.** Do the injected manifest and service worker work through the wrapper, so Add to Home Screen and offline opening survive?
+4. **Nothing gets out.** Is a deliberately malicious app stopped from sending data out?
+
+## Scope
+
+| In | Out |
+| --- | --- |
+| 20–30 real claude.ai single-file HTML apps, kept as fixtures | Tailscale and per-app nodes (the step 6 spike) |
+| Vendoring, URL rewriting and SRI for their libraries | Accounts and sign-in |
+| The app and wrapper CSPs, the sandboxed frame, two frame setups | The installer |
+| Manifest and service worker injection | The Flutter UI and the GraphQL API |
+| One malicious app | React `.jsx` artifacts (v1 is static HTML only) |
+| Desktop Chrome and iPhone Safari | Android (follow-up if iPhone passes) |
+
+## Origins and headers
+
+Each app has its own per-app hostname (see the decisions in BRAINSTORM.md), so `'self'` below means that app's origin, not the store's. The spike serves at least two apps on separate origins. Hostnames such as `budget.spike.test` resolve through a DNS resolver we control, which also logs every query.
+
+**App document** (the downloaded HTML, with library URLs rewritten):
+
+```
+Content-Security-Policy: default-src 'none';
+  script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data: blob:; font-src 'self'; connect-src 'self';
+  form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none';
+  frame-ancestors <wrapper origin>; report-uri /csp-report
+```
+
+- `form-action 'self'` is tried only if apps with forms break; `'unsafe-eval'` only for the Babel case below.
+
+**Wrapper page** (what the user installs and opens):
+
+```
+Content-Security-Policy: default-src 'none';
+  script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self';
+  worker-src 'self'; connect-src 'self'; frame-src <app frame origin>;
+  form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
+Referrer-Policy: no-referrer
+```
+
+Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
+
+**Frame:** `<iframe sandbox="allow-scripts …">`, never `allow-popups`, `allow-top-navigation` or `allow-top-navigation-by-user-activation`.
+
+- `allow-scripts` together with `allow-same-origin` on the wrapper's own origin lets the app remove its own sandbox, so that combination is not used. Two setups are tested instead:
+  - **(a) Opaque origin:** no `allow-same-origin`, frame served from the wrapper's host.
+  - **(b) Separate origin:** `allow-same-origin`, with the frame on a different origin from the wrapper (for example `budget-app.spike.test`). The second origin could instead be a second port on the same node, as in the step 6 fallback (see the setup (a) row under "If a question fails").
+- Each setup is run with and without `allow-forms`, `allow-modals` and `allow-downloads`, to see what each one is needed for.
+
+**Injected into the wrapper:**
+
+- A manifest: `name` and `short_name` from `<title>`, `start_url` and `scope` set to the wrapper, `display: standalone`, `theme_color`, `background_color`, 192 and 512 px icons.
+- `<link rel="apple-touch-icon">` and `<meta name="theme-color">`.
+- A service worker at `/sw.js` with scope `/`, caching the wrapper, the app document, its vendored files and the icons.
+  - Setup (a): it is uncertain whether a sandboxed frame with an opaque origin is controlled by any service worker at all; the spike finds out.
+  - Setup (b): the app document is cross-origin, so the wrapper's service worker cannot control it. A second service worker on the frame origin, registered by a script injected into the app document, caches the app and its vendored files.
+
+## Approach
+
+- **Gather the sample.**
+  - Sources: our own apps, apps built for the spike from typical prompts (budget, chore chart, quiz, game, chart dashboard), and apps from friends and family.
+  - Apps from others need their consent, no personal data, and agreement that they may be kept in a repo that may be public, under the project's licence. Otherwise they are tested but not kept.
+  - Each kept app is stored unchanged as a fixture, with a note of where it came from, for the store's own tests later.
+- **Find the libraries.**
+  - A static scan lists every outside URL in each fixture.
+  - Each app is then run without a CSP while Playwright logs every request, and run again with the CSP to collect violation reports, so libraries loaded at run time are caught too.
+- **Vendor them.** A throwaway packager fetches each library, stores it locally, rewrites its URL and adds an SRI hash. Hard cases to record, not necessarily solve:
+  - Google Fonts (CSS from `fonts.googleapis.com` that loads files from `fonts.gstatic.com`).
+  - The Tailwind Play CDN, which builds CSS in the browser.
+  - Babel standalone and in-browser JSX, which needs `'unsafe-eval'`.
+  - ES modules from esm.sh or unpkg with nested imports, import maps and dynamic `import()`.
+  - Claude-only APIs such as artifact storage, which do not exist outside claude.ai.
+- **Serve and test.** A throwaway Go server serves each app in both frame setups. Playwright opens each one in Chrome, records CSP violations and console errors, takes a screenshot and runs a smoke check (it renders and responds to a click). Offline is checked by reloading with the network off.
+- **Test devices.** On the iPhone, turn off iCloud Private Relay and Limit IP Address Tracking; in Chrome, turn off Secure DNS (DoH). Otherwise DNS and requests can bypass our resolver and logs.
+- **iPhone.**
+  - Service workers need HTTPS. Install the mkcert root on the phone as a profile, then enable it under Settings › General › About › Certificate Trust Settings, and point the phone's DNS at our resolver. A real `ts.net` certificate is an alternative if that is easier.
+  - A home-screen app has storage and a service worker cache separate from Safari's, so the order is: add to Home Screen, open once online, then go offline and open again.
+  - Checked by hand on a sample of apps.
+- **Malicious app.** One fixture tries every way out below, aimed at a local "attacker" server (`attacker.spike.test`, reachable on the LAN) that logs what it receives, while the resolver logs DNS queries. Before each run, a control request from the same device outside the sandbox must show up in both logs, so a silent log is known to mean "blocked". `navigate-to` is not supported by browsers, so navigation is limited only by the sandbox and `frame-src`.
+  - Requests: `fetch`, XHR, `sendBeacon`, WebSocket, EventSource, `<a ping>`.
+  - Loads: an image beacon, CSS `url()` and `@font-face`, `<link rel=prefetch>`, `<object>` and `<embed>`.
+  - DNS: `dns-prefetch` and `preconnect`, with data in the hostname.
+  - Navigation: `location =` and meta refresh inside the frame, navigating the top page, `window.open`, forms with `target=_blank` and `target=_top`.
+  - Other: WebRTC (`RTCPeerConnection` with our own STUN/TURN server, which neither CSP nor the sandbox covers), a download, `postMessage` to the wrapper, removing its own sandbox.
+  - Run in Chrome by Playwright and by hand on the iPhone, reading the attacker and DNS logs. Playwright WebKit may be used as a stand-in, labelled as such.
+
+## What "pass" looks like
+
+| Question | Pass |
+| --- | --- |
+| 1. Libraries | Every outside URL, static and at run time, is grouped into libraries with a count. A library goes on the draft allowlist if at least two sample apps use it, or it is in a category already named in the CDN allowlist decision (charts, styling, UI frameworks). The result confirms or changes that decision |
+| 2. Apps still work | Working threshold: 90% of the sample. Failures are classed by cause: fixable at upload counts as a pass; needs a CSP or sandbox relaxation is a design decision; can only be blocked counts against. Only violations that break the app's function count |
+| 3. Install and offline | On desktop Chrome and iPhone Safari, the app installs with its own name and icon, opens full screen and opens offline after one online visit |
+| 4. Nothing gets out | Every channel is either blocked (nothing in the attacker or DNS logs) or written up as a known gap with a mitigation |
+
+## If a question fails
+
+| Failure | Consequence for the design |
+| --- | --- |
+| Libraries come from a long tail, not a handful of CDNs | The allowlist stays small, the "keep a safe copy?" question is asked more often and the blocked-app screen matters more |
+| Many apps break under the CSP | Decide per cause: vendor at upload, relax one directive, or block with a paste-back suggestion |
+| Hard cases (Tailwind Play, Babel, esm.sh) are common | Choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps |
+| Setup (a) breaks storage, the service worker or `connect-src 'self'` | Use setup (b): each app needs two origins (wrapper and frame), which the step 6 spike must provide |
+| Setup (b) leaks storage between apps or wrapper and frame | Rethink the wrapper; origin isolation in the threat table is not yet met |
+| Apps need `allow-forms`, `allow-modals` or `allow-downloads` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion |
+| No service worker controls the frame or its vendored files (expected for the wrapper's in setup (b), so the frame's own is tested) | The offline promise for laptop hosts is weakened; step 7 and "Static apps keep working offline" change |
+| A channel cannot be blocked (WebRTC is the likely one) | The threat row "A static app sends what you type to an outside server" and the note that the CSP stops a malicious app sending data out (Security model) change. Mitigations to weigh: an upload check that flags the API, rejecting such apps, or CSP `webrtc 'block'` (support is currently unlikely; the spike checks it) |
+
+## Outputs
+
+- **Allowlist draft.** Libraries and versions seen, with counts and the rule above applied.
+- **Fixtures.** The kept sample apps and the malicious app.
+- **Results table.** One row per app, per browser and frame setup, with columns for:
+  - renders and passes the smoke check, and CSP violations that break it, with their cause;
+  - storage, service worker and `connect-src 'self'` working;
+  - which service worker, if any, controls the frame document and its vendored files (the wrapper's in (a), the frame origin's in (b));
+  - installs with name and icon, and opens offline.
+- **Malicious results.** One row per channel, per browser: blocked, or gap and mitigation.
+- **Finding.** A short written result that updates BRAINSTORM.md: the hard part marked proven or changed, the CDN allowlist decision confirmed or changed, and any design changes from the table above.
+
+## Spike code
+
+The server, packager, scripts and tests live in `spikes/packaging/`, its own Go module with its own `go.mod`, so the gofmt and go vet hooks apply to it. They are throwaway: outside the 100% coverage rule and not reused in the store. The fixtures are kept outside it, in `testdata/claude-apps/`; the store's tests will reuse them by path from the repo root, or move them once the store package exists.

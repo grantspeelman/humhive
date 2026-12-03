@@ -189,7 +189,7 @@ Related write-up: [self-hosting agent-built apps on a Mac mini](https://metedata
 
 ## First workflow: drop an HTML file, open it on a phone
 
-The first build is one loop of seven steps, from installing the store to opening an app on a phone. It must run on Linux (Omarchy) first and Windows second. Three shared steps carry most of the risk, so each gets a spike before the rest is built.
+The first build is one loop of seven steps, from installing the store to opening an app on a phone. It must run on Linux (Omarchy) first and Windows second. Three shared steps carry most of the risk, so each gets a spike before the rest is built (steps 2 and 6 share one).
 
 ```
  Sign-in, packaging and per-app addresses are the hard parts      [!] = hard part, spike first
@@ -240,7 +240,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 1. **Authorising a node per app (step 6).** Every tailnet node needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage.
 2. **HTTPS certificates (step 2).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting.
-3. **Packaging arbitrary Claude HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them. Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the store's own origin. Test this against a set of real claude.ai apps, including whether offline caching and the manifest survive the wrapper.
+3. **Packaging arbitrary Claude HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them. Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's own origin. Test this against a set of real claude.ai apps, including whether offline caching and the manifest survive the wrapper.
 4. **Windows installer trust (step 1, Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
 
 ### What differs on Windows
@@ -299,6 +299,8 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 
 The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing its attempt to send data out is blocked.
 
+Spike code (under `spikes/`) is throwaway and outside the 100% rule; it is never part of the store.
+
 **Playwright and Flutter web:** Flutter web draws onto a canvas, so the test build enables Flutter's accessibility layer (semantics) and every control gets a label. Playwright then finds controls by role and name.
 
 ### Cucumber style
@@ -336,7 +338,7 @@ Feature: Add an app
 
 ## Decisions and next steps
 
-Eight design questions are settled; the first build is the drop page and its checks.
+Eight design questions are settled; the first build is the drop page and its checks, after spikes on packaging and per-app addresses (steps 5 and 6).
 
 | Question | Decision |
 | --- | --- |
@@ -351,8 +353,9 @@ Eight design questions are settled; the first build is the drop page and its che
 
 **Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
 
+- [ ] Spike packaging (step 5): test real claude.ai apps under the CSP and sandboxed frame, and collect the CDN libraries they load to set the first allowlist ([plan](docs/spikes/packaging.md))
+- [ ] Spike a tailnet node per app (step 6, plan to follow; may need two origins per app): a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app; include the step 2 check that MagicDNS and HTTPS certificates are on
 - [ ] Build the drop page: upload, naming, icon, CSP headers and a tailnet node per app
-- [ ] Collect the CDN libraries real claude.ai apps load, to set the first allowlist
 - [ ] Mock up the "this app was blocked" screen and its paste-back-to-Claude suggestion
 - [ ] Prototype the one-install setup and QR phone onboarding
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
