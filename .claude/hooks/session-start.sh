@@ -27,6 +27,10 @@ if ! sha256sum --check --status "$hashes" 2>/dev/null; then
   sha256sum "$PWD/.claude/hooks/session-start.sh" "$PWD/mise.toml" > "$hashes"
 fi
 
+# Install the git hooks from lefthook.yml. Each session starts from a fresh
+# clone, so this runs every time; it is quick.
+"$data_dir/shims/lefthook" install
+
 # Put the pinned tools ahead of the system ones for the whole session.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   echo "export PATH=\"$data_dir/shims:\$PATH\"" >> "$CLAUDE_ENV_FILE"
