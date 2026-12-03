@@ -1,6 +1,6 @@
 # Agent instructions
 
-Snugcubby is a private, safe home for the apps you build with AI. It is in the idea phase with no code yet; read `README.md` and `BRAINSTORM.md` for the idea and plan.
+Snugcubby is a private, safe home for the apps people build with AI. It is in the idea phase with no code yet; read `README.md` and `BRAINSTORM.md` for the idea and plan.
 
 ## Rules
 
