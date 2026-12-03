@@ -2,5 +2,4 @@
 # Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
 [tools]
 go = "1.27.4"
-# From npm because GitHub release downloads are not reachable from cloud sessions.
-"npm:lefthook" = "2.2.4"
+lefthook = "2.2.4"
