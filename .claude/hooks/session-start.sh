@@ -6,7 +6,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
-cd "${CLAUDE_PROJECT_DIR:-.}"
+cd "${CLAUDE_PROJECT_DIR:?}"
 
 # Install mise with its official installer (into ~/.local/bin) if it is missing.
 # Pinning the version skips the installer's release index on mise.jdx.dev, and
@@ -17,24 +17,28 @@ if ! command -v mise >/dev/null; then
   curl -fsSL https://mise.run | MISE_VERSION="$mise_version" MISE_INSTALL_FROM_GITHUB=1 sh
 fi
 
-mise trust --quiet mise.toml
-
-# Run the install only if a listed file has changed since it last succeeded.
-# The hash file lives in mise's data directory, so it disappears with the tools.
-data_dir="${MISE_DATA_DIR:-$HOME/.local/share/mise}"
-hashes="$data_dir/.snugcubby-session-start.sha256"
-if ! sha256sum --check --status "$hashes" 2>/dev/null; then
-  rm -f "$hashes"
-  mise install
-  mkdir -p "$data_dir"
-  sha256sum "$PWD/.claude/hooks/session-start.sh" "$PWD/mise.toml" > "$hashes"
-fi
-
-# Install the git hooks from lefthook.yml. Each session starts from a fresh
-# clone, so this runs every time; it is quick.
-"$data_dir/shims/lefthook" install
-
-# Put the pinned tools ahead of the system ones for the whole session.
+# Put mise and its shims on PATH for the whole session, once. Done before the
+# installs, so a failed install still leaves mise usable for fixing it.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  echo "export PATH=\"$data_dir/shims:\$HOME/.local/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+  for line in "export PATH=\"$HOME/.local/bin:\$PATH\"" "$(mise activate bash --shims)"; do
+    grep -qxF "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || echo "$line" >> "$CLAUDE_ENV_FILE"
+  done
 fi
+
+# Keep going after a failure so every step gets a chance, then report it.
+status=0
+fail() {
+  echo "session-start: $1" >&2
+  status=1
+}
+
+# mise install is quick (well under a second) and needs no network when the
+# tools are already installed, so it runs every time.
+mise trust --quiet mise.toml || fail "mise trust failed"
+mise install || fail "mise install failed; run 'mise install' to see why"
+
+# Each session starts from a fresh clone, so the git hooks are installed every time.
+# `mise which` works even when another tool failed to install, unlike `mise exec`.
+lefthook=$(mise which lefthook) && "$lefthook" install || fail "lefthook install failed; git hooks are not set up"
+
+exit "$status"

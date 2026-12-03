@@ -5,7 +5,9 @@ pre-commit:
   commands:
     gofmt:
       glob: "*.go"
-      run: test -z "$(gofmt -l {staged_files})" || { gofmt -l {staged_files}; echo "Run gofmt -w on the files above"; exit 1; }
+      # Fails on unformatted files and on files gofmt cannot parse.
+      run: out=$(gofmt -l {staged_files}) && [ -z "$out" ] || { echo "$out"; echo "Run gofmt -w on the files above"; exit 1; }
     go-vet:
       glob: "*.go"
-      run: go vet ./...
+      # Vets only the packages being committed, each from its own module.
+      run: scripts/go-vet-staged.sh {staged_files}

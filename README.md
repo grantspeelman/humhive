@@ -35,8 +35,19 @@ Drop in an app, open it on your phone, and only your devices can reach it.
           we are here: thinking, sketching, poking holes
 ```
 
-There is **no code yet** and nothing to install. This repo holds the idea while it
-takes shape. Everything below is a plan, not a promise.
+There is **no code yet**. This repo holds the idea while it takes shape. Everything
+below is a plan, not a promise.
+
+### Developer setup
+
+The toolchain (Go, lefthook) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
+installed, run this once in the repo to install the tools and the git hooks:
+
+```bash
+mise install && mise exec -- lefthook install
+```
+
+Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
 
 ## The idea
 
