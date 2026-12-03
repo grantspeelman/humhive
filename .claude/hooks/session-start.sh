@@ -8,10 +8,13 @@ fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}"
 
-# mise itself comes from npm, because mise.run and GitHub downloads are not
-# reachable from cloud sessions. Go is downloaded from dl.google.com.
+# Install mise with its official installer (into ~/.local/bin) if it is missing.
+# Pinning the version skips the installer's release index on mise.jdx.dev, and
+# the download comes from GitHub; the installer checks its SHA-256 checksum.
+mise_version=2026.12.2
+export PATH="$HOME/.local/bin:$PATH"
 if ! command -v mise >/dev/null; then
-  npm install -g @jdxcode/mise
+  curl -fsSL https://mise.run | MISE_VERSION="$mise_version" MISE_INSTALL_FROM_GITHUB=1 sh
 fi
 
 mise trust --quiet mise.toml
@@ -33,5 +36,5 @@ fi
 
 # Put the pinned tools ahead of the system ones for the whole session.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  echo "export PATH=\"$data_dir/shims:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+  echo "export PATH=\"$data_dir/shims:\$HOME/.local/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
 fi
