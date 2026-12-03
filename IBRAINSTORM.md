@@ -1,0 +1,359 @@
+# Snugcubby — how it works
+
+Brainstorm notes · 3 Dec 2026 · idea phase, nothing here is final
+
+## Overview
+
+Snugcubby is a private, safe home for the apps you build with AI. Drop in an app, open it on your phone, and only your devices can reach it.
+
+Building your own software is now cheap; a personal tool takes an afternoon with an agent. What still puts people off is hosting it safely. Putting apps on a private network (a Tailscale tailnet) instead of the public internet removes the largest class of risk: drive-by scanning and attacks from strangers.
+
+**Who it's for:** people with little technical skill who already build apps on claude.ai and download them as a single HTML file. They should never need to know what GitHub, Docker or a terminal is. More technical users get a second tier for apps with a backend.
+
+**Design goal:** every protection is on by default and invisible. The user sees one drop area, one link and, at most, one plain-English question.
+
+**Guiding principle:** when a choice trades our effort against the user's, we take on the work. A harder build is acceptable if it removes a step, a setting or a concept from the user's path.
+
+## How it works end to end
+
+A user goes from an idea to an app icon on their phone in five steps, with no accounts beyond Tailscale. The screens were mocked up during the brainstorm (home, checking, ready, replace).
+
+1. **Build.** The user builds an app on claude.ai and downloads it as an `.html` file.
+2. **Drop.** They open their Snugcubby page (only reachable on their tailnet) and drop the file onto "Drop an app here" (screen 1).
+3. **Check.** The store reads the file, names it from its `<title>`, makes an icon, and checks what it connects to. Anything it can fix safely is fixed automatically; at most one plain-English question is asked, such as keeping a safe copy of a chart library (screen 2).
+4. **Ready.** The app gets its own private link, a QR code, and a "Who can open it? Just me / Family" toggle (screen 3).
+5. **Install.** On the phone: scan the QR code, then Share → Add to Home Screen. The app opens full screen like any other app.
+
+Dropping a file whose name matches an existing app asks "Replace Budget?". The link stays the same and the old version can be restored for 30 days (screen 4).
+
+## Architecture
+
+One always-on host runs the whole store, and the only way to reach it is over the tailnet.
+
+```
+ Apps are reachable only from inside your tailnet
+
+ ┌─ Your tailnet: only your devices can connect ───────────────────────────┐
+ │                                                                         │
+ │  ┌─ Your devices ──┐                ┌─ Store host (always-on) ────────┐ │
+ │  │                 │                │                                 │ │
+ │  │  Phone          │                │  Snugcubby page                 │ │
+ │  │  opens apps     │                │  upload, naming, icon, checks   │ │
+ │  │                 │ tailnet HTTPS  │                                 │ │
+ │  │  Laptop         │ ─────────────▶ │  Static apps                    │ │
+ │  │  drops in apps  │                │  own hostname each, strict CSP  │ │
+ │  │                 │                │                                 │ │
+ │  └─────────────────┘                │  Backend apps in Docker sbx     │ │
+ │                                     │  microVM each, no outbound net  │ │
+ │                                     └────────────────▲────────────────┘ │
+ └──────────────────────────────────────────────────────┼──────────────────┘
+          ╳ no inbound ports                            │ host pulls new commits (outbound only)
+  ┌───────────────────────┐                ┌────────────┴────────────┐
+  │ Internet              │                │ Git repo                │
+  │ strangers, scanners   │                │ where agents push apps  │
+  └───────────────────────┘                └─────────────────────────┘
+```
+
+The internet cannot open a connection in; the host only makes outbound connections, such as pulling new commits from a git repo.
+
+- **Two tiers.** Static HTML apps (most claude.ai builds) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
+- **Names and access.** Each app gets its own tailnet hostname (for example `budget.your-network.ts.net`) as its own tailnet node, created by the store. Tailscale grants decide who can open each app.
+- **No LAN exposure.** sbx publishes ports on the host's loopback only, so `tailscale serve` is the only route to a backend app.
+
+## Deploy paths
+
+Every way into the store is a pull or happens inside the tailnet, so the store never needs a public endpoint.
+
+| Path | Who uses it | How it reaches the store | Public exposure |
+| --- | --- | --- | --- |
+| Drag-and-drop page | Non-technical users | Browser on a tailnet device uploads to the Snugcubby page | None |
+| Git pull | Agents (claude.ai, Claude Code) and technical users | Agent pushes to a repo; the store host watches it and pulls (poller or self-hosted runner, outbound only) | None |
+| Local MCP via the Claude desktop app | Users chatting with Claude | A deploy MCP server on a tailnet laptop, reached through the desktop app's outbound link | None, but the laptop must be on |
+| Public deploy endpoint | Not planned | An authenticated endpoint exposed with Tailscale Funnel | Yes: deferred |
+
+Whatever the path, the same checks run on the receiving side: naming, the dependency allowlist, the build sandbox and the runtime rules. The store does not trust where code came from; it checks what arrived.
+
+## Security model
+
+The tailnet stops strangers reaching an app; the remaining protections limit what a bad app can do once it is inside. The key point: a static HTML app runs in the user's browser, not on the server, so a server sandbox alone does not protect the user.
+
+| Threat | What stops it |
+| --- | --- |
+| Strangers on the internet find and attack an app | Apps are only reachable on the tailnet; no public ports |
+| A static app sends what you type to an outside server | Strict Content-Security-Policy on every app: `connect-src 'self'`, no external scripts |
+| One app reads another app's saved data | Each app on its own hostname, so the browser isolates its storage |
+| A backend app leaks data or calls home | Runs in a Docker sbx microVM with deny-by-default outbound traffic |
+| A backend app attacks the host or other apps | sbx hypervisor boundary; sandboxes cannot reach each other or the host network |
+| A compromised device on the tailnet reaches everything | Tailscale grants per app (Just me / Family); the store host is tagged so it cannot start connections to your other devices |
+| A malicious app imitates a login page | Not fully preventable; the store never asks for passwords, and the upload check flags forms that post elsewhere |
+
+**If a user's claude.ai session is compromised:** an attacker could get a malicious app built and dropped in. The CSP stops it sending data out, origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risk is misleading content inside that one app.
+
+## Supply chain
+
+The agent never picks dependencies freely: it builds from a small set of approved stacks, the way Omarchy's built-in app skill fixes one stack (C++ and Qt Quick) for desktop apps.
+
+1. **Approved stacks (templates).** Each template fixes the language, UI approach and storage, with a short vetted dependency list pinned in a lockfile and a base image pinned by digest. Stacks with strong standard libraries keep the list short.
+2. **Enforced allowlist.** A deploy check compares the lockfile with the template's allowlist and stops to ask the user if anything new appears. Instructions alone are not enough; the check is what holds.
+3. **Build and run in separate sandboxes.** Builds run in an sbx that can only reach package registries, so install scripts can reach nothing else. The app then runs in a separate sbx with no outbound access, or only the APIs it needs.
+4. **Release-age cooldown.** Templates accept only package versions that have been public for about 7 days, using the minimum-release-age setting in tools such as pnpm, uv and Renovate.
+5. **Static apps: vendor CDN libraries.** Libraries a static app loads from cdnjs or jsDelivr are fetched at upload time from the approved list, pinned with integrity hashes and served locally, so the CSP can block outside scripts entirely.
+6. **Update templates, not apps.** A scheduled job refreshes each template's lockfile, runs a vulnerability scan (for example osv-scanner) and rebuilds. Apps pick up the update on their next redeploy, so there are a handful of baselines to maintain instead of every app.
+
+## UX principles
+
+The UX decides whether anyone uses the store, because the security work is invisible. Each principle below is shown in the mockups.
+
+- **Looks like a phone home screen.** A grid of app icons with names, plus one large drop area. No settings, logs or dashboards on the front page.
+- **Adding an app is one step.** Drop the file; the name comes from its `<title>` and the icon is generated. Both can be edited later.
+- **Feels like a real app.** The store injects a web manifest, so "Add to Home Screen" installs each app with its own icon, full screen.
+- **Mistakes are easy to undo.** Replacing an app keeps its link and keeps the old version for 30 days.
+- **Warnings are yes/no questions in plain English.** For example: "This app wants to load a chart tool from the internet. Keep a safe copy?" Problems the user cannot fix come with a suggestion they can paste back into Claude.
+- **Sharing is one toggle.** "Who can open this? Just me / Family" maps to Tailscale grants behind the scenes.
+- **The phone is the main screen.** Every ready app shows a QR code so the user can open it on their phone straight away.
+
+## Setup and onboarding
+
+Setup is the hardest part of the experience, so the target is one install command plus one QR code.
+
+1. **A host.** Any always-on machine: a mini PC, an old laptop or a small server. It runs Snugcubby, the static app server and, for backend apps, Docker Sandboxes.
+2. **Tailscale on the host.** The installer joins the host to the user's tailnet and tags it, so it can serve apps but not start connections to other devices.
+3. **The phone joins.** The store shows a "scan this to add your phone" QR code that leads to the Tailscale app and sign-in.
+4. **Done.** Snugcubby opens at its tailnet address and shows the empty home screen with the drop area.
+
+**Platform notes for Docker Sandboxes:** `sbx` installs on macOS, Windows and Ubuntu. Long-running apps are supported with `sbx run --detach`, and published ports bind to the host's loopback, so `tailscale serve` is the only way in. Building custom sbx templates needs Docker Desktop, which is awkward on a headless Linux host; templates could be built elsewhere and pulled from a registry.
+
+## Making the network parts simple
+
+The goal is that a user meets the word "Tailscale" once, during setup, and never has to think about it again. The store drives every step and checks each one worked.
+
+### Setting up the host
+
+- **One installer per platform.** A Mac app, a Windows app and a Linux script. Each installs everything, then opens a browser for a single sign-in with an account the user already has (Google, Apple, Microsoft).
+- **Decision: Tailscale is built into the store.** With Tailscale's Go library (tsnet), the store joins the tailnet itself, so the host needs no separate Tailscale app and setup is one install plus one sign-in. More work for us, one less thing for the user. This also gives each app its own HTTPS name. TSLink already works this way.
+- **A setup checklist the store verifies.** "Store is online ✓ · Phone connected ✓ · First app added ✓", each ticked by the store, not by the user.
+
+### Adding a phone or laptop
+
+1. The store shows an "Add your phone" screen with a QR code.
+2. The QR code opens a short page with the Tailscale app link for that phone (App Store or Google Play) and the instruction to sign in with the same account.
+3. The store detects the new device and ticks it off, then shows the next step.
+4. **Make it always connected.** On iPhone, turn on Tailscale's VPN On Demand; it can connect automatically when the phone opens any `*.ts.net` address, so tapping an app icon is enough. On Android, use the system's Always-on VPN setting. The setup page shows the exact taps for each.
+
+A laptop follows the same flow with the desktop Tailscale app.
+
+### Family and friends
+
+| Situation | Tailscale feature | What they see |
+| --- | --- | --- |
+| Family who use your apps | Share the store host with them (a link, single-use or reusable, expires after 30 days if unused) | Only the store, nothing else on your network |
+| A household that shares one network | Invite them to your tailnet | Everything their access rules allow |
+| Your brother runs his own store | He shares his store host with you | His store, alongside your own |
+
+Sharing the host is the default: it is the narrowest access and needs no rules to be written.
+
+### When the store runs on a laptop
+
+Many users will run the store on a laptop that sleeps. The design handles that rather than requiring an always-on machine.
+
+- **Static apps keep working offline.** The store adds a service worker to each app, so once it is on the phone's home screen it opens even while the laptop is asleep. The laptop is only needed to add or update apps.
+- **Data stays on each device.** An offline app saves to that phone's browser storage, so a budget on the phone and on the laptop are separate copies until a sync design exists.
+- **Friendly offline screens.** Backend apps need the host awake. If it is not, the cached app shows "Budget's computer is asleep" instead of a browser error. If Tailscale itself is off, it says how to turn it back on.
+- **Keep awake while plugged in.** The laptop installer offers this as one setting.
+- **Moving to an always-on box later.** A "Move my store" option copies apps to a new host and keeps their links.
+
+### Opening apps from the phone
+
+- **QR code once, home screen icon forever.** After the first scan, the user only taps the icon.
+- **The store is an app too.** The store installs to the home screen as a launcher, so every app is one tap away, plus an "Add to Home Screen" guide with pictures for iPhone and Android.
+- **Links never change.** Each app keeps its `ts.net` name across updates, moves and replacements, so icons keep working.
+
+Sources: [Tailscale VPN On Demand](https://tailscale.com/docs/features/client/ios-vpn-on-demand), [sharing a machine](https://tailscale.com/docs/features/sharing), [inviting vs sharing](https://tailscale.com/docs/reference/inviting-vs-sharing).
+
+## Prior art and building blocks
+
+No existing product combines tailnet-only access, sandboxed runtimes, a supply-chain gate and a non-technical upload flow; the pieces exist separately.
+
+| Project | What it does | What we take from it |
+| --- | --- | --- |
+| [TSLink](https://mcpservers.org/servers/tslink-md) | Private per-app addresses on a tailnet, a portal, CLI and MCP for agents | Closest match; access layer only, no install or isolation |
+| [Ambit](https://www.skills.sh/toxicpine/ambit-skills/ambit-mcp) | Agent deploys to private networks on Fly.io | The "private by construction" rule: no option to go public |
+| [Tailscale Services](https://tailscale.com/blog/services-ga) | Stable name and virtual IP per service, generally available since Feb 2026 | One name per app, independent of the host |
+| [TSDProxy](https://almeidapaulopt.github.io/tsdproxy/docs/faq/) | Puts labelled Docker containers on a tailnet | A lighter option for plain containers |
+| [Tailscale skill](https://tailscale.com/docs/features/tailscale-skill) | Reference material for coding agents (alpha) | Useful context for the deploy skill; gives no access itself |
+| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security/isolation/) | MicroVM per sandbox, deny-by-default egress, private Docker engine | Runtime for backend apps |
+| Umbrel, Runtipi, CasaOS, Cosmos | Home-server app stores for existing open-source apps | The home-screen and app-store feel |
+| Coolify, Dokploy | Self-hosted Heroku-style PaaS | Deploy ergonomics; not built for agents or isolation |
+
+Related write-up: [self-hosting agent-built apps on a Mac mini](https://metedata.substack.com/p/016-my-personal-software-journey).
+
+## First workflow: drop an HTML file, open it on a phone
+
+The first build is one loop of seven steps, from installing the store to opening an app on a phone. It must run on Linux (Omarchy) first and Windows second. Three shared steps carry most of the risk, so each gets a spike before the rest is built.
+
+```
+ Sign-in, packaging and per-app addresses are the hard parts      [!] = hard part, spike first
+
+ SHARED STEPS                                  LINUX (OMARCHY)            WINDOWS
+ ┌──────────────────────────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
+ │ 1. Install the store                 │     │ Install script or    │   │ [!] Signed installer so  │
+ │ One app with Tailscale built in      │     │ AUR package; runs as │   │ SmartScreen doesn't warn;│
+ │ (tsnet). No separate Tailscale.      │     │ a systemd user svc   │   │ runs as a tray app       │
+ └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
+ ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
+ │ 2. Sign in once                  [!] │     │ Opens the default    │   │ Opens the default        │
+ │ Browser sign-in, then check MagicDNS │     │ browser via xdg-open │   │ browser                  │
+ │ and HTTPS certificates are on        │     │                      │   │                          │
+ └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
+ ┌──────────────────▼───────────────────┐
+ │ 3. Add your phone                    │       same on both               same on both
+ │ QR code, Tailscale app, same sign-in,│
+ │ then VPN On Demand / Always-on VPN   │
+ └──────────────────┬───────────────────┘
+ ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
+ │ 4. Drop an app                       │     │ Store page in the    │   │ Also drag onto the tray  │
+ │ Drag the .html from Downloads onto   │     │ browser              │   │ icon, or right-click a   │
+ │ the store page                       │     │                      │   │ file › Add to Snugcubby  │
+ └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
+ ┌──────────────────▼───────────────────┐
+ │ 5. Check and package             [!] │       same on both               same on both
+ │ Name, icon, vendor CDN libs with SRI,│
+ │ inject CSP, manifest, service worker,│
+ │ wrap the app in a sandboxed frame    │
+ └──────────────────┬───────────────────┘
+ ┌──────────────────▼───────────────────┐
+ │ 6. Give it an address            [!] │       same on both               same on both
+ │ A tailnet node per app with its own  │
+ │ HTTPS certificate; each new node     │
+ │ must be authorised, no new sign-in   │
+ └──────────────────┬───────────────────┘
+ ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
+ │ 7. Open it on the phone              │     │ Laptop asleep: saved │   │ Offers keep-awake while  │
+ │ Scan the QR code, Add to Home Screen;│     │ apps still open      │   │ plugged in               │
+ │ the app keeps working offline        │     │                      │   │                          │
+ └──────────────────────────────────────┘     └──────────────────────┘   └──────────────────────────┘
+```
+
+Most of the work is the same on both platforms; Windows adds work in installation, not in how apps are handled.
+
+### The hard parts, and how to prove them
+
+1. **Authorising a node per app (step 6).** Every tailnet node needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage.
+2. **HTTPS certificates (step 2).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting.
+3. **Packaging arbitrary Claude HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them. Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the store's own origin. Test this against a set of real claude.ai apps, including whether offline caching and the manifest survive the wrapper.
+4. **Windows installer trust (step 1, Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
+
+### What differs on Windows
+
+- **Install:** a signed installer and a tray app that starts with Windows, instead of a script and a systemd user service.
+- **Adding apps:** the same store page, plus dropping a file on the tray icon or right-click › Add to Snugcubby, since that is how Windows users expect to send a file somewhere.
+- **Sleep:** an offer to keep the laptop awake while plugged in. On both platforms, apps saved to the phone still open while the host sleeps.
+- **Everything else**, including the phone, packaging and addresses, is identical, because the store and its built-in Tailscale are the same program on both.
+
+## Code design
+
+The store is two programs sharing one GraphQL schema: a Go backend that runs as a background service, and a Flutter app that is only a client of it. Every line of code is covered by tests, with external services replaced by fakes at every test level.
+
+### Shape
+
+- **Backend (Go).** Runs as a service that starts at login (systemd user service on Linux, startup task on Windows). It owns the store, Tailscale (tsnet) and the app server, so apps stay online when the window is closed.
+- **Frontend (Flutter).** The desktop app with the tray icon, for Linux and Windows now and Mac later. A phone management app later is just another client of the same API.
+- **One GraphQL API for every client.** The desktop app, a future phone app, Cucumber and the end-to-end tests all call the same schema at the same endpoint. No client gets tailored queries.
+- **Access by Tailscale identity.** Every request is identified by the caller's tailnet identity (WhoIs); there are no passwords or tokens.
+- **Uploads and progress.** HTML files arrive through the GraphQL multipart upload spec (an `Upload` scalar). The checking screen gets live progress through GraphQL subscriptions.
+
+### Libraries
+
+| Concern | Choice | Why |
+| --- | --- | --- |
+| GraphQL server | gqlgen, schema-first | One `schema.graphql` is the contract; Go code is generated from it |
+| Typed client | Flutter GraphQL codegen from the same schema | Type checks on both sides of the API |
+| Database | modernc.org/sqlite | Pure Go (no C compiler, easy Windows builds); in-memory mode for tests |
+| Cucumber | godog | Runs in-process under `go test`, so its coverage counts |
+| Branch coverage | gobco (or similar) in CI | Go's own tool measures statements only |
+| End-to-end | Playwright against the Flutter web build | Drives the real UI, backend and mock services together |
+
+### Hexagonal layout
+
+The core holds the domain logic, the GraphQL layer and SQLite. App files are stored as SQLite blobs, so the filesystem is not an external service and tests get storage in memory. Everything else sits behind a port with a real adapter and a fake.
+
+| Port | Real adapter | Fake (Cucumber) | Mock service (end-to-end) |
+| --- | --- | --- | --- |
+| Tailnet: a node per app, certificates | tsnet | In-memory fake | Tailscale test control server, wrapped with a control API |
+| Identity: who is calling | Tailscale WhoIs | "Given I am signed in as Gman" | Identities added through the mock's control API |
+| CDN fetcher | HTTPS client | Canned library files | Mock CDN serving files set through its control API |
+| Clock and IDs | System | Fixed values, for repeatable tests | Fixed values |
+
+Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake.
+
+### Testing levels
+
+| Level | What it proves | Runs against | Coverage bar |
+| --- | --- | --- | --- |
+| Unit (Go) | Each part, including the real adapters and app serving (headers, sandboxed frame, offline files) | Test doubles, local test servers | 100% statements and branches |
+| Cucumber (godog) | Every business scenario, through the GraphQL API | Real core, in-memory SQLite, fakes | Counts toward the 100% |
+| Flutter widget tests | Every screen | A fake GraphQL client generated from the schema | 100% lines |
+| End-to-end (Playwright) | 5–8 core workflows across UI, backend and served apps in a real browser | Flutter web build, real backend, mock services | Workflows, not coverage |
+| Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Snugcubby | Desktop build | The shell-only features |
+| Mock services (Go) | The mocks behave as their control API promises | Unit tests | 100% statements and branches |
+
+The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing its attempt to send data out is blocked.
+
+**Playwright and Flutter web:** Flutter web draws onto a canvas, so the test build enables Flutter's accessibility layer (semantics) and every control gets a label. Playwright then finds controls by role and name.
+
+### Cucumber style
+
+Feature files describe behaviour in the store's own language, one behaviour per scenario, with no GraphQL, HTTP or database details in them. Step definitions call the real GraphQL handler in-process.
+
+```gherkin
+Feature: Add an app
+  So that I can use apps I built with Claude on my phone,
+  I want to add them to my Snugcubby.
+
+  Background:
+    Given I am signed in as "Gman"
+
+  Scenario: A new app gets its own private address
+    When I add the app "budget.html" titled "Budget"
+    Then "Budget" is listed in my apps
+    And "Budget" has its own private address
+
+  Scenario: An app that loads an approved library gets a safe copy
+    Given "Chart.js 4.4" is an approved library
+    When I add an app that loads "Chart.js 4.4" from the internet
+    Then I am asked whether to keep a safe copy of "Chart.js 4.4"
+
+  Scenario: An app that loads an unapproved library is blocked
+    When I add an app that loads "unknown-tracker.js" from the internet
+    Then the app is not added
+    And I am told which library was blocked
+```
+
+### Risks to prove first
+
+- **Mock Tailscale.** End-to-end with the real tsnet adapter depends on wrapping Tailscale's test control server as a mock service. If that proves impractical, end-to-end runs with the fake tailnet adapter instead.
+- **100% on real adapters.** Cucumber only sees fakes, so the tsnet and HTTP adapters need their own tests: the fetcher against a local test server, tsnet against the test control server.
+
+## Decisions and next steps
+
+Eight design questions are settled; the first build is the drop page and its checks.
+
+| Question | Decision |
+| --- | --- |
+| Who owns a store | One store per household; other households run their own and share apps across |
+| v1 scope | Static HTML apps only; backend apps in Docker sbx come in a later version |
+| Tailscale on the host | Built into the store (tsnet); no separate Tailscale app |
+| App addresses | A tailnet node per app, each with its own HTTPS name |
+| CDN allowlist | Measure what real claude.ai apps load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
+| App data | Browser storage only in v1: each device keeps its own copy, no sync or backups |
+| Deploy paths | Pull or inside the tailnet only; no public endpoint |
+| First build | The drop page and its checks |
+
+**Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
+
+- [ ] Build the drop page: upload, naming, icon, CSP headers and a tailnet node per app
+- [ ] Collect the CDN libraries real claude.ai apps load, to set the first allowlist
+- [ ] Mock up the "this app was blocked" screen and its paste-back-to-Claude suggestion
+- [ ] Prototype the one-install setup and QR phone onboarding
+- [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
+- [ ] Later: agent deploy skill (git pull), backend tier in sbx, data sync and backups
