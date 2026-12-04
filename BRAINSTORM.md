@@ -8,7 +8,7 @@ Snugcubby is a private, safe home for the apps you build with AI. Drop in an app
 
 Building your own software is now cheap; a personal tool takes an afternoon with an agent. What still puts people off is hosting it safely. Putting apps on a private network (a Tailscale tailnet) instead of the public internet removes the largest class of risk: drive-by scanning and attacks from strangers.
 
-**Who it's for:** people with little technical skill who already build apps on claude.ai and download them as a single HTML file. They should never need to know what GitHub, Docker or a terminal is. More technical users get a second tier for apps with a backend.
+**Who it's for:** people with little technical skill who already build apps on claude.ai, or another assistant such as ChatGPT or Grok, and download them as a single HTML file. The store checks the file the same way whichever assistant built it. They should never need to know what GitHub, Docker or a terminal is. More technical users get a second tier for apps with a backend.
 
 **Design goal:** every protection is on by default and invisible. The user sees one drop area, one link and, at most, one plain-English question.
 
@@ -18,7 +18,7 @@ Building your own software is now cheap; a personal tool takes an afternoon with
 
 A user goes from an idea to an app icon on their phone in five steps, with no accounts beyond Tailscale. The screens were mocked up during the brainstorm (home, checking, ready, replace).
 
-1. **Build.** The user builds an app on claude.ai and downloads it as an `.html` file. If the user has added the Snugcubby build skill (see Supply chain), it helps the agent build the app to the store's rules from the start.
+1. **Build.** The user builds an app on claude.ai, or another assistant such as ChatGPT or Grok, and downloads it as an `.html` file. If the user has added the Snugcubby build skill (see Supply chain), it helps the agent build the app to the store's rules from the start.
 2. **Drop.** They open their Snugcubby page (only reachable on their tailnet) and drop the file onto "Drop an app here" (screen 1).
 3. **Check.** The store reads the file, names it from its `<title>`, makes an icon, and checks what it connects to. Anything it can fix safely is fixed automatically; at most one plain-English question is asked, such as keeping a safe copy of a chart library (screen 2).
 4. **Ready.** The app gets its own private link, a QR code, and a "Who can open it? Just me / Family" toggle (screen 3).
@@ -56,7 +56,7 @@ One always-on host runs the whole store, and the only way to reach it is over th
 
 The internet cannot open a connection in; the host only makes outbound connections, such as pulling new commits from a git repo.
 
-- **Two tiers.** Static HTML apps (most claude.ai builds) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
+- **Two tiers.** Static HTML apps (most AI-built apps) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
 - **Names and access.** Each app gets its own tailnet hostname (for example `budget.your-network.ts.net`) as its own tailnet node, created by the store. Tailscale grants decide who can open each app.
 - **No LAN exposure.** sbx publishes ports on the host's loopback only, so `tailscale serve` is the only route to a backend app.
 
@@ -87,7 +87,7 @@ The tailnet stops strangers reaching an app; the remaining protections limit wha
 | A compromised device on the tailnet reaches everything | Tailscale grants per app (Just me / Family); the store host is tagged so it cannot start connections to your other devices |
 | A malicious app imitates a login page | Not fully preventable; the store never asks for passwords, and the upload check flags forms that post elsewhere |
 
-**If a user's claude.ai session is compromised:** an attacker could get a malicious app built and dropped in. The CSP stops it sending data out, origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risk is misleading content inside that one app.
+**If a user's AI assistant account is compromised:** an attacker could get a malicious app built and dropped in. The CSP stops it sending data out, origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risk is misleading content inside that one app.
 
 ## Supply chain
 
@@ -102,7 +102,7 @@ The agent never picks dependencies freely: it builds from a small set of approve
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
 
-**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai is still open.
+**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
 
 ## UX principles
 
@@ -244,7 +244,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 1. **Authorising a node per app (step 6).** Every tailnet node needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage.
 2. **HTTPS certificates (step 2).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting.
-3. **Packaging arbitrary Claude HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them. Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's own origin. Test this against a set of real claude.ai apps, including whether offline caching and the manifest survive the wrapper.
+3. **Packaging arbitrary AI-built HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them. Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's own origin. Test this against a set of real apps from claude.ai, ChatGPT and Grok, including whether offline caching and the manifest survive the wrapper.
 4. **Windows installer trust (step 1, Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
 
 ### What differs on Windows
@@ -350,14 +350,14 @@ Eight design questions are settled; the first build is the drop page and its che
 | v1 scope | Static HTML apps only; backend apps in Docker sbx come in a later version |
 | Tailscale on the host | Built into the store (tsnet); no separate Tailscale app |
 | App addresses | A tailnet node per app, each with its own HTTPS name |
-| CDN allowlist | Measure what real claude.ai apps load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
+| CDN allowlist | Measure what real apps from claude.ai, ChatGPT and Grok load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
 | App data | Browser storage only in v1: each device keeps its own copy, no sync or backups |
 | Deploy paths | Pull or inside the tailnet only; no public endpoint |
 | First build | The drop page and its checks |
 
 **Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
 
-- [ ] Spike packaging (step 5): test real claude.ai apps under the CSP and sandboxed frame, and collect the CDN libraries they load to set the first allowlist ([plan](docs/spikes/packaging.md))
+- [ ] Spike packaging (step 5): test real apps from claude.ai, ChatGPT and Grok under the CSP and sandboxed frame, and collect the CDN libraries they load to set the first allowlist ([plan](docs/spikes/packaging.md))
 - [ ] Write the build skill and starter HTML file from the packaging spike's findings (approved library list, CSP, sandbox limits)
 - [ ] Spike a tailnet node per app (step 6, plan to follow; may need two origins per app): a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app; include the step 2 check that MagicDNS and HTTPS certificates are on
 - [ ] Build the drop page: upload, naming, icon, CSP headers and a tailnet node per app

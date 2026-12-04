@@ -60,7 +60,7 @@ it keeps them on your own private network (a [Tailscale](https://tailscale.com) 
 so strangers can't even find them, let alone attack them.
 
 ```
-   claude.ai              your computer                your phone
+  AI assistant            your computer                your phone
   ┌───────────┐  .html  ┌──────────────┐   private   ┌─────────────┐
   │  build an │ ──────▶ │  Snugcubby   │ ──────────▶ │  tap icon,  │
   │    app    │  drop   │  checks it   │    link     │  it opens   │
@@ -71,7 +71,7 @@ so strangers can't even find them, let alone attack them.
 
 ## How it should feel
 
-1. **Build** an app on claude.ai and download it as a single `.html` file.
+1. **Build** an app on claude.ai (or ChatGPT, Grok) and download it as a single `.html` file.
 2. **Drop** it onto your Snugcubby.
 3. **Answer at most one plain-English question**, like *"This app wants to load a chart
    tool from the internet. Keep a safe copy?"*

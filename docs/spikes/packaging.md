@@ -1,16 +1,16 @@
-# Spike: packaging arbitrary Claude HTML
+# Spike: packaging arbitrary AI-built HTML
 
 Spike plan · 3 Dec 2026 · covers hard part 3 in [BRAINSTORM.md](../../BRAINSTORM.md) (step 5, "Check and package") and the CDN allowlist · timebox 3 days
 
 ## Goal
 
-Prove that a single-file app downloaded from claude.ai can be packaged the planned way and still work, on a phone and offline, while a malicious app cannot send data out. The same sample of real apps sets the first CDN allowlist.
+Prove that a single-file app downloaded from claude.ai, ChatGPT or Grok can be packaged the planned way and still work, on a phone and offline, while a malicious app cannot send data out. The same sample of real apps sets the first CDN allowlist.
 
 If the timebox runs out, stop and write up what is known; open questions go into the finding.
 
 ## Questions
 
-1. **Libraries.** Which outside libraries do real claude.ai apps load, and how often?
+1. **Libraries.** Which outside libraries do real apps from claude.ai, ChatGPT and Grok load, and how often?
 2. **Apps still work.** Does each app run, with its libraries vendored, under the app CSP inside the sandboxed frame?
 3. **Install and offline.** Do the injected manifest and service worker work through the wrapper, so Add to Home Screen and offline opening survive?
 4. **Nothing gets out.** Is a deliberately malicious app stopped from sending data out?
@@ -19,7 +19,7 @@ If the timebox runs out, stop and write up what is known; open questions go into
 
 | In | Out |
 | --- | --- |
-| 20–30 real claude.ai single-file HTML apps, kept as fixtures | Tailscale and per-app nodes (the step 6 spike) |
+| 20–30 real single-file HTML apps from claude.ai, ChatGPT and Grok, kept as fixtures | Tailscale and per-app nodes (the step 6 spike) |
 | Vendoring, URL rewriting and SRI for their libraries | Accounts and sign-in |
 | The app and wrapper CSPs, the sandboxed frame, two frame setups | The installer |
 | Manifest and service worker injection | The Flutter UI and the GraphQL API |
@@ -59,7 +59,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 - `allow-scripts` together with `allow-same-origin` on the wrapper's own origin lets the app remove its own sandbox, so that combination is not used. Two setups are tested instead:
   - **(a) Opaque origin:** no `allow-same-origin`, frame served from the wrapper's host.
   - **(b) Separate origin:** `allow-same-origin`, with the frame on a different origin from the wrapper (for example `budget-app.spike.test`). The second origin could instead be a second port on the same node, as in the step 6 fallback (see the setup (a) row under "If a question fails").
-- Each setup is run with and without `allow-forms`, `allow-modals` and `allow-downloads`, to see what each one is needed for.
+- Each setup is run with and without `allow-forms`, `allow-modals` and `allow-downloads`, to see what each one is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
 
 **Injected into the wrapper:**
 
@@ -72,7 +72,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 ## Approach
 
 - **Gather the sample.**
-  - Sources: our own apps, apps built for the spike from typical prompts (budget, chore chart, quiz, game, chart dashboard), and apps from friends and family.
+  - Sources: the five [sample prompts](prompts/README.md) (todo list, budget tracker, habit tracker, quiz, recipe book), sent unchanged to each assistant with no help from us; our own apps; and apps from friends and family.
   - Apps from others need their consent, no personal data, and agreement that they may be kept in a repo that may be public, under the project's licence. Otherwise they are tested but not kept.
   - Each kept app is stored unchanged as a fixture, with a note of where it came from, for the store's own tests later.
 - **Find the libraries.**
@@ -83,7 +83,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - The Tailwind Play CDN, which builds CSS in the browser.
   - Babel standalone and in-browser JSX, which needs `'unsafe-eval'`.
   - ES modules from esm.sh or unpkg with nested imports, import maps and dynamic `import()`.
-  - Claude-only APIs such as artifact storage, which do not exist outside claude.ai.
+  - Assistant-only APIs such as Claude's artifact storage, which do not exist outside the assistant.
 - **Serve and test.** A throwaway Go server serves each app in both frame setups. Playwright opens each one in Chrome, records CSP violations and console errors, takes a screenshot and runs a smoke check (it renders and responds to a click). Offline is checked by reloading with the network off.
 - **Test devices.** On the iPhone, turn off iCloud Private Relay and Limit IP Address Tracking; in Chrome, turn off Secure DNS (DoH). Otherwise DNS and requests can bypass our resolver and logs.
 - **iPhone.**
@@ -135,4 +135,4 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 
 ## Spike code
 
-The server, packager, scripts and tests live in `spikes/packaging/`, its own Go module with its own `go.mod`, so the gofmt and go vet hooks apply to it. They are throwaway: outside the 100% coverage rule and not reused in the store. The fixtures are kept outside it, in `testdata/claude-apps/`; the store's tests will reuse them by path from the repo root, or move them once the store package exists.
+The server, packager, scripts and tests live in `spikes/packaging/`, its own Go module with its own `go.mod`, so the gofmt and go vet hooks apply to it. They are throwaway: outside the 100% coverage rule and not reused in the store. The fixtures are kept outside it, in `testdata/sample-apps/`; the store's tests will reuse them by path from the repo root, or move them once the store package exists.
