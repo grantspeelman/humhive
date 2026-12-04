@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Monthly Budget</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #fff; --ink: #2b2b33; --muted: #8a8a96;
+    --accent: #5b7cfa; --line: #ececf1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 460px; margin: 0 auto; display: grid; gap: 14px; }
+  .card {
+    background: var(--card); border-radius: 18px; padding: 16px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.05);
+  }
+  .month {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .month h1 { font-size: 1.15rem; margin: 0; }
+  .month button {
+    border: none; background: var(--bg); width: 38px; height: 38px;
+    border-radius: 50%; font-size: 1.1rem; cursor: pointer; color: var(--ink);
+  }
+  .total { text-align: center; padding: 6px 0 2px; }
+  .total small { color: var(--muted); display: block; }
+  .total strong { font-size: 2.2rem; }
+  form { display: grid; gap: 10px; }
+  .row { display: flex; gap: 10px; }
+  input, select {
+    width: 100%; font-size: 16px; padding: 12px; border-radius: 12px;
+    border: 1.5px solid var(--line); background: #fff; color: var(--ink);
+    font-family: inherit;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .add {
+    border: none; background: var(--accent); color: #fff; font-size: 1rem;
+    font-weight: 600; padding: 13px; border-radius: 12px; cursor: pointer;
+  }
+  .add:active { transform: scale(.98); }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  .chart-area { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .pie {
+    width: 180px; height: 180px; border-radius: 50%; position: relative;
+    background: var(--line);
+  }
+  .pie::after {
+    content: ""; position: absolute; inset: 38px; background: var(--card);
+    border-radius: 50%;
+  }
+  .legend { width: 100%; display: grid; gap: 8px; }
+  .legend div { display: flex; align-items: center; gap: 8px; font-size: .95rem; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .legend .name { flex: 1; }
+  .legend .pct { color: var(--muted); font-size: .85rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; gap: 10px; padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  li:last-child { border-bottom: none; }
+  li .info { flex: 1; min-width: 0; }
+  li .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li .meta { color: var(--muted); font-size: .8rem; }
+  li .amt { font-weight: 600; }
+  li .del {
+    border: none; background: none; color: var(--muted); font-size: 1.2rem;
+    cursor: pointer; padding: 6px;
+  }
+  .empty { color: var(--muted); text-align: center; padding: 10px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <div class="month">
+      <button id="prev" aria-label="Previous month">‹</button>
+      <h1 id="monthLabel"></h1>
+      <button id="next" aria-label="Next month">›</button>
+    </div>
+    <div class="total">
+      <small>Spent this month</small>
+      <strong id="total">£0.00</strong>
+    </div>
+  </div>
+
+  <form class="card" id="form">
+    <input id="note" type="text" placeholder="What was it? (e.g. Lunch)" maxlength="60" required>
+    <div class="row">
+      <input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="£ Amount" required>
+      <select id="cat"></select>
+    </div>
+    <input id="date" type="date" required>
+    <button class="add" type="submit">Add spending</button>
+  </form>
+
+  <div class="card">
+    <h2>Where it's going</h2>
+    <div class="chart-area">
+      <div class="pie" id="pie"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>This month's spending</h2>
+    <ul id="list"></ul>
+  </div>
+
+</div>
+
+<script>
+const CATS = {
+  Food:      { color: "#ff8a5b", icon: "🍎" },
+  Bills:     { color: "#5b7cfa", icon: "🧾" },
+  Fun:       { color: "#c77dff", icon: "🎉" },
+  Transport: { color: "#2ec4b6", icon: "🚌" },
+  Other:     { color: "#f2b134", icon: "✨" }
+};
+const KEY = "simple-budget-entries";
+
+let entries = [];
+try { entries = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { entries = []; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch (e) {} }
+
+const $ = id => document.getElementById(id);
+const money = n => "£" + n.toFixed(2);
+const pad = n => String(n).padStart(2, "0");
+const today = new Date();
+const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+let view = { y: today.getFullYear(), m: today.getMonth() }; // m is 0-11
+
+// Set up category dropdown and default date
+$("cat").innerHTML = Object.keys(CATS)
+  .map(c => `<option value="${c}">${CATS[c].icon} ${c}</option>`).join("");
+$("date").value = todayStr;
+
+function monthPrefix() { return `${view.y}-${pad(view.m + 1)}`; }
+
+function esc(s) {
+  return s.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+function render() {
+  const label = new Date(view.y, view.m, 1)
+    .toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  $("monthLabel").textContent = label;
+
+  const items = entries
+    .filter(e => e.date.startsWith(monthPrefix()))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
+  const total = items.reduce((s, e) => s + e.amount, 0);
+  $("total").textContent = money(total);
+
+  // Totals per category
+  const sums = {};
+  items.forEach(e => { sums[e.cat] = (sums[e.cat] || 0) + e.amount; });
+  const used = Object.keys(sums).sort((a, b) => sums[b] - sums[a]);
+
+  // Pie (conic gradient)
+  if (total > 0) {
+    let acc = 0;
+    const stops = used.map(c => {
+      const start = acc / total * 100;
+      acc += sums[c];
+      const end = acc / total * 100;
+      return `${CATS[c].color} ${start}% ${end}%`;
+    });
+    $("pie").style.background = `conic-gradient(${stops.join(",")})`;
+    $("legend").innerHTML = used.map(c => `
+      <div>
+        <span class="dot" style="background:${CATS[c].color}"></span>
+        <span class="name">${CATS[c].icon} ${c}</span>
+        <span>${money(sums[c])}</span>
+        <span class="pct">${Math.round(sums[c] / total * 100)}%</span>
+      </div>`).join("");
+  } else {
+    $("pie").style.background = "var(--line)";
+    $("legend").innerHTML = `<div class="empty" style="width:100%;justify-content:center">Nothing spent yet</div>`;
+  }
+
+  // List
+  $("list").innerHTML = items.length ? items.map(e => {
+    const d = new Date(e.date + "T00:00:00")
+      .toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    return `
+      <li>
+        <span class="dot" style="background:${CATS[e.cat].color}"></span>
+        <div class="info">
+          <div class="note">${esc(e.note)}</div>
+          <div class="meta">${CATS[e.cat].icon} ${e.cat} · ${d}</div>
+        </div>
+        <span class="amt">${money(e.amount)}</span>
+        <button class="del" data-id="${e.id}" aria-label="Delete">✕</button>
+      </li>`;
+  }).join("") : `<div class="empty">No spending added for this month</div>`;
+}
+
+$("form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const amount = parseFloat($("amount").value);
+  const note = $("note").value.trim();
+  if (!note || !(amount > 0)) return;
+  const date = $("date").value || todayStr;
+  entries.push({ id: Date.now(), note, amount, cat: $("cat").value, date });
+  save();
+  // Jump to the month of the entry just added
+  view = { y: +date.slice(0, 4), m: +date.slice(5, 7) - 1 };
+  $("note").value = "";
+  $("amount").value = "";
+  $("note").focus();
+  render();
+});
+
+$("list").addEventListener("click", ev => {
+  const btn = ev.target.closest(".del");
+  if (!btn) return;
+  entries = entries.filter(e => e.id !== +btn.dataset.id);
+  save();
+  render();
+});
+
+function shift(delta) {
+  const d = new Date(view.y, view.m + delta, 1);
+  view = { y: d.getFullYear(), m: d.getMonth() };
+  render();
+}
+$("prev").onclick = () => shift(-1);
+$("next").onclick = () => shift(1);
+
+render();
+</script>
+</body>
+</html>
