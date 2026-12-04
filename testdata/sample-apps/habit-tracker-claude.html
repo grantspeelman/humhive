@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Habit Tracker</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff8ef;color:#3b3355;display:flex;justify-content:center;padding:24px 12px}
+  .app{width:100%;max-width:420px;background:#fff;border-radius:20px;padding:20px;box-shadow:0 8px 24px rgba(120,80,40,.12)}
+  h1{font-size:1.4rem;margin:0 0 2px}
+  .sub{margin:0 0 14px;color:#8a8198;font-size:.9rem}
+  .habit{display:flex;align-items:center;gap:10px;padding:8px 10px;margin-bottom:6px;border-radius:12px;cursor:pointer;border:2px solid transparent;transition:background .15s}
+  .habit:hover{background:#faf7fc}
+  .habit.sel{background:var(--l);border-color:var(--c)}
+  .tick{width:30px;height:30px;border-radius:50%;border:2px solid var(--c);background:#fff;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;flex:none;transition:transform .1s}
+  .tick:active{transform:scale(.9)}
+  .tick.on{background:var(--c)}
+  .name{flex:1;font-weight:600;word-break:break-word}
+  .streak{font-size:.85rem;color:#8a8198;white-space:nowrap}
+  .del{border:0;background:none;color:#c4bccf;font-size:1.3rem;cursor:pointer;padding:0 4px}
+  .del:hover{color:#e57373}
+  .empty{color:#8a8198;text-align:center;margin:8px 0}
+  form{display:flex;gap:8px;margin:10px 0 20px}
+  input{flex:1;min-width:0;padding:10px 12px;border:2px solid #eee3f5;border-radius:12px;font:inherit;outline:none}
+  input:focus{border-color:#b9a7d6}
+  .add{padding:0 16px;border:0;border-radius:12px;background:#3b3355;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  .calhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .calhead strong{font-size:1.05rem}
+  .nav{border:0;background:#f4eefa;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:1.1rem;color:#3b3355}
+  .nav:disabled{opacity:.3;cursor:default}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .wd{text-align:center;font-size:.75rem;color:#a59cb3;padding-bottom:2px}
+  .day{aspect-ratio:1;border:0;border-radius:10px;background:#f7f4fa;font:inherit;font-size:.85rem;color:#3b3355;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0}
+  .day.on{color:#fff;font-weight:700}
+  .day.today{box-shadow:inset 0 0 0 2px #3b3355}
+  .day:disabled{opacity:.35;cursor:default}
+  .dots{display:flex;gap:2px;height:5px}
+  .dot{width:5px;height:5px;border-radius:50%}
+  .hint{text-align:center;font-size:.85rem;color:#8a8198;margin:10px 0 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🌱 My Habits</h1>
+  <p class="sub">Tick today's circle, or pick a habit and tap days on the calendar.</p>
+
+  <div id="habits"></div>
+
+  <form id="addForm">
+    <input id="newHabit" placeholder="New habit, e.g. Stretch 🧘" maxlength="40" autocomplete="off">
+    <button class="add" type="submit">Add</button>
+  </form>
+
+  <div class="calhead">
+    <button class="nav" id="prev" aria-label="Previous month">‹</button>
+    <strong id="monthTitle"></strong>
+    <button class="nav" id="next" aria-label="Next month">›</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="hint" id="hint"></p>
+</div>
+
+<script>
+const KEY = 'habit-tracker-v1';
+const PALETTE = [
+  ['#ff8a65','#ffeee8'], ['#4fc3f7','#e3f5fd'], ['#81c784','#e8f5e9'],
+  ['#ba68c8','#f5e6f8'], ['#f6c343','#fff7dc'], ['#f06292','#fde6ee']
+];
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.habits) return s;
+  } catch (e) {}
+  return { habits: [
+    { id: 'water', name: 'Drink water 💧', color: 1 },
+    { id: 'read',  name: 'Read 📖',        color: 0 }
+  ], done: {} };
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+let state = load();
+let sel = state.habits[0] ? state.habits[0].id : null;
+let view = new Date(); view.setDate(1);
+
+const pad = n => String(n).padStart(2, '0');
+const key = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const isDone = (id, k) => !!(state.done[id] && state.done[id][k]);
+
+function toggle(id, k) {
+  const m = state.done[id] || (state.done[id] = {});
+  if (m[k]) delete m[k]; else m[k] = 1;
+  save(); render();
+}
+
+function streak(id) {
+  const d = new Date();
+  if (!isDone(id, key(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (isDone(id, key(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+function renderHabits() {
+  const list = document.getElementById('habits');
+  list.innerHTML = '';
+  if (!state.habits.length) {
+    list.innerHTML = '<p class="empty">Add your first habit below ✨</p>';
+    return;
+  }
+  const t = key(new Date());
+  state.habits.forEach(h => {
+    const [c, l] = PALETTE[h.color % PALETTE.length];
+    const done = isDone(h.id, t);
+    const s = streak(h.id);
+    const row = document.createElement('div');
+    row.className = 'habit' + (h.id === sel ? ' sel' : '');
+    row.style.setProperty('--c', c);
+    row.style.setProperty('--l', l);
+    row.innerHTML =
+      `<button class="tick ${done ? 'on' : ''}" title="Tick today">${done ? '✓' : ''}</button>
+       <span class="name"></span>
+       <span class="streak">${s ? '🔥 ' + s + (s === 1 ? ' day' : ' days') : ''}</span>
+       <button class="del" title="Remove habit">×</button>`;
+    row.querySelector('.name').textContent = h.name;
+    row.querySelector('.tick').onclick = e => { e.stopPropagation(); toggle(h.id, t); };
+    row.querySelector('.del').onclick = e => {
+      e.stopPropagation();
+      if (!confirm('Remove "' + h.name + '" and all its ticks?')) return;
+      state.habits = state.habits.filter(x => x.id !== h.id);
+      delete state.done[h.id];
+      if (sel === h.id) sel = state.habits[0] ? state.habits[0].id : null;
+      save(); render();
+    };
+    row.onclick = () => { sel = h.id; render(); };
+    list.appendChild(row);
+  });
+}
+
+function renderCal() {
+  const y = view.getFullYear(), m = view.getMonth();
+  document.getElementById('monthTitle').textContent =
+    view.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  document.getElementById('next').disabled =
+    y > now.getFullYear() || (y === now.getFullYear() && m >= now.getMonth());
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+    .map(d => `<div class="wd">${d}</div>`).join('');
+
+  const first = (new Date(y, m, 1).getDay() + 6) % 7;
+  const days = new Date(y, m + 1, 0).getDate();
+  for (let i = 0; i < first; i++) grid.appendChild(document.createElement('div'));
+
+  const h = state.habits.find(x => x.id === sel);
+  const todayK = key(now);
+  let count = 0;
+
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(y, m, d);
+    const k = key(date);
+    const cell = document.createElement('button');
+    cell.className = 'day';
+    const future = date > now;
+    if (future) cell.disabled = true;
+    if (k === todayK) cell.classList.add('today');
+
+    if (h && isDone(h.id, k)) {
+      cell.classList.add('on');
+      cell.style.background = PALETTE[h.color % PALETTE.length][0];
+      count++;
+    }
+
+    const num = document.createElement('span');
+    num.textContent = d;
+    const dots = document.createElement('span');
+    dots.className = 'dots';
+    state.habits.forEach(o => {
+      if (o.id !== sel && isDone(o.id, k)) {
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = PALETTE[o.color % PALETTE.length][0];
+        dots.appendChild(dot);
+      }
+    });
+    cell.append(num, dots);
+
+    if (h && !future) cell.onclick = () => toggle(h.id, k);
+    grid.appendChild(cell);
+  }
+
+  document.getElementById('hint').textContent = h
+    ? `${h.name}: ${count} day${count === 1 ? '' : 's'} this month · tap a day to tick it`
+    : 'Add a habit to start tracking';
+}
+
+function render() { renderHabits(); renderCal(); }
+
+document.getElementById('addForm').onsubmit = e => {
+  e.preventDefault();
+  const input = document.getElementById('newHabit');
+  const name = input.value.trim();
+  if (!name) return;
+  const used = state.habits.map(x => x.color);
+  let color = PALETTE.findIndex((_, i) => !used.includes(i));
+  if (color < 0) color = state.habits.length % PALETTE.length;
+  const h = { id: Date.now().toString(36), name, color };
+  state.habits.push(h);
+  sel = h.id;
+  input.value = '';
+  save(); render();
+};
+document.getElementById('prev').onclick = () => { view.setMonth(view.getMonth() - 1); renderCal(); };
+document.getElementById('next').onclick = () => { view.setMonth(view.getMonth() + 1); renderCal(); };
+
+render();
+</script>
+</body>
+</html>
