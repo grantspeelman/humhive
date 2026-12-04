@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To-do</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --text: #1f2328;
+    --muted: #8a8f98;
+    --line: #ececea;
+    --accent: #2f6fed;
+    --accent-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16171a;
+      --card: #202226;
+      --text: #ececee;
+      --muted: #8b9099;
+      --line: #2e3035;
+      --accent: #5b8cff;
+      --accent-text: #0e1116;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 48px 16px;
+  }
+  main { width: 100%; max-width: 480px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .count { color: var(--muted); margin: 0 0 20px; font-size: 14px; min-height: 20px; }
+  form { display: flex; gap: 8px; margin-bottom: 16px; }
+  input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 14px;
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: var(--accent); }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 0;
+    border-radius: 10px;
+  }
+  .add {
+    padding: 0 18px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  ul:empty { display: none; }
+  li { border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    cursor: pointer;
+  }
+  input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  .text { flex: 1; word-break: break-word; }
+  li.done .text { color: var(--muted); text-decoration: line-through; }
+  .empty { text-align: center; color: var(--muted); padding: 32px 0; }
+  .empty[hidden] { display: none; }
+  .clear {
+    margin-top: 16px;
+    width: 100%;
+    padding: 12px;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .clear:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
+  .clear:disabled { opacity: 0.45; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>To-do</h1>
+  <p class="count" id="count"></p>
+
+  <form id="form" autocomplete="off">
+    <input type="text" id="input" placeholder="Add a task…" aria-label="New task" maxlength="200">
+    <button type="submit" class="add">Add</button>
+  </form>
+
+  <ul id="list"></ul>
+  <p class="empty" id="empty">Nothing to do. Enjoy it.</p>
+
+  <button type="button" class="clear" id="clear">Clear finished</button>
+</main>
+
+<script>
+(function () {
+  var KEY = "simple-todo-v1";
+  var items = load();
+
+  var form = document.getElementById("form");
+  var input = document.getElementById("input");
+  var list = document.getElementById("list");
+  var empty = document.getElementById("empty");
+  var count = document.getElementById("count");
+  var clearBtn = document.getElementById("clear");
+
+  function load() {
+    try {
+      var data = JSON.parse(localStorage.getItem(KEY));
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {}
+  }
+
+  function render() {
+    list.innerHTML = "";
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      if (item.done) li.className = "done";
+
+      var label = document.createElement("label");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = item.done;
+      box.addEventListener("change", function () {
+        item.done = box.checked;
+        save();
+        render();
+      });
+
+      var text = document.createElement("span");
+      text.className = "text";
+      text.textContent = item.text;
+
+      label.appendChild(box);
+      label.appendChild(text);
+      li.appendChild(label);
+      list.appendChild(li);
+    });
+
+    var finished = items.filter(function (i) { return i.done; }).length;
+    var remaining = items.length - finished;
+
+    empty.hidden = items.length > 0;
+    clearBtn.disabled = finished === 0;
+    clearBtn.hidden = items.length === 0;
+    count.textContent = items.length === 0
+      ? ""
+      : remaining + (remaining === 1 ? " task" : " tasks") + " to go";
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var value = input.value.trim();
+    if (!value) return;
+    items.push({ id: Date.now() + Math.random(), text: value, done: false });
+    input.value = "";
+    save();
+    render();
+    input.focus();
+  });
+
+  clearBtn.addEventListener("click", function () {
+    items = items.filter(function (i) { return !i.done; });
+    save();
+    render();
+  });
+
+  // Keep multiple open tabs in sync
+  window.addEventListener("storage", function (e) {
+    if (e.key === KEY) {
+      items = load();
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
