@@ -130,7 +130,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - which service worker, if any, controls the frame document and its vendored files (the wrapper's in (a), the frame origin's in (b));
   - installs with name and icon, and opens offline.
 - **Malicious results.** One row per channel, per browser: blocked, or gap and mitigation.
-- **Rules for the build skill.** The skill and starter template do not exist yet, so the spike's findings become their rules: the approved library list, the CSP and the sandbox limits.
+- **Rules for the build skill.** The spike's findings become the rules for the build skill and starter file: the approved library list, the CSP, the sandbox limits and which storage works in the chosen frame setup.
 - **Finding.** A short written result that updates BRAINSTORM.md: the hard part marked proven or changed, the CDN allowlist decision confirmed or changed, and any design changes from the table above.
 
 ## Spike code

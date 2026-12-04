@@ -18,7 +18,7 @@ Building your own software is now cheap; a personal tool takes an afternoon with
 
 A user goes from an idea to an app icon on their phone in five steps, with no accounts beyond Tailscale. The screens were mocked up during the brainstorm (home, checking, ready, replace).
 
-1. **Build.** The user builds an app on claude.ai and downloads it as an `.html` file. The Snugcubby build skill (see Supply chain) helps the agent build it to the store's rules from the start.
+1. **Build.** The user builds an app on claude.ai and downloads it as an `.html` file. If the user has added the Snugcubby build skill (see Supply chain), it helps the agent build the app to the store's rules from the start.
 2. **Drop.** They open their Snugcubby page (only reachable on their tailnet) and drop the file onto "Drop an app here" (screen 1).
 3. **Check.** The store reads the file, names it from its `<title>`, makes an icon, and checks what it connects to. Anything it can fix safely is fixed automatically; at most one plain-English question is asked, such as keeping a safe copy of a chart library (screen 2).
 4. **Ready.** The app gets its own private link, a QR code, and a "Who can open it? Just me / Family" toggle (screen 3).
@@ -100,7 +100,7 @@ The agent never picks dependencies freely: it builds from a small set of approve
 5. **Static apps: vendor CDN libraries.** Libraries a static app loads from cdnjs or jsDelivr are fetched at upload time from the approved list, pinned with integrity hashes and served locally, so the CSP can block outside scripts entirely.
 6. **Update templates, not apps.** A scheduled job refreshes each template's lockfile, runs a vulnerability scan (for example osv-scanner) and rebuilds. Apps pick up the update on their next redeploy, so there are a handful of baselines to maintain instead of every app.
 
-**Static apps get a build skill and a starter template too.** An agent on claude.ai or Claude Code uses them so the app follows Snugcubby's rules from the start: approved libraries only, no outside requests, browser storage only, a `<title>` that becomes the app's name, and nothing that breaks inside the sandboxed frame. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built.
+**Static apps get a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. Its rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai is still open.
 
 ## UX principles
 
@@ -340,7 +340,7 @@ Feature: Add an app
 
 ## Decisions and next steps
 
-Eight design questions are settled; the first build is the drop page and its checks, after spikes on packaging and per-app addresses (steps 5 and 6).
+Eight design questions are settled; the first build is the drop page and its checks, after the packaging and per-app address spikes (steps 5 and 6) and the build skill.
 
 | Question | Decision |
 | --- | --- |
@@ -356,10 +356,10 @@ Eight design questions are settled; the first build is the drop page and its che
 **Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
 
 - [ ] Spike packaging (step 5): test real claude.ai apps under the CSP and sandboxed frame, and collect the CDN libraries they load to set the first allowlist ([plan](docs/spikes/packaging.md))
-- [ ] Write the build skill and static starter template from the packaging spike's findings (approved library list, CSP, sandbox limits)
+- [ ] Write the build skill and starter HTML file from the packaging spike's findings (approved library list, CSP, sandbox limits)
 - [ ] Spike a tailnet node per app (step 6, plan to follow; may need two origins per app): a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app; include the step 2 check that MagicDNS and HTTPS certificates are on
 - [ ] Build the drop page: upload, naming, icon, CSP headers and a tailnet node per app
 - [ ] Mock up the "this app was blocked" screen and its paste-back-to-Claude suggestion
-- [ ] Prototype the one-install setup and QR phone onboarding
+- [ ] Prototype the one-install setup and QR phone onboarding, including how a user adds the build skill to claude.ai
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
 - [ ] Later: agent deploy skill (pushes apps for the store to pull; separate from the build skill), backend tier in sbx, data sync and backups
