@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cheerful Habit Tracker</title>
+<style>
+  :root {
+    --bg: #fff8f0;
+    --card: #ffffff;
+    --primary: #ff9a76;
+    --primary-dark: #e07a5f;
+    --accent: #81b29a;
+    --text: #3d405b;
+    --muted: #6d6875;
+    --done: #81b29a;
+    --today: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 1.2rem;
+    line-height: 1.4;
+  }
+  .container {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  h1 {
+    text-align: center;
+    font-size: 1.8rem;
+    margin: 0 0 0.5rem;
+    color: var(--primary-dark);
+  }
+  .subtitle {
+    text-align: center;
+    color: var(--muted);
+    margin-bottom: 1.5rem;
+    font-size: 0.95rem;
+  }
+  .month-nav {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.2rem;
+  }
+  .month-nav button {
+    background: var(--primary);
+    border: none;
+    color: white;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+  .month-nav button:hover { background: var(--primary-dark); }
+  .month-label {
+    font-weight: 600;
+    font-size: 1.15rem;
+    min-width: 160px;
+    text-align: center;
+  }
+  .add-habit {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+  .add-habit input {
+    flex: 1;
+    padding: 0.65rem 0.9rem;
+    border: 2px solid #f0e6e0;
+    border-radius: 12px;
+    font-size: 1rem;
+    outline: none;
+  }
+  .add-habit input:focus { border-color: var(--primary); }
+  .add-habit button, .habit-actions button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 0.65rem 1rem;
+    border-radius: 12px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .add-habit button:hover, .habit-actions button:hover { opacity: 0.9; }
+  .habit {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 1rem 1.1rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  }
+  .habit-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.6rem;
+  }
+  .habit-name {
+    font-weight: 700;
+    font-size: 1.1rem;
+  }
+  .streak {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .streak strong { color: var(--accent); }
+  .calendar {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    margin-top: 0.4rem;
+  }
+  .day-header {
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 0.2rem 0;
+  }
+  .day {
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    background: #f8f4f0;
+    transition: all 0.15s;
+    position: relative;
+    user-select: none;
+  }
+  .day:hover { transform: scale(1.08); }
+  .day.done {
+    background: var(--done);
+    color: white;
+    font-weight: 600;
+  }
+  .day.today {
+    outline: 2px solid var(--today);
+    outline-offset: 1px;
+  }
+  .day.other-month {
+    color: #ccc;
+    background: transparent;
+    cursor: default;
+  }
+  .day.other-month:hover { transform: none; }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 2rem 0;
+  }
+  .habit-actions {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .delete-btn {
+    background: #f4a261 !important;
+    padding: 0.4rem 0.7rem !important;
+    font-size: 0.85rem;
+  }
+  @media (max-width: 500px) {
+    body { padding: 0.8rem; }
+    .calendar { gap: 2px; }
+    .day { font-size: 0.75rem; border-radius: 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🌿 Habit Tracker</h1>
+  <p class="subtitle">Tick the days. Watch your streaks grow. Your data stays right here in the browser.</p>
+
+  <div class="month-nav">
+    <button id="prevMonth" aria-label="Previous month">‹</button>
+    <div class="month-label" id="monthLabel"></div>
+    <button id="nextMonth" aria-label="Next month">›</button>
+  </div>
+
+  <div class="add-habit">
+    <input type="text" id="newHabit" placeholder="Add a habit… (e.g. Drink water)" maxlength="40">
+    <button id="addBtn">Add</button>
+  </div>
+
+  <div id="habitsContainer"></div>
+</div>
+
+<script>
+const STORAGE_KEY = 'cheerfulHabitTracker_v1';
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+let state = load();
+let viewDate = new Date();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { habits: [] };
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function dateKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function todayKey() {
+  return dateKey(new Date());
+}
+
+function getStreak(completions) {
+  if (!completions || !completions.length) return 0;
+  const set = new Set(completions);
+  let streak = 0;
+  let d = new Date();
+  // If today is not done, start from yesterday
+  if (!set.has(dateKey(d))) {
+    d.setDate(d.getDate() - 1);
+  }
+  while (set.has(dateKey(d))) {
+    streak++;
+    d.setDate(d.getDate() - 1);
+  }
+  return streak;
+}
+
+function getLongestStreak(completions) {
+  if (!completions || !completions.length) return 0;
+  const sorted = [...new Set(completions)].sort();
+  let longest = 0;
+  let current = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = new Date(sorted[i-1]);
+    const curr = new Date(sorted[i]);
+    const diff = (curr - prev) / (1000 * 60 * 60 * 24);
+    if (diff === 1) {
+      current++;
+    } else {
+      longest = Math.max(longest, current);
+      current = 1;
+    }
+  }
+  return Math.max(longest, current);
+}
+
+function render() {
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  document.getElementById('monthLabel').textContent =
+    viewDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+
+  const container = document.getElementById('habitsContainer');
+  if (state.habits.length === 0) {
+    container.innerHTML = '<div class="empty">No habits yet — add one above to get started! ✨</div>';
+    return;
+  }
+
+  container.innerHTML = state.habits.map(habit => {
+    const streak = getStreak(habit.completions || []);
+    const longest = getLongestStreak(habit.completions || []);
+    const first = new Date(year, month, 1);
+    const last = new Date(year, month + 1, 0);
+    const startPad = first.getDay();
+    const daysInMonth = last.getDate();
+
+    let daysHtml = DAYS.map(d => `<div class="day-header">${d}</div>`).join('');
+
+    // Previous month padding
+    for (let i = 0; i < startPad; i++) {
+      daysHtml += `<div class="day other-month"></div>`;
+    }
+
+    const today = todayKey();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dt = new Date(year, month, d);
+      const key = dateKey(dt);
+      const done = (habit.completions || []).includes(key);
+      const isToday = key === today;
+      daysHtml += `<div class="day${done ? ' done' : ''}${isToday ? ' today' : ''}"
+        data-habit="${habit.id}" data-date="${key}" title="${key}">${d}</div>`;
+    }
+
+    return `
+      <div class="habit" data-id="${habit.id}">
+        <div class="habit-header">
+          <div>
+            <div class="habit-name">${escapeHtml(habit.name)}</div>
+            <div class="streak">Current streak: <strong>${streak}</strong> day${streak === 1 ? '' : 's'} · Best: ${longest}</div>
+          </div>
+          <div class="habit-actions">
+            <button class="delete-btn" data-delete="${habit.id}">Remove</button>
+          </div>
+        </div>
+        <div class="calendar">${daysHtml}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('addBtn').onclick = addHabit;
+document.getElementById('newHabit').onkeydown = e => { if (e.key === 'Enter') addHabit(); };
+
+function addHabit() {
+  const input = document.getElementById('newHabit');
+  const name = input.value.trim();
+  if (!name) return;
+  state.habits.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name,
+    completions: []
+  });
+  input.value = '';
+  save();
+  render();
+}
+
+document.getElementById('habitsContainer').onclick = e => {
+  const day = e.target.closest('.day[data-date]');
+  if (day && !day.classList.contains('other-month')) {
+    const habitId = day.dataset.habit;
+    const date = day.dataset.date;
+    const habit = state.habits.find(h => h.id === habitId);
+    if (!habit) return;
+    habit.completions = habit.completions || [];
+    const idx = habit.completions.indexOf(date);
+    if (idx >= 0) habit.completions.splice(idx, 1);
+    else habit.completions.push(date);
+    save();
+    render();
+    return;
+  }
+  const del = e.target.closest('[data-delete]');
+  if (del) {
+    const id = del.dataset.delete;
+    if (confirm('Remove this habit and its history?')) {
+      state.habits = state.habits.filter(h => h.id !== id);
+      save();
+      render();
+    }
+  }
+};
+
+document.getElementById('prevMonth').onclick = () => {
+  viewDate.setMonth(viewDate.getMonth() - 1);
+  render();
+};
+document.getElementById('nextMonth').onclick = () => {
+  viewDate.setMonth(viewDate.getMonth() + 1);
+  render();
+};
+
+render();
+</script>
+</body>
+</html>
