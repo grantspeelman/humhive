@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Fun Animal Quiz</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .quiz-container {
+      background: white;
+      border-radius: 24px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+      width: 100%;
+      max-width: 480px;
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(90deg, #ff6b6b, #feca57);
+      color: white;
+      padding: 24px;
+      text-align: center;
+    }
+    .header h1 {
+      font-size: 28px;
+      margin-bottom: 8px;
+    }
+    .header p {
+      opacity: 0.95;
+      font-size: 16px;
+    }
+    .progress-bar {
+      height: 8px;
+      background: #eee;
+      margin: 0 24px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #48dbfb, #0abde3);
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+    .question-area {
+      padding: 28px 24px;
+    }
+    .question-number {
+      color: #764ba2;
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    .question-text {
+      font-size: 22px;
+      font-weight: 700;
+      color: #2d3436;
+      margin-bottom: 24px;
+      line-height: 1.3;
+    }
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .option {
+      background: #f8f9fa;
+      border: 3px solid transparent;
+      border-radius: 16px;
+      padding: 16px 20px;
+      font-size: 18px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+    }
+    .option:active {
+      transform: scale(0.98);
+    }
+    .option.correct {
+      background: #d4edda;
+      border-color: #28a745;
+      color: #155724;
+    }
+    .option.incorrect {
+      background: #f8d7da;
+      border-color: #dc3545;
+      color: #721c24;
+    }
+    .option:disabled {
+      cursor: default;
+    }
+    .feedback {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 12px;
+      text-align: center;
+      font-weight: 600;
+      display: none;
+    }
+    .feedback.show {
+      display: block;
+    }
+    .feedback.correct {
+      background: #d4edda;
+      color: #155724;
+    }
+    .feedback.incorrect {
+      background: #f8d7da;
+      color: #721c24;
+    }
+    .next-btn, .restart-btn {
+      display: block;
+      width: calc(100% - 48px);
+      margin: 0 24px 24px;
+      background: linear-gradient(90deg, #48dbfb, #0abde3);
+      color: white;
+      border: none;
+      border-radius: 16px;
+      padding: 18px;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+    }
+    .next-btn:active, .restart-btn:active {
+      transform: scale(0.98);
+    }
+    .results {
+      padding: 40px 24px;
+      text-align: center;
+      display: none;
+    }
+    .results.show {
+      display: block;
+    }
+    .score-circle {
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ff6b6b, #feca57);
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      font-weight: 800;
+      margin: 0 auto 20px;
+    }
+    .results h2 {
+      font-size: 28px;
+      color: #2d3436;
+      margin-bottom: 8px;
+    }
+    .results p {
+      font-size: 18px;
+      color: #636e72;
+      margin-bottom: 28px;
+    }
+    .emoji {
+      font-size: 32px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="quiz-container">
+    <div class="header">
+      <h1>🐾 Animal Quiz</h1>
+      <p>Test your animal knowledge with the family!</p>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progress"></div>
+    </div>
+    <div id="quiz-content">
+      <div class="question-area">
+        <div class="question-number" id="q-number"></div>
+        <div class="question-text" id="q-text"></div>
+        <div class="options" id="options"></div>
+        <div class="feedback" id="feedback"></div>
+      </div>
+      <button class="next-btn" id="next-btn">Next Question →</button>
+    </div>
+    <div class="results" id="results">
+      <div class="emoji" id="result-emoji">🎉</div>
+      <div class="score-circle" id="score-circle">0/10</div>
+      <h2 id="result-title">Great job!</h2>
+      <p id="result-message">You know your animals well!</p>
+      <button class="restart-btn" id="restart-btn" style="display:block;">Play Again</button>
+    </div>
+  </div>
+
+  <script>
+    const questions = [
+      {
+        question: "What is the largest land animal?",
+        options: ["Giraffe", "Elephant", "Rhinoceros", "Hippopotamus"],
+        answer: 1,
+        funFact: "Elephants can weigh up to 6,000 kg!"
+      },
+      {
+        question: "Which animal is known as the King of the Jungle?",
+        options: ["Tiger", "Lion", "Leopard", "Cheetah"],
+        answer: 1,
+        funFact: "Lions actually live in grasslands, not jungles!"
+      },
+      {
+        question: "How many hearts does an octopus have?",
+        options: ["1", "2", "3", "4"],
+        answer: 2,
+        funFact: "They have one main heart and two branchial hearts!"
+      },
+      {
+        question: "What is a group of lions called?",
+        options: ["Herd", "Pack", "Pride", "Flock"],
+        answer: 2,
+        funFact: "A pride can have up to 30 lions!"
+      },
+      {
+        question: "Which bird can fly backwards?",
+        options: ["Eagle", "Hummingbird", "Owl", "Penguin"],
+        answer: 1,
+        funFact: "Hummingbirds are the only birds that can hover and fly backwards!"
+      },
+      {
+        question: "What is the fastest land animal?",
+        options: ["Lion", "Cheetah", "Gazelle", "Horse"],
+        answer: 1,
+        funFact: "Cheetahs can run up to 120 km/h!"
+      },
+      {
+        question: "Which animal sleeps the most?",
+        options: ["Cat", "Koala", "Sloth", "Dog"],
+        answer: 1,
+        funFact: "Koalas sleep up to 22 hours a day!"
+      },
+      {
+        question: "What color is a polar bear's skin?",
+        options: ["White", "Black", "Pink", "Brown"],
+        answer: 1,
+        funFact: "Their skin is black to help absorb heat!"
+      },
+      {
+        question: "Which animal has the longest neck?",
+        options: ["Giraffe", "Ostrich", "Camel", "Swan"],
+        answer: 0,
+        funFact: "A giraffe's neck can be over 2 meters long!"
+      },
+      {
+        question: "What do bees make?",
+        options: ["Honey", "Milk", "Cheese", "Bread"],
+        answer: 0,
+        funFact: "One bee makes about 1/12th of a teaspoon of honey in its lifetime!"
+      }
+    ];
+
+    let currentQuestion = 0;
+    let score = 0;
+    let answered = false;
+
+    const qNumberEl = document.getElementById('q-number');
+    const qTextEl = document.getElementById('q-text');
+    const optionsEl = document.getElementById('options');
+    const feedbackEl = document.getElementById('feedback');
+    const nextBtn = document.getElementById('next-btn');
+    const progressEl = document.getElementById('progress');
+    const quizContent = document.getElementById('quiz-content');
+    const resultsEl = document.getElementById('results');
+    const scoreCircle = document.getElementById('score-circle');
+    const resultTitle = document.getElementById('result-title');
+    const resultMessage = document.getElementById('result-message');
+    const resultEmoji = document.getElementById('result-emoji');
+    const restartBtn = document.getElementById('restart-btn');
+
+    function loadQuestion() {
+      answered = false;
+      const q = questions[currentQuestion];
+      qNumberEl.textContent = `Question ${currentQuestion + 1} of ${questions.length}`;
+      qTextEl.textContent = q.question;
+      optionsEl.innerHTML = '';
+      feedbackEl.className = 'feedback';
+      feedbackEl.textContent = '';
+      nextBtn.style.display = 'none';
+
+      q.options.forEach((opt, index) => {
+        const btn = document.createElement('button');
+        btn.className = 'option';
+        btn.textContent = opt;
+        btn.onclick = () => selectAnswer(index);
+        optionsEl.appendChild(btn);
+      });
+
+      progressEl.style.width = `${((currentQuestion) / questions.length) * 100}%`;
+    }
+
+    function selectAnswer(selected) {
+      if (answered) return;
+      answered = true;
+      const q = questions[currentQuestion];
+      const buttons = optionsEl.querySelectorAll('.option');
+      buttons.forEach(btn => btn.disabled = true);
+
+      if (selected === q.answer) {
+        buttons[selected].classList.add('correct');
+        feedbackEl.textContent = `Correct! ${q.funFact}`;
+        feedbackEl.classList.add('show', 'correct');
+        score++;
+      } else {
+        buttons[selected].classList.add('incorrect');
+        buttons[q.answer].classList.add('correct');
+        feedbackEl.textContent = `Oops! The answer is ${q.options[q.answer]}. ${q.funFact}`;
+        feedbackEl.classList.add('show', 'incorrect');
+      }
+
+      if (currentQuestion < questions.length - 1) {
+        nextBtn.style.display = 'block';
+      } else {
+        nextBtn.textContent = 'See Results →';
+        nextBtn.style.display = 'block';
+      }
+    }
+
+    nextBtn.onclick = () => {
+      currentQuestion++;
+      if (currentQuestion < questions.length) {
+        loadQuestion();
+      } else {
+        showResults();
+      }
+    };
+
+    function showResults() {
+      quizContent.style.display = 'none';
+      resultsEl.classList.add('show');
+      progressEl.style.width = '100%';
+      scoreCircle.textContent = `${score}/${questions.length}`;
+
+      let emoji, title, message;
+      if (score === 10) {
+        emoji = '🏆';
+        title = 'Perfect Score!';
+        message = 'You are an animal expert! Amazing!';
+      } else if (score >= 7) {
+        emoji = '🎉';
+        title = 'Great Job!';
+        message = 'You really know your animals!';
+      } else if (score >= 4) {
+        emoji = '👍';
+        title = 'Good Try!';
+        message = 'Nice effort — keep learning about animals!';
+      } else {
+        emoji = '🐾';
+        title = 'Keep Exploring!';
+        message = 'Animals are awesome — try again and learn more!';
+      }
+      resultEmoji.textContent = emoji;
+      resultTitle.textContent = title;
+      resultMessage.textContent = message;
+    }
+
+    restartBtn.onclick = () => {
+      currentQuestion = 0;
+      score = 0;
+      resultsEl.classList.remove('show');
+      quizContent.style.display = 'block';
+      loadQuestion();
+    };
+
+    // Start the quiz
+    loadQuestion();
+  </script>
+</body>
+</html>
