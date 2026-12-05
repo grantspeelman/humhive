@@ -22,7 +22,9 @@ Each file has a "What it tests" note and the prompt itself.
 
 ## What to note
 
-For each run, note (for example in the commit message that adds the file) the prompt, assistant, model, date, whether the follow-up was needed, how the file was obtained (a download button, or code copied from the chat or a canvas or artifact panel), and anything notable, such as a refusal, questions asked back, or code split across files.
+For each run, note (for example in the pull request description or a comment on it, which are harder to lose than a commit message) the prompt, assistant, model, date, whether the follow-up was needed, how the file was obtained (a download button, or code copied from the chat or a canvas or artifact panel), and anything notable, such as a refusal, questions asked back, or code split across files.
+
+The first round (December 2026) did not note these details (see [sample-apps-findings.md](../sample-apps-findings.md)); later runs should.
 
 ## Where to save
 

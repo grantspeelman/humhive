@@ -46,15 +46,15 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 - **12 of 15 use `localStorage`**; the 3 quizzes store nothing (none keeps a best score). No app uses sessionStorage, IndexedDB, cookies or the Cache API.
 - **All 3 budget trackers saved without being asked** (the prompt deliberately did not ask). ChatGPT even tells the user "Saved on this device".
 - Two ChatGPT apps write to storage on first load, before the user does anything.
-- Keys are generic (`habit-tracker-v1`, `cosyRecipeBook`); two apps from the same assistant on one origin could collide. Per-app origins avoid this.
+- Keys are generic (`habit-tracker-v1`, `cosyRecipeBook`), so they rely on per-app origins.
 
 ## Sandbox tokens
 
 | Token | Apps that need it | Without it (expected, per the HTML spec) |
 | --- | --- | --- |
 | `allow-forms` | 10: all with a `<form>` | The submit event never fires, so Add (button or Enter) does nothing. All 10 call `preventDefault`, so none really submits and `form-action 'none'` should not matter |
-| `allow-modals` | 7: every `confirm` user, plus `alert`, `print` | `confirm` returns false, so delete silently never works in 7 apps; `print` does nothing in all 3 recipe books; recipe-book-claude's messages vanish |
-| `allow-downloads` | 1: recipe-book-claude backup; none under the backup decision below | Backup fails; restore uses a file input, which needs no token |
+| `allow-modals` | 7: every `confirm` user, plus `alert`, `print`, `beforeunload` | `confirm` returns false, so delete silently never works in 7 apps; `print` does nothing in all 3 recipe books; recipe-book-claude's messages vanish; recipe-book-chatgpt's unsaved-changes prompt is skipped |
+| `allow-downloads` | 1: recipe-book-claude backup; none under the backup decision (below) | Backup fails; restore uses a file input, which needs no token |
 | Pop-ups, top navigation | 0 | No `window.open`, `target=`, links in markup (recipe-book-claude creates an `<a>` in code only for its download), `top`/`parent` or `location` use |
 
 `prompt()` is not used. No `postMessage`.
@@ -66,7 +66,7 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 - **Styles:** all use one inline `<style>`; 6 apps have `style=` attributes (4 in markup, 3 in `innerHTML` templates; budget-tracker-grok has both), so `style-src 'unsafe-inline'` stays.
 - **Images and media:** no `<img>`, SVG, `data:` images or web fonts. One `<canvas>` (Chart.js). One `blob:` URL, for a download, not an image. Emoji appear in 9 apps.
 - **Head:** all 15 have `<title>` and a viewport meta; 2 Grok apps set `maximum-scale=1, user-scalable=no`. One `theme-color` (quiz-chatgpt). No manifest, service worker, favicon or `<link>` of any kind, so injection has nothing to remove or clash with.
-- **Escaping bug:** recipe-book-grok's `escapeHtml` maps `<` to `<`, so recipe names go into `innerHTML` unescaped. It cannot be told from the file whether Grok wrote it so or copying decoded the entities, but it was not a blanket decode on paste: other fixtures still contain entities (recipe-book-claude keeps `&#10;` three times and `&lt;`, `&amp;` and others in its own escape map). The bug only lets a user inject their own input. Under the planned CSP it should not be able to send data out once question 4 passes, though injected inline handlers would run under `'unsafe-inline'`; its main relevance is to the hash-based CSP idea and the `textContent` rule.
+- **Escaping bug:** recipe-book-grok's `escapeHtml` maps `<` to `<`, so recipe names go into `innerHTML` unescaped. The same escape map (line 322) still has `&#39;` while `&amp;`, `&lt;`, `&gt;` and `&quot;` became literal characters. That points to selective decoding on copy (numeric entities kept, named ones decoded) rather than Grok writing it so, though the file alone cannot prove it. The bug only lets a user inject their own input. Under the planned CSP it should not be able to send data out once question 4 passes, though injected inline handlers would run under `'unsafe-inline'`; its main relevance is to the hash-based CSP idea and the `textContent` rule.
 
 ## Differences between assistants
 
@@ -75,12 +75,12 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 | Outside URLs | 0 | 0 | 1 (Chart.js) |
 | Storage failure | Caught, silent (recipe: `alert`) | Caught, visible warning | Not caught: 4 of 4 storage apps break |
 | Style | Readable | Minified (97 lines across 5 files) | Readable, longest |
-| Extras | Unasked backup and restore; example habits | ARIA (34 attributes vs 6 and 2), focus styles, `theme-color`, reduced motion | Disables zoom in 2 apps |
+| Extras | Unasked backup and restore; example habits | ARIA (34 `aria-*`/`role` attributes vs 6 and 2), focus styles, `theme-color`, reduced motion | Disables zoom in 2 apps |
 
 ## Predictions for questions 2–4
 
 - **Expected: setup (b).** In setup (a) `localStorage` is expected to throw, so 12 of 15 apps would lose what they keep (the todo, habit and recipe prompts asked for it). Only the 4 Grok storage apps break visibly when adding, so counting visible breakage alone 11 of 15 (73%) work, still below the 90% bar; counting lost data, only the 3 quizzes are unaffected.
-- **Tokens:** `allow-forms` is needed by 10 apps to add anything; `allow-modals` by 7 apps to delete and print. `allow-downloads` was needed by 1, but under the backup decision below no app gets it. Each still has to pass the malicious tests.
+- **Tokens:** `allow-forms` is needed by 10 apps to add anything; `allow-modals` by 7 apps to delete and print. `allow-downloads` was needed by 1, but under the backup decision (below) no app gets it. Each still has to pass the malicious tests.
 - **Expected in (b) with those tokens:** all 15 are expected to work, once Chart.js is vendored for budget-tracker-grok.
 - **Install and offline:** 14 apps need only the document cached; budget-tracker-grok also needs the vendored Chart.js. Titles run from 4 to 33 characters, so `short_name` needs a shortening rule (only "To-do" and "Todo" are 12 or fewer).
 - **Nothing gets out:** no sample app uses any channel on the malicious list, so blocking them all costs these apps nothing.
@@ -97,17 +97,11 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 8. **A short, plain `<title>`** (all have one); it becomes the app name.
 9. **No manifest, service worker or icons**; the store injects them (none observed). A `theme-color` is welcome and could feed the manifest.
 10. **Don't disable zoom.**
-11. **Offer backup and restore through the store's wrapper** (exact API to come from the spike), never a direct download. Validate restored JSON before use and show it with `textContent`.
+11. **Backup and restore only through the store's wrapper** (API to come from the spike), never a direct download. Validate restored JSON and show it with `textContent`.
 
-## Backup decision
+## Backup
 
-Claude's recipe book added a backup download and restore unasked. Decided since:
-
-- Apps may offer backup and restore, but the app frame never gets `allow-downloads`. The app hands its data to the wrapper page (`postMessage`), and the wrapper saves it as a `.json` file. Restore uses a normal file picker in the app, which needs no token.
-- The wrapper accepts a message only from the app frame's window (`event.source`; in setup (b) also the frame's origin, since in setup (a) it is `"null"`), only JSON under a size limit, chooses the file name, extension and type itself, and saves once per user action.
-- Why: a download cannot reach the internet, so it is not a way out; but `allow-downloads` would let a bad app drop any file it builds (such as a fake installer) on the device, so the wrapper allows only JSON.
-- Trade-offs: the backup is a plain, unencrypted copy that may sync to iCloud Drive or Google Drive if the user saves it there; the help says "your backup file isn't protected, keep it somewhere private". A crafted backup restored into an app that does not escape text could inject script, but only within that app's origin, where the CSP should stop it sending data out, once question 4 passes.
-- Open: whether the wrapper can save at all from an iPhone home-screen app, where an `<a download>` blob may not save and `navigator.share({ files })` is the usual alternative; and whether the browser allows a save that runs after the message, since a tap in the frame passes user activation up to the top page only briefly. The spike tests a direct save and a fallback with the wrapper's own "Save backup" button or the share sheet.
+recipe-book-claude's unasked backup prompted a decision: apps may offer backup and restore, but never get `allow-downloads`. It is recorded in [BRAINSTORM.md](../../BRAINSTORM.md#decisions-and-next-steps) (App data), with the wrapper's rules in [packaging.md](packaging.md#origins-and-headers).
 
 ## What only the run-time tests can settle
 
