@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wild Animal Quiz!</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #ff9a9e 0%, #fad0c4 25%, #a1c4fd 60%, #c2e9fb 100%);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; color: #2d2d4a;
+  }
+  .card {
+    background: #fff; width: 100%; max-width: 520px;
+    border-radius: 28px; padding: 24px 20px 28px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.18);
+    text-align: center;
+  }
+  h1 { font-size: 2rem; margin-bottom: 8px; color: #ff6b6b; }
+  .big-emoji { font-size: 4.5rem; margin: 10px 0; }
+  .subtitle { font-size: 1.1rem; margin-bottom: 22px; color: #555; }
+  .top-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    font-weight: bold; font-size: 1rem; margin-bottom: 10px;
+  }
+  .pill { background: #ffe66d; padding: 6px 14px; border-radius: 999px; }
+  .progress { height: 12px; background: #eee; border-radius: 999px; overflow: hidden; margin-bottom: 18px; }
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #ff6b6b, #ffd93d, #6bcb77, #4d96ff);
+    transition: width 0.4s ease;
+  }
+  .q-emoji { font-size: 3.5rem; margin-bottom: 6px; }
+  .question { font-size: 1.35rem; font-weight: bold; margin-bottom: 20px; line-height: 1.35; }
+  .answers { display: grid; gap: 12px; }
+  .answer {
+    font: inherit; font-size: 1.15rem; font-weight: bold; color: #fff;
+    border: none; border-radius: 18px; padding: 18px 14px; min-height: 60px;
+    cursor: pointer; box-shadow: 0 5px 0 rgba(0,0,0,0.18);
+    transition: transform 0.1s, box-shadow 0.1s, opacity 0.2s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .answer:active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,0.18); }
+  .answer:nth-child(1) { background: #ff6b6b; }
+  .answer:nth-child(2) { background: #4d96ff; }
+  .answer:nth-child(3) { background: #6bcb77; }
+  .answer:nth-child(4) { background: #b06bff; }
+  .answer:disabled { cursor: default; opacity: 0.35; }
+  .answer.correct { background: #2ecc71 !important; opacity: 1; outline: 4px solid #1e8c4e; }
+  .answer.wrong { background: #e74c3c !important; opacity: 1; outline: 4px solid #a52a1e; }
+  .feedback {
+    margin-top: 18px; padding: 14px; border-radius: 16px;
+    font-size: 1.05rem; line-height: 1.4; display: none;
+  }
+  .feedback.show { display: block; animation: pop 0.3s ease; }
+  .feedback.good { background: #e3fcec; color: #1e7a45; }
+  .feedback.bad  { background: #fdecea; color: #a52a1e; }
+  .feedback strong { display: block; font-size: 1.3rem; margin-bottom: 4px; }
+  .btn {
+    font: inherit; font-size: 1.25rem; font-weight: bold;
+    background: #ff6b6b; color: #fff; border: none;
+    border-radius: 999px; padding: 16px 36px; margin-top: 20px;
+    cursor: pointer; box-shadow: 0 5px 0 #c94b4b; min-width: 200px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #c94b4b; }
+  .hidden { display: none; }
+  .score-big { font-size: 3.5rem; font-weight: bold; color: #4d96ff; margin: 6px 0; }
+  .message { font-size: 1.2rem; margin-bottom: 6px; }
+  @keyframes pop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  .bounce { display: inline-block; animation: bounce 1.2s infinite; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <!-- Start screen -->
+  <div id="start">
+    <div class="big-emoji bounce">🦁</div>
+    <h1>Wild Animal Quiz!</h1>
+    <p class="subtitle">10 questions about amazing animals.<br>How many can your family get right?</p>
+    <button class="btn" id="startBtn">Let's Go! 🐾</button>
+  </div>
+
+  <!-- Quiz screen -->
+  <div id="quiz" class="hidden">
+    <div class="top-bar">
+      <span class="pill" id="counter">Question 1 / 10</span>
+      <span class="pill" id="scoreLabel">⭐ 0</span>
+    </div>
+    <div class="progress"><div class="progress-fill" id="progress"></div></div>
+    <div class="q-emoji" id="qEmoji"></div>
+    <div class="question" id="question"></div>
+    <div class="answers" id="answers"></div>
+    <div class="feedback" id="feedback"></div>
+    <button class="btn hidden" id="nextBtn">Next ➜</button>
+  </div>
+
+  <!-- Results screen -->
+  <div id="results" class="hidden">
+    <div class="big-emoji bounce" id="resultEmoji">🏆</div>
+    <h1>All Done!</h1>
+    <div class="score-big" id="finalScore"></div>
+    <p class="message" id="resultMsg"></p>
+    <button class="btn" id="againBtn">Play Again 🔄</button>
+  </div>
+
+</div>
+
+<script>
+const QUESTIONS = [
+  { emoji: "🐆", q: "What is the fastest land animal?",
+    options: ["Cheetah", "Lion", "Horse", "Greyhound"], answer: 0,
+    fact: "Cheetahs can sprint at around 100 km/h (about 60 mph) in short bursts!" },
+  { emoji: "🐋", q: "What is the biggest animal that has ever lived?",
+    options: ["African elephant", "Blue whale", "T. rex", "Giant squid"], answer: 1,
+    fact: "A blue whale's heart is roughly the size of a small car!" },
+  { emoji: "🐙", q: "How many hearts does an octopus have?",
+    options: ["One", "Two", "Three", "Eight"], answer: 2,
+    fact: "Octopuses have three hearts, and their blood is blue!" },
+  { emoji: "🦘", q: "What is a baby kangaroo called?",
+    options: ["A cub", "A kit", "A pup", "A joey"], answer: 3,
+    fact: "A newborn joey is only about the size of a jelly bean!" },
+  { emoji: "🐦", q: "Which bird can fly backwards?",
+    options: ["Eagle", "Hummingbird", "Penguin", "Owl"], answer: 1,
+    fact: "Hummingbirds beat their wings so fast they make a humming sound." },
+  { emoji: "🦁", q: "What is a group of lions called?",
+    options: ["A pride", "A pack", "A herd", "A flock"], answer: 0,
+    fact: "Lions are the only big cats that live together in groups." },
+  { emoji: "🦇", q: "Which of these is the only mammal that can truly fly?",
+    options: ["Flying squirrel", "Sugar glider", "Bat", "Flying fish"], answer: 2,
+    fact: "Flying squirrels only glide — bats actually flap their wings to fly!" },
+  { emoji: "🕷️", q: "How many legs does a spider have?",
+    options: ["Six", "Ten", "Four", "Eight"], answer: 3,
+    fact: "Spiders aren't insects — insects have six legs, spiders have eight." },
+  { emoji: "🐼", q: "What do giant pandas mostly eat?",
+    options: ["Fish", "Bamboo", "Berries", "Honey"], answer: 1,
+    fact: "Pandas can spend 10 to 16 hours a day munching bamboo!" },
+  { emoji: "🐻‍❄️", q: "What colour is a polar bear's skin under its fur?",
+    options: ["White", "Pink", "Black", "Grey"], answer: 2,
+    fact: "Black skin helps polar bears soak up warmth from the sun." }
+];
+
+const $ = id => document.getElementById(id);
+let order = [], current = 0, score = 0;
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function show(screen) {
+  ["start", "quiz", "results"].forEach(s => $(s).classList.toggle("hidden", s !== screen));
+}
+
+function startQuiz() {
+  order = shuffle(QUESTIONS);
+  current = 0; score = 0;
+  show("quiz");
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const item = order[current];
+  $("counter").textContent = `Question ${current + 1} / ${order.length}`;
+  $("scoreLabel").textContent = `⭐ ${score}`;
+  $("progress").style.width = `${(current / order.length) * 100}%`;
+  $("qEmoji").textContent = item.emoji;
+  $("question").textContent = item.q;
+  $("feedback").className = "feedback";
+  $("nextBtn").classList.add("hidden");
+
+  // Shuffle answer positions each time
+  const opts = shuffle(item.options.map((text, i) => ({ text, correct: i === item.answer })));
+  const box = $("answers");
+  box.innerHTML = "";
+  opts.forEach(opt => {
+    const b = document.createElement("button");
+    b.className = "answer";
+    b.textContent = opt.text;
+    b.onclick = () => choose(b, opt.correct, opts, item);
+    box.appendChild(b);
+  });
+}
+
+function choose(btn, isCorrect, opts, item) {
+  const buttons = [...$("answers").children];
+  buttons.forEach((b, i) => {
+    b.disabled = true;
+    if (opts[i].correct) b.classList.add("correct");
+  });
+  const fb = $("feedback");
+  if (isCorrect) {
+    score++;
+    fb.className = "feedback show good";
+    fb.innerHTML = `<strong>🎉 Correct!</strong>${item.fact}`;
+  } else {
+    btn.classList.add("wrong");
+    const right = item.options[item.answer];
+    fb.className = "feedback show bad";
+    fb.innerHTML = `<strong>😅 Not quite!</strong>The answer is <b>${right}</b>. ${item.fact}`;
+  }
+  $("scoreLabel").textContent = `⭐ ${score}`;
+  const next = $("nextBtn");
+  next.textContent = current === order.length - 1 ? "See My Score 🏁" : "Next ➜";
+  next.classList.remove("hidden");
+}
+
+function nextQuestion() {
+  current++;
+  if (current < order.length) renderQuestion();
+  else showResults();
+}
+
+function showResults() {
+  $("progress").style.width = "100%";
+  show("results");
+  $("finalScore").textContent = `${score} / ${order.length}`;
+  let emoji, msg;
+  if (score === 10)     { emoji = "🏆"; msg = "Perfect score! You're animal experts!"; }
+  else if (score >= 8)  { emoji = "🦉"; msg = "Amazing! Wise as an owl!"; }
+  else if (score >= 5)  { emoji = "🐬"; msg = "Great job! Smart as a dolphin!"; }
+  else if (score >= 3)  { emoji = "🐢"; msg = "Not bad! Slow and steady — try again!"; }
+  else                  { emoji = "🐣"; msg = "Just hatching! Have another go!"; }
+  $("resultEmoji").textContent = emoji;
+  $("resultMsg").textContent = msg;
+}
+
+$("startBtn").onclick = startQuiz;
+$("nextBtn").onclick = nextQuestion;
+$("againBtn").onclick = startQuiz;
+</script>
+</body>
+</html>

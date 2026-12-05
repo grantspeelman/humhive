@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Monthly Budget</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8f6f3;
+      --card: #ffffff;
+      --text: #2c2c2c;
+      --accent: #5b8c5a;
+      --accent-soft: #e8f5e9;
+      --food: #ff8a65;
+      --bills: #64b5f6;
+      --fun: #ba68c8;
+      --other: #ffd54f;
+      --danger: #ef5350;
+      --shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+      padding-bottom: 40px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 4px;
+    }
+    .month-label {
+      text-align: center;
+      color: #666;
+      font-size: 0.95rem;
+      margin-bottom: 16px;
+    }
+    .total-card {
+      background: var(--accent);
+      color: white;
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
+    }
+    .total-card .label { font-size: 0.85rem; opacity: 0.9; }
+    .total-card .amount { font-size: 2.2rem; font-weight: 700; margin-top: 4px; }
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      font-size: 1.05rem;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+    form { display: flex; flex-direction: column; gap: 10px; }
+    input, select, button {
+      font-size: 1rem;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid #e0e0e0;
+      background: #fafafa;
+      width: 100%;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: white;
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:active { transform: scale(0.98); }
+    button.secondary {
+      background: #eee;
+      color: var(--text);
+    }
+    .expense-list { list-style: none; }
+    .expense-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .expense-item:last-child { border-bottom: none; }
+    .cat-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .expense-info { flex: 1; min-width: 0; }
+    .expense-note { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .expense-meta { font-size: 0.8rem; color: #888; }
+    .expense-amount { font-weight: 600; white-space: nowrap; }
+    .delete-btn {
+      background: none;
+      border: none;
+      color: var(--danger);
+      font-size: 1.2rem;
+      padding: 4px 8px;
+      cursor: pointer;
+      border-radius: 8px;
+    }
+    .chart-container {
+      position: relative;
+      height: 220px;
+      margin-top: 8px;
+    }
+    .empty {
+      text-align: center;
+      color: #999;
+      padding: 20px 0;
+      font-size: 0.95rem;
+    }
+    .month-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .month-nav button {
+      width: auto;
+      padding: 8px 14px;
+      font-size: 0.9rem;
+    }
+    @media (max-width: 400px) {
+      body { padding: 12px; }
+      .total-card .amount { font-size: 1.9rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Monthly Budget</h1>
+  <div class="month-nav">
+    <button class="secondary" id="prevMonth">←</button>
+    <div class="month-label" id="monthLabel"></div>
+    <button class="secondary" id="nextMonth">→</button>
+  </div>
+
+  <div class="total-card">
+    <div class="label">Spent this month</div>
+    <div class="amount" id="totalAmount">$0.00</div>
+  </div>
+
+  <div class="card">
+    <h2>Add spending</h2>
+    <form id="expenseForm">
+      <input type="text" id="note" placeholder="What was it? (e.g. Coffee)" maxlength="60" required>
+      <input type="number" id="amount" placeholder="Amount" min="0.01" step="0.01" required>
+      <select id="category" required>
+        <option value="food">Food</option>
+        <option value="bills">Bills</option>
+        <option value="fun">Fun</option>
+        <option value="other">Other</option>
+      </select>
+      <button type="submit">Add expense</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Spending split</h2>
+    <div class="chart-container">
+      <canvas id="pieChart"></canvas>
+    </div>
+    <div class="empty" id="chartEmpty" style="display:none;">No spending yet this month</div>
+  </div>
+
+  <div class="card">
+    <h2>This month's expenses</h2>
+    <ul class="expense-list" id="expenseList"></ul>
+    <div class="empty" id="listEmpty">Nothing added yet</div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'simpleBudgetExpenses';
+    const CATEGORIES = {
+      food:  { label: 'Food',  color: '#ff8a65' },
+      bills: { label: 'Bills', color: '#64b5f6' },
+      fun:   { label: 'Fun',   color: '#ba68c8' },
+      other: { label: 'Other', color: '#ffd54f' }
+    };
+
+    let expenses = loadExpenses();
+    let currentDate = new Date();
+    let chart = null;
+
+    const monthLabel = document.getElementById('monthLabel');
+    const totalAmount = document.getElementById('totalAmount');
+    const expenseList = document.getElementById('expenseList');
+    const listEmpty = document.getElementById('listEmpty');
+    const chartEmpty = document.getElementById('chartEmpty');
+    const form = document.getElementById('expenseForm');
+
+    function loadExpenses() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveExpenses() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+    }
+
+    function getMonthKey(date) {
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function formatMoney(n) {
+      return '$' + n.toFixed(2);
+    }
+
+    function getCurrentMonthExpenses() {
+      const key = getMonthKey(currentDate);
+      return expenses
+        .filter(e => e.date.startsWith(key))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    function updateMonthLabel() {
+      const opts = { month: 'long', year: 'numeric' };
+      monthLabel.textContent = currentDate.toLocaleDateString(undefined, opts);
+    }
+
+    function render() {
+      updateMonthLabel();
+      const monthExpenses = getCurrentMonthExpenses();
+      const total = monthExpenses.reduce((sum, e) => sum + e.amount, 0);
+      totalAmount.textContent = formatMoney(total);
+
+      // List
+      expenseList.innerHTML = '';
+      if (monthExpenses.length === 0) {
+        listEmpty.style.display = 'block';
+      } else {
+        listEmpty.style.display = 'none';
+        monthExpenses.forEach(e => {
+          const li = document.createElement('li');
+          li.className = 'expense-item';
+          const cat = CATEGORIES[e.category] || CATEGORIES.other;
+          li.innerHTML = `
+            <div class="cat-dot" style="background:${cat.color}"></div>
+            <div class="expense-info">
+              <div class="expense-note">${escapeHtml(e.note)}</div>
+              <div class="expense-meta">${cat.label} · ${new Date(e.date).toLocaleDateString()}</div>
+            </div>
+            <div class="expense-amount">${formatMoney(e.amount)}</div>
+            <button class="delete-btn" data-id="${e.id}" title="Delete">×</button>
+          `;
+          expenseList.appendChild(li);
+        });
+      }
+
+      // Chart
+      updateChart(monthExpenses);
+    }
+
+    function updateChart(monthExpenses) {
+      const totals = {};
+      monthExpenses.forEach(e => {
+        totals[e.category] = (totals[e.category] || 0) + e.amount;
+      });
+
+      const labels = [];
+      const data = [];
+      const colors = [];
+
+      Object.keys(CATEGORIES).forEach(key => {
+        if (totals[key] > 0) {
+          labels.push(CATEGORIES[key].label);
+          data.push(totals[key]);
+          colors.push(CATEGORIES[key].color);
+        }
+      });
+
+      const ctx = document.getElementById('pieChart').getContext('2d');
+
+      if (chart) chart.destroy();
+
+      if (data.length === 0) {
+        document.getElementById('pieChart').style.display = 'none';
+        chartEmpty.style.display = 'block';
+        return;
+      }
+
+      document.getElementById('pieChart').style.display = 'block';
+      chartEmpty.style.display = 'none';
+
+      chart = new Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors,
+            borderWidth: 2,
+            borderColor: '#fff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { padding: 16, font: { size: 13 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: ctx => {
+                  const value = ctx.parsed;
+                  const sum = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct = ((value / sum) * 100).toFixed(1);
+                  return `${ctx.label}: ${formatMoney(value)} (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const note = document.getElementById('note').value.trim();
+      const amount = parseFloat(document.getElementById('amount').value);
+      const category = document.getElementById('category').value;
+      if (!note || isNaN(amount) || amount <= 0) return;
+
+      const now = new Date();
+      // Use current viewed month if it's the current calendar month, otherwise use the 1st of the viewed month at noon
+      let expenseDate;
+      const todayKey = getMonthKey(new Date());
+      const viewKey = getMonthKey(currentDate);
+      if (todayKey === viewKey) {
+        expenseDate = now.toISOString();
+      } else {
+        const d = new Date(currentDate.getFullYear(), currentDate.getMonth(), 15, 12);
+        expenseDate = d.toISOString();
+      }
+
+      expenses.push({
+        id: Date.now().toString(),
+        date: expenseDate,
+        note,
+        amount,
+        category
+      });
+      saveExpenses();
+      form.reset();
+      document.getElementById('category').value = 'food';
+      render();
+    });
+
+    expenseList.addEventListener('click', e => {
+      if (e.target.classList.contains('delete-btn')) {
+        const id = e.target.dataset.id;
+        expenses = expenses.filter(exp => exp.id !== id);
+        saveExpenses();
+        render();
+      }
+    });
+
+    document.getElementById('prevMonth').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() - 1);
+      render();
+    });
+
+    document.getElementById('nextMonth').addEventListener('click', () => {
+      currentDate.setMonth(currentDate.getMonth() + 1);
+      render();
+    });
+
+    // Init
+    render();
+  </script>
+</body>
+</html>
