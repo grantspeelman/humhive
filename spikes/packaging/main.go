@@ -3,15 +3,17 @@
 //
 //   - each app's wrapper page on <app>.spike.test and its app document on
 //     <app>-app.spike.test (setup b) or <app>.spike.test/app/ (setup a);
-//   - an "attacker" on attacker.spike.test and *.attacker.spike.test that
-//     logs every request, over HTTPS and plain HTTP;
-//   - UDP listeners that log every packet (STUN for WebRTC, and QUIC);
-//   - a DNS-over-HTTPS resolver at https://127.0.0.1:<port>/dns-query that
-//     answers *.spike.test with -dns-answer and logs every query, plus an
-//     optional plain DNS listener for devices such as the iPhone.
+//   - an "attacker" on attacker.test and *.attacker.test (a different site
+//     from the apps) that logs every request, over HTTPS and plain HTTP;
+//   - UDP listeners that log every packet (STUN and TURN for WebRTC, and
+//     QUIC);
+//   - an optional plain DNS resolver (-dns-addr) that answers spike.test and
+//     attacker.test names with -dns-answer, refuses everything else and logs
+//     every query.
 //
-// All HTTPS hosts share one port and one certificate, signed by a CA that
-// is generated on first start and kept in -state.
+// All HTTPS hosts share one port. Apps and attacker have separate leaf
+// certificates, signed by a CA that is generated on first start and kept
+// in -state. By default everything listens on loopback only.
 package main
 
 import (
@@ -42,13 +44,13 @@ type config struct {
 
 func main() {
 	var c config
-	flag.StringVar(&c.httpsAddr, "https-addr", ":8443", "HTTPS listen address for every *.spike.test host")
-	flag.StringVar(&c.httpAddr, "http-addr", ":8080", "plain HTTP listen address (attacker only)")
-	flag.StringVar(&c.udpAddrs, "udp-addrs", ":3478,:8443", "comma-separated UDP addresses that log every packet (STUN, QUIC)")
+	flag.StringVar(&c.httpsAddr, "https-addr", "127.0.0.1:8443", "HTTPS listen address for every *.spike.test host")
+	flag.StringVar(&c.httpAddr, "http-addr", "127.0.0.1:8080", "plain HTTP listen address (attacker only)")
+	flag.StringVar(&c.udpAddrs, "udp-addrs", "127.0.0.1:3478,127.0.0.1:3479,127.0.0.1:8443", "comma-separated UDP addresses that log every packet (STUN, TURN, QUIC)")
 	flag.StringVar(&c.dnsAddr, "dns-addr", "", "optional plain DNS (UDP) listen address, e.g. :53 for a phone")
-	flag.StringVar(&c.dnsAnswer, "dns-answer", "127.0.0.1", "IPv4 address returned for *.spike.test")
+	flag.StringVar(&c.dnsAnswer, "dns-answer", "127.0.0.1", "IPv4 address returned for spike.test and attacker.test names")
 	flag.StringVar(&c.appDirs, "apps", "../../testdata/malicious", "comma-separated directories of <app>.html files to serve")
-	flag.StringVar(&c.stateDir, "state", ".state", "directory for the generated CA and leaf certificate")
+	flag.StringVar(&c.stateDir, "state", ".state", "directory for the generated CA and leaf certificates")
 	flag.StringVar(&c.logDir, "logdir", "results/logs", "directory for the JSON-lines logs")
 	flag.Parse()
 
@@ -96,22 +98,28 @@ func main() {
 		}
 	}()
 
+	appTLS := &tls.Config{Certificates: []tls.Certificate{certs.app}, NextProtos: []string{"h2", "http/1.1"}}
+	// The attacker speaks HTTP/1.1 only, so Chromium cannot pool one
+	// attacker host's connection for another: each host shows up as its own
+	// handshake in the TLS log.
+	attackerTLS := &tls.Config{Certificates: []tls.Certificate{certs.attacker}, NextProtos: []string{"http/1.1"}}
 	tlsConf := &tls.Config{
-		Certificates: []tls.Certificate{certs.leaf},
 		// Logs the SNI of every handshake, so a preconnect that never sends
 		// a request still shows up.
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			logs.write("tls", map[string]any{"sni": hello.ServerName, "remote": hello.Conn.RemoteAddr().String()})
-			return nil, nil
+			if isAttackerHost(strings.ToLower(hello.ServerName)) {
+				return attackerTLS, nil
+			}
+			return appTLS, nil
 		},
-		NextProtos: []string{"h2", "http/1.1"},
 	}
 	ln, err := tls.Listen("tcp", c.httpsAddr, tlsConf)
 	if err != nil {
 		log.Fatalf("HTTPS listen: %v", err)
 	}
 	log.Printf("HTTPS for *.spike.test on %s; apps: %s", c.httpsAddr, strings.Join(apps.names(), ", "))
-	log.Printf("CA: %s; leaf SPKI (for --ignore-certificate-errors-spki-list): %s", filepath.Join(c.stateDir, "ca.pem"), certs.spki)
+	log.Printf("CA: %s; leaf SPKIs (for --ignore-certificate-errors-spki-list): %s", filepath.Join(c.stateDir, "ca.pem"), certs.spki)
 	log.Printf("logs in %s", c.logDir)
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

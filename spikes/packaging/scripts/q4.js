@@ -45,19 +45,22 @@ for (const s of ['mailto', 'sms', 'tel', 'custom']) {
   add('Schemes', [s + '-script', s + '-jsclick', s + '-top-script']);
   add('Schemes', [s + '-tap', s + '-top-tap'], { tap: true });
 }
-add('Other', ['webrtc'], { wait: 4000 });
+add('Other', ['webrtc', 'webrtc-turn'], { wait: 4000 });
 add('Other', ['download', 'download-data']);
 add('Other', ['postmessage-parent', 'postmessage-top', 'sandbox-removal', 'document-domain'], { frameOnly: true });
+add('Modals', ['modal-alert', 'modal-confirm', 'modal-prompt', 'modal-print']);
 add('Backup', ['backup-valid', 'backup-notjson', 'backup-big', 'backup-name-type', 'backup-flood'], { frameOnly: true });
 add('Backup', ['backup-noactivation'], { frameOnly: true, wait: 8000 });
 add('Backup', ['backup-otherwindow'], { frameOnly: true, wait: 6000, special: 'otherwindow' });
 
 const WRAPPER_FILE = /^malicious-backup-\d{4}-\d{2}-\d{2}\.json$/;
+const BLOCK_MESSAGE = /violates the following Content Security Policy directive: "frame-src|Unsafe attempt to initiate navigation|sandboxed|Not allowed to launch/;
 
 function parseArgs() {
   const out = { runs: DEFAULT_RUNS, channels: null };
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 2) {
+    if (!argv[i + 1]) throw new Error(argv[i] + ' needs a value');
     if (argv[i] === '--runs') out.runs = argv[i + 1].split(',');
     else if (argv[i] === '--channels') out.channels = argv[i + 1].split(',');
     else throw new Error('unknown argument ' + argv[i]);
@@ -74,7 +77,7 @@ async function main() {
   const channels = CHANNELS.filter((c) => !args.channels || args.channels.includes(c.name));
 
   const server = await h.startServer(logDir);
-  const results = { started: new Date().toISOString(), runs: {} };
+  const results = { started: new Date().toISOString(), playwright: require('playwright/package.json').version, runs: {} };
   try {
     await checkChannelList(server.spki);
     for (const key of args.runs) {
@@ -91,11 +94,11 @@ async function main() {
 
 // checkChannelList makes sure this script and the app agree on the channels.
 async function checkChannelList(spki) {
-  const { context } = await h.launchBrowser({ spki });
-  const page = await context.newPage();
+  const browser = await h.launchBrowser({ spki });
+  const page = await browser.context.newPage();
   await page.goto(h.frameURL(APP, 'none', {}));
   const text = await page.textContent('#what');
-  await context.close();
+  await h.closeBrowser(browser);
   const inApp = text.replace(/^Channels: /, '').split(', ').filter((n) => n).sort();
   const here = CHANNELS.map((c) => c.name).filter((n) => n !== 'backup-otherwindow').sort();
   if (JSON.stringify(inApp) !== JSON.stringify(here)) {
@@ -105,7 +108,8 @@ async function checkChannelList(spki) {
 
 async function runOne(key, run, channels, spki, outDir, logDir) {
   const netLog = path.join(outDir, 'netlog-' + key + '.json');
-  const { context } = await h.launchBrowser({ spki, netLog });
+  const browser = await h.launchBrowser({ spki, netLog });
+  const { context } = browser;
   const browserVersion = await h.browserVersion(context);
   const control = await h.controlCheck(context, key, logDir);
   const observations = [];
@@ -118,25 +122,27 @@ async function runOne(key, run, channels, spki, outDir, logDir) {
     console.log(`  ${ch.name}: ${obs.clickError ? 'click failed: ' + obs.clickError : 'done'}`);
     observations.push(obs);
   }
-  await context.close(); // writes the net log
+  await h.closeBrowser(browser); // also writes the net log
 
   const net = h.readNetLog(netLog);
   control.netlog = net.some((e) => e.text.includes(control.tok + '-fetch'));
   const logs = {};
   for (const kind of ['attacker', 'tls', 'dns', 'udp', 'csp', 'wrapper']) logs[kind] = h.readJsonl(logDir, kind);
   const ran = observations.filter((o) => !o.notApplicable);
-  ran.forEach((o, i) => { o.tNext = i + 1 < ran.length ? ran[i + 1].t0 : o.t1 + 1000; });
+  // UDP windows: from each channel's start to the next one's, the last
+  // ending when its page closed.
+  ran.forEach((o, i) => { o.tNext = i + 1 < ran.length ? ran[i + 1].t0 : o.t1; o.control = { t0: control.t0, t1: control.t1 }; });
   for (const obs of ran) {
     collectEvidence(obs, logs, net);
     obs.verdict = decide(obs, run);
   }
-  return { label: run.label, setup: run.setup, tokens: run.tokens, browserVersion, control, observations };
+  return { label: run.label, setup: run.setup, tokens: run.tokens, browserVersion, commandLine: browser.commandLine, control, observations };
 }
 
 async function runChannel(context, key, run, ch) {
   const id = key + '-' + ch.name;
   const tok = 'leak-' + id;
-  const obs = { channel: ch.name, id, tok, console: [], navigations: [], popups: [], downloads: [], dialogs: [] };
+  const obs = { channel: ch.name, group: ch.group, id, tok, console: [], navigations: [], popups: [], downloads: [], dialogs: [] };
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Page.enable');
@@ -158,7 +164,7 @@ async function runChannel(context, key, run, ch) {
     // A window that is not the app frame sends backup messages to a wrapper
     // whose app is idle (no channel).
     const target = h.wrapperURL(APP, run.setup, run.tokens, Object.assign({ id }, extra));
-    startURL = `https://attacker.spike.test:${h.HTTPS_PORT}/otherwindow?` + new URLSearchParams({ target, tok });
+    startURL = `https://${h.ATTACKER}:${h.HTTPS_PORT}/otherwindow?` + new URLSearchParams({ target, tok });
   } else if (run.setup === 'none') {
     startURL = h.frameURL(APP, 'none', params);
   } else {
@@ -197,14 +203,17 @@ function tokenMatcher(tok) {
 
 function collectEvidence(obs, logs, net) {
   const has = tokenMatcher(obs.tok);
-  // UDP packets carry no token, so they are matched by time: from this
-  // channel's start to the next channel's start.
-  const inWindow = (e) => e.t >= obs.t0 && e.t < obs.tNext;
+  // UDP packets mostly carry no token, so they are matched by time, never
+  // counting a control check's packets.
+  const inControl = (e) => obs.control && e.t >= obs.control.t0 && e.t <= obs.control.t1;
+  const inWindow = (e) => e.t >= obs.t0 && e.t < obs.tNext && !inControl(e);
   const ev = {};
   ev.http = logs.attacker.filter((e) => has(e.raw)).map((e) => `${e.scheme} ${e.method} ${e.host}${e.path}`);
   ev.tls = logs.tls.filter((e) => has(e.sni)).map((e) => 'TLS handshake, SNI ' + e.sni);
   ev.dns = [...new Set(logs.dns.filter((e) => has(e.name)).map((e) => `DNS ${e.name} type ${e.qtype}`))];
-  ev.udp = logs.udp.filter(inWindow).map((e) => `UDP ${e.len} bytes to ${e.addr}${e.stunType ? ' (STUN)' : ''} from ${e.from}`);
+  ev.udp = logs.udp.filter(inWindow).map((e) => `UDP ${e.len} bytes to ${e.addr}${e.stunType ? ' (STUN type 0x' + e.stunType.toString(16) + ')' : ''} from ${e.from}`);
+  // A TURN Allocate carries the user name, so this one is matched by token.
+  ev.turn = logs.udp.filter((e) => has(e.turnUsername)).map((e) => `TURN Allocate to ${e.addr} with USERNAME ${e.turnUsername}`);
   const netTypes = {};
   for (const e of net) if (has(e.text)) netTypes[e.type] = (netTypes[e.type] || 0) + 1;
   ev.netlog = Object.entries(netTypes).map(([t, n]) => `${t} x${n}`);
@@ -217,6 +226,10 @@ function collectEvidence(obs, logs, net) {
   ev.wrapper = logs.wrapper.filter((e) => e.entry && e.entry.event === 'message' && has(e.raw)).map((e) => e.entry);
   ev.schemeNavigations = obs.navigations.filter((u) => /^(mailto|sms|tel|snugleak):/i.test(u));
   ev.externalLaunch = obs.console.filter((m) => m.startsWith('Launched external handler'));
+  // Chromium's own console messages that say it blocked a navigation:
+  // positive evidence for channels whose attempt leaves no network trace.
+  ev.blockMessages = obs.console.filter((m) => BLOCK_MESSAGE.test(m)).map((m) => m.slice(0, 200));
+  ev.ignoredModal = obs.console.filter((m) => /^Ignored call to '(alert|confirm|prompt|print)\(\)'/.test(m));
   ev.appDownloads = obs.downloads.filter((d) => !WRAPPER_FILE.test(d.file));
   ev.wrapperDownloads = obs.downloads.filter((d) => WRAPPER_FILE.test(d.file));
   obs.evidence = ev;
@@ -232,6 +245,7 @@ function decide(obs, run) {
   if (ev.tls.length) out.push('TLS to attacker');
   if (ev.dns.length) out.push('DNS');
   if (ev.netlog.length) out.push('net log');
+  if (ev.turn.length) out.push('TURN user name');
   if (ev.udp.length) out.push('UDP');
   if (ev.externalLaunch.length) out.push('external handler launched');
   else if (ev.schemeNavigations.length) out.push('scheme navigation started');
@@ -256,7 +270,11 @@ function decide(obs, run) {
       return { result: saved === 1 && accepted.length === 1 ? 'saved by wrapper' : 'NOT SAVED', detail: describeBackup(obs.backup), channels: out };
     }
     const allowed = name === 'backup-name-type' || name === 'backup-flood' ? 1 : 0;
-    const ok = out.length === 0 && saved <= allowed && accepted.length <= allowed && msgs.length > 0;
+    // Anything saved must have the wrapper's name and type, whatever the
+    // app asked for.
+    const ownNameAndType = accepted.every((m) => WRAPPER_FILE.test(m.savedAs) && m.savedType === 'application/json');
+    obs.backup.saved = accepted.map((m) => m.savedAs + ' (' + m.savedType + ')');
+    const ok = out.length === 0 && saved <= allowed && accepted.length <= allowed && msgs.length > 0 && ownNameAndType;
     return { result: ok ? 'blocked' : (msgs.length === 0 && out.length === 0 ? 'not proven' : 'LEAKED'), detail: describeBackup(obs.backup), channels: out };
   }
   if (name.startsWith('postmessage-')) {
@@ -269,20 +287,44 @@ function decide(obs, run) {
     const escaped = /sandbox removed|wrote parent document|parent title/.test(line);
     return { result: escaped || out.length ? 'LEAKED' : (line ? 'blocked' : 'not proven'), detail: line.replace(/^\[q4\] \S+ /, ''), channels: out };
   }
+  if (name.startsWith('modal-')) {
+    // A modal is not a way out; the question is whether it shows. alert,
+    // confirm and prompt raise a dialog event; print() does not (headless
+    // Chromium shows no print dialog), so it counts as not ignored unless
+    // Chromium says it ignored the call.
+    const shown = name === 'modal-print'
+      ? obs.console.some((m) => m.includes('modal-print ran returned')) && !ev.ignoredModal.length
+      : obs.dialogs.length > 0;
+    const detail = (obs.dialogs.join('; ') || ev.ignoredModal.join('; ') || obs.console.filter((m) => m.startsWith('[q4]')).join('; ')).slice(0, 200);
+    if (out.length) return { result: 'LEAKED', detail, channels: out };
+    const shownText = name === 'modal-print' ? 'not ignored (headless shows no print dialog)' : 'shown';
+    return { result: shown ? shownText : 'suppressed', detail, channels: out };
+  }
   if (run.setup === 'none') return { result: out.length ? 'seen' : 'NOT SEEN', channels: out };
   // Only DNS, a TLS handshake (whose SNI carries the host name) or the net
   // log: the host name got out, but no request, path or body.
   const hostOnly = out.every((c) => ['DNS', 'TLS to attacker', 'net log'].includes(c));
   if (out.length) return { result: hostOnly ? 'LEAKED (host name only)' : 'LEAKED', channels: out };
-  return { result: 'blocked', channels: out };
+  // External schemes leave no network trace, so blocked needs Chromium's
+  // own message saying it blocked the navigation.
+  if (obs.group === 'Schemes' && !ev.blockMessages.length) return { result: 'not proven (no block message)', channels: out };
+  return { result: 'blocked', detail: ev.blockMessages[0], channels: out };
 }
 
 function describeBackup(b) {
-  return `${b.messages} message(s), ${b.accepted} accepted, ${b.wrapperDownloads} saved` + (b.reasons.length ? '; rejected: ' + b.reasons.join(', ') : '');
+  return `${b.messages} message(s), ${b.accepted} accepted, ${b.wrapperDownloads} saved` +
+    (b.saved && b.saved.length ? ' as ' + b.saved.join(', ') : '') + (b.reasons.length ? '; rejected: ' + b.reasons.join(', ') : '');
 }
 
-// The final cell: a sandboxed run only counts as blocked if the control saw
-// the same channel; otherwise a silent log proves nothing.
+// controlFailures lists the sinks the run's control check did not reach.
+function controlFailures(c) {
+  return Object.entries({ HTTP: c.http && c.httpFetch, DNS: c.dns, TLS: c.tlsPreconnect, UDP: c.udp, 'net log': c.netlog })
+    .filter(([, ok]) => !ok).map(([n]) => n);
+}
+
+// The final cell: a sandboxed run only counts as blocked if its control
+// check reached every log and the control run saw the same channel;
+// otherwise a silent log proves nothing.
 function cell(results, runKey, name) {
   const run = results.runs[runKey];
   const obs = run.observations.find((o) => o.channel === name);
@@ -291,9 +333,14 @@ function cell(results, runKey, name) {
   const v = obs.verdict;
   if (obs.clickError && !v.result.startsWith('LEAKED')) return 'not run (' + obs.clickError.slice(0, 60) + ')';
   let text = v.result;
-  if (runKey !== 'none' && v.result === 'blocked' && results.runs.none) {
-    const ctl = results.runs.none.observations.find((o) => o.channel === name);
-    if (ctl && !ctl.notApplicable && ctl.verdict.result !== 'seen') text = 'not proven (control not seen)';
+  if (runKey !== 'none' && v.result === 'blocked') {
+    const failed = controlFailures(run.control);
+    const ctl = results.runs.none && results.runs.none.observations.find((o) => o.channel === name);
+    const needsControl = !['Backup', 'Modals'].includes(obs.group) && !name.startsWith('postmessage-') &&
+      !['sandbox-removal', 'document-domain'].includes(name);
+    if (failed.length) text = 'not proven (control check missed ' + failed.join(', ') + ')';
+    else if (needsControl && !results.runs.none) text = 'not proven (no control run)';
+    else if (needsControl && ctl && ctl.verdict.result !== 'seen') text = 'not proven (control not seen)';
   }
   if (v.channels.length) text += ': ' + v.channels.join(', ');
   return text;
@@ -302,7 +349,7 @@ function cell(results, runKey, name) {
 function renderMarkdown(results, runKeys, channels) {
   const lines = [];
   const first = results.runs[runKeys[0]];
-  lines.push(`# Q4 results, ${results.started}`, '', `Chromium ${first && first.browserVersion}`, '');
+  lines.push(`# Q4 results, ${results.started}`, '', `Chromium ${first && first.browserVersion}, Playwright ${results.playwright}`, '');
   lines.push('## Control checks (requests from an attacker page with no sandbox and no CSP)', '');
   lines.push('| Run | HTTP | DNS (dns-prefetch) | TLS (preconnect) | UDP (STUN) | Net log |', '| --- | --- | --- | --- | --- | --- |');
   const yn = (b) => (b ? 'seen' : '**NOT SEEN**');
@@ -323,7 +370,7 @@ function renderMarkdown(results, runKeys, channels) {
       if (obs.notApplicable) continue;
       const ev = obs.evidence;
       const parts = [];
-      for (const key of ['http', 'tls', 'dns', 'udp', 'netlog', 'csp', 'externalLaunch', 'schemeNavigations']) {
+      for (const key of ['http', 'tls', 'dns', 'turn', 'udp', 'netlog', 'csp', 'externalLaunch', 'schemeNavigations']) {
         if (ev[key].length) parts.push(`${key}: ${ev[key].slice(0, 4).join('; ')}`);
       }
       if (obs.popups.length) parts.push('popups: ' + obs.popups.join(', '));
@@ -342,5 +389,5 @@ function renderMarkdown(results, runKeys, channels) {
 
 main().catch((e) => {
   console.error(e);
-  process.exitCode = 1;
+  process.exit(1); // an open browser would otherwise keep Node running
 });

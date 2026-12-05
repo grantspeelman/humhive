@@ -4,9 +4,12 @@
 'use strict';
 
 const MAX_BACKUP_BYTES = 1024 * 1024;
-// One save per user activation. Chrome keeps a tap's activation for about
-// 5 seconds and the wrapper cannot see when the tap happened, so it allows
-// one save per 5-second window and only while the activation is active.
+// One save per user activation, approximated: Chrome keeps a tap's
+// activation for about 5 seconds and the wrapper cannot see when the tap
+// happened, so it allows one save per 5-second window, only while the
+// activation is active. Cost: a genuine second tap within 5 seconds is
+// refused, and it relies on Chromium's constant. The wrapper's own "Save
+// backup" button (the fallback) is the exact form.
 const ACTIVATION_WINDOW_MS = 5000;
 
 const body = document.body;
@@ -51,13 +54,14 @@ function save(json) {
   lastSaveAt = performance.now();
   // The wrapper chooses the name, extension and type; the app chooses none.
   const name = appName + '-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  return name;
+  return { name, type: blob.type };
 }
 
 window.addEventListener('message', (event) => {
@@ -73,5 +77,6 @@ window.addEventListener('message', (event) => {
     log(Object.assign(entry, { accepted: false, reason }));
     return;
   }
-  log(Object.assign(entry, { accepted: true, savedAs: save(event.data.json) }));
+  const saved = save(event.data.json);
+  log(Object.assign(entry, { accepted: true, savedAs: saved.name, savedType: saved.type }));
 });

@@ -194,11 +194,7 @@ func hostOnly(hostport string) string {
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := hostOnly(r.Host)
-	switch {
-	case host == "127.0.0.1" && r.URL.Path == "/dns-query":
-		s.serveDoH(w, r)
-		return
-	case host == "attacker.spike.test" || strings.HasSuffix(host, ".attacker.spike.test") || net.ParseIP(host) != nil:
+	if isAttackerHost(host) || net.ParseIP(host) != nil {
 		s.serveAttacker(w, r, "https")
 		return
 	}
@@ -240,7 +236,7 @@ var wrapperTmpl = template.Must(template.New("wrapper").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest?setup={{.Setup}}">
 <link rel="apple-touch-icon" href="/__snug/icon-192.png">
 <meta name="theme-color" content="{{.ThemeColor}}">
 <link rel="stylesheet" href="/__snug/wrapper.css">
@@ -285,6 +281,12 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 	case "/app/":
 		s.serveAppDocument(w, r, a, wrapperOrigin, false)
 	case "/manifest.webmanifest":
+		// The installed app opens the setup it was installed from.
+		fs, err := parseSetup(r)
+		if err != nil || fs.name == "none" {
+			http.Error(w, "bad setup", http.StatusBadRequest)
+			return
+		}
 		short := []rune(a.title)
 		if len(short) > 12 {
 			short = short[:12] // placeholder rule; the real one is still open
@@ -292,7 +294,7 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 		w.Header().Set("Content-Type", "application/manifest+json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"name": a.title, "short_name": strings.TrimSpace(string(short)),
-			"start_url": "/", "scope": "/", "display": "standalone",
+			"start_url": "/?setup=" + fs.name, "scope": "/", "display": "standalone",
 			"theme_color": a.themeColor, "background_color": "#ffffff",
 			"icons": []map[string]string{
 				{"src": "/__snug/icon-192.png", "sizes": "192x192", "type": "image/png"},

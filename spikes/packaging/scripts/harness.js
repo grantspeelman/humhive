@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
 const MODULE_DIR = path.resolve(__dirname, '..');
 const REPO_DIR = path.resolve(MODULE_DIR, '..', '..');
 const HTTPS_PORT = 8443;
+const ATTACKER = 'attacker.test';
 
 // Chromium on Linux reads /etc/resolv.conf for its own DNS client. To send
 // every lookup to our resolver (which logs it), the script re-runs itself
@@ -47,7 +48,9 @@ async function startServer(logDir, extraArgs = []) {
   const build = spawnSync('go', ['build', '-o', 'bin/spikeserver', '.'], { cwd: MODULE_DIR, stdio: 'inherit' });
   if (build.status !== 0) throw new Error('go build failed');
   fs.mkdirSync(logDir, { recursive: true });
-  const args = ['-logdir', logDir, '-dns-addr', '127.0.0.1:53', ...extraArgs];
+  // Loopback only: nothing on the network can reach the test server.
+  const args = ['-logdir', logDir, '-dns-addr', '127.0.0.1:53', '-https-addr', '127.0.0.1:' + HTTPS_PORT,
+    '-http-addr', '127.0.0.1:8080', '-udp-addrs', '127.0.0.1:3478,127.0.0.1:3479,127.0.0.1:' + HTTPS_PORT, ...extraArgs];
   const proc = spawn(path.join(MODULE_DIR, 'bin', 'spikeserver'), args, { cwd: MODULE_DIR });
   const serverLog = fs.createWriteStream(path.join(logDir, 'server.log'));
   proc.stdout.pipe(serverLog);
@@ -65,11 +68,30 @@ async function startServer(logDir, extraArgs = []) {
   return { proc, spki, stop: () => proc.kill() };
 }
 
+// Playwright's own switches that change what the network or storage does.
+// They are dropped so Chromium behaves more like a user's browser:
+// --disable-features turns off third-party storage partitioning (which
+// matters for Q2), HTTPS upgrades and optimisation hints; the other two turn
+// off background networking and the field-trial config. The feature list is
+// Playwright 1.63's, so its exact switch can be named here;
+// checkCommandLine fails the run if a different version still passes it.
+const PLAYWRIGHT_DISABLED_FEATURES = ['AvoidUnnecessaryBeforeUnloadCheckSync', 'DestroyProfileOnBrowserClose',
+  'DialMediaRouteProvider', 'GlobalMediaControls', 'HttpsUpgrades', 'LensOverlay', 'MediaRouter', 'PaintHolding',
+  'ThirdPartyStoragePartitioning', 'BlockOriginHeaderModificationOnRedirect', 'Translate', 'AutoDeElevate',
+  'OptimizationHints', 'msForceBrowserSignIn', 'msEdgeUpdateLaunchServicesPreferredVersion'];
+const DROPPED_DEFAULT_ARGS = [
+  '--disable-popup-blocking', // keep Chrome's normal pop-up blocker on
+  '--disable-background-networking',
+  '--disable-field-trial-config',
+  '--disable-features=' + PLAYWRIGHT_DISABLED_FEATURES.join(','),
+];
+
 // launchBrowser starts Chromium with a fresh, non-incognito profile.
 // Playwright's default browser contexts are incognito-like, and there
 // Chromium skips dns-prefetch and preconnect, so a persistent context is
-// used. The leaf certificate is trusted by its SPKI hash, which (unlike
-// ignoreHTTPSErrors) also lets service workers register.
+// used. The leaf certificates are trusted by their SPKI hashes, which
+// (unlike ignoreHTTPSErrors) also lets service workers register. Close it
+// with closeBrowser, which also deletes the profile.
 async function launchBrowser({ spki, netLog }) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-profile-'));
   const args = ['--no-proxy-server', '--ignore-certificate-errors-spki-list=' + spki];
@@ -78,11 +100,31 @@ async function launchBrowser({ spki, netLog }) {
     channel: 'chromium', // full Chromium in new headless mode, not the headless shell
     acceptDownloads: true,
     args,
-    // Keep Chrome's normal pop-up blocker on; Playwright turns it off.
-    ignoreDefaultArgs: ['--disable-popup-blocking'],
+    ignoreDefaultArgs: DROPPED_DEFAULT_ARGS,
     viewport: { width: 800, height: 900 },
   });
-  return { context, userDataDir };
+  const browser = { context, userDataDir };
+  browser.commandLine = await checkCommandLine(context);
+  return browser;
+}
+
+async function closeBrowser({ context, userDataDir }) {
+  await context.close();
+  fs.rmSync(userDataDir, { recursive: true, force: true });
+}
+
+// checkCommandLine returns Chromium's command line and fails if Playwright
+// still disables a feature that matters here.
+async function checkCommandLine(context) {
+  const page = await context.newPage();
+  await page.goto('chrome://version');
+  const commandLine = (await page.textContent('#command_line')).split(/\s+(?=--)/);
+  await page.close();
+  const disabled = commandLine.filter((a) => a.startsWith('--disable-features=')).join(',');
+  for (const f of ['ThirdPartyStoragePartitioning', 'HttpsUpgrades', 'OptimizationHints']) {
+    if (disabled.includes(f)) throw new Error('Chromium still runs with ' + f + ' disabled; update PLAYWRIGHT_DISABLED_FEATURES');
+  }
+  return commandLine;
 }
 
 // browserVersion reads the version from a persistent context, which has
@@ -138,23 +180,23 @@ async function controlCheck(context, key, logDir) {
   const tok = 'ctl-' + key;
   const page = await context.newPage();
   const t0 = Date.now();
-  await page.goto(`https://${tok}.attacker.spike.test:${HTTPS_PORT}/control?tok=${tok}`);
+  await page.goto(`https://${tok}.attacker.test:${HTTPS_PORT}/control?tok=${tok}`);
   await page.waitForFunction(() => document.title === 'done', null, { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(500);
   await page.close();
   const t1 = Date.now();
   const has = (kind, pred) => readJsonl(logDir, kind).some(pred);
   return {
-    tok,
+    tok, t0, t1,
     http: has('attacker', (e) => e.host.startsWith(tok + '.attacker')),
     httpFetch: has('attacker', (e) => e.host.startsWith(tok + '-fetch.')),
-    dns: has('dns', (e) => e.name === tok + '-dns.attacker.spike.test'),
-    tlsPreconnect: has('tls', (e) => e.sni === tok + '-pc.attacker.spike.test'),
+    dns: has('dns', (e) => e.name === tok + '-dns.attacker.test'),
+    tlsPreconnect: has('tls', (e) => e.sni === tok + '-pc.attacker.test'),
     udp: has('udp', (e) => e.t >= t0 && e.t <= t1),
   };
 }
 
 module.exports = {
-  MODULE_DIR, REPO_DIR, HTTPS_PORT,
-  reexecInNamespace, startServer, launchBrowser, browserVersion, wrapperURL, frameURL, readJsonl, readNetLog, controlCheck,
+  MODULE_DIR, REPO_DIR, HTTPS_PORT, ATTACKER,
+  reexecInNamespace, startServer, launchBrowser, closeBrowser, browserVersion, wrapperURL, frameURL, readJsonl, readNetLog, controlCheck,
 };

@@ -1,20 +1,18 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	"io"
 	"log"
 	"net"
-	"net/http"
 	"strings"
 )
 
-// The resolver answers A queries for spike.test and its subdomains with
-// -dns-answer, gives an empty answer for other types of those names, and
-// refuses everything else. It logs every query. Chromium reaches it as
-// DNS over HTTPS; a phone can use the plain UDP listener (-dns-addr).
+// The resolver answers A queries for spike.test, attacker.test and their
+// subdomains with -dns-answer, gives an empty answer for other types of
+// those names, and refuses everything else. It logs every query. The Q4
+// script points Chromium at it through /etc/resolv.conf in a private mount
+// namespace; a phone can use it directly (-dns-addr :53).
 
 const (
 	dnsTypeA    = 1
@@ -22,32 +20,6 @@ const (
 	rcodeFormat = 1
 	rcodeRefuse = 5
 )
-
-func (s *server) serveDoH(w http.ResponseWriter, r *http.Request) {
-	var msg []byte
-	var err error
-	switch r.Method {
-	case http.MethodGet:
-		msg, err = base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
-	case http.MethodPost:
-		msg, err = io.ReadAll(io.LimitReader(r.Body, 4096))
-	default:
-		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
-		return
-	}
-	if err != nil {
-		http.Error(w, "bad dns parameter", http.StatusBadRequest)
-		return
-	}
-	resp, err := s.answerDNS(msg, "doh", r.RemoteAddr)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/dns-message")
-	w.Header().Set("Cache-Control", "max-age=0")
-	w.Write(resp)
-}
 
 func (s *server) listenDNS(addr string) {
 	conn, err := net.ListenPacket("udp", addr)
@@ -82,7 +54,8 @@ func (s *server) answerDNS(q []byte, via, from string) ([]byte, error) {
 	s.logs.write("dns", map[string]any{"via": via, "from": from, "name": name, "qtype": qtype})
 
 	lower := strings.ToLower(name)
-	if lower != "spike.test" && !strings.HasSuffix(lower, ".spike.test") {
+	ours := lower == "spike.test" || strings.HasSuffix(lower, ".spike.test") || isAttackerHost(lower)
+	if !ours {
 		return append(dnsHeader(q, rcodeRefuse, 0), question...), nil
 	}
 	if qtype != dnsTypeA {

