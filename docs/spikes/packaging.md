@@ -74,7 +74,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 - **Gather the sample.**
   - Sources: the five [sample prompts](prompts/README.md) (todo list, budget tracker, habit tracker, quiz, recipe book), sent unchanged to each assistant with no help from us; our own apps; and apps from friends and family.
   - Apps from others need their consent, no personal data, and agreement that they may be kept in a repo that may be public, under the project's licence. Otherwise they are tested but not kept.
-  - Each kept app is stored unchanged as a fixture, with a note of where it came from, for the store's own tests later.
+  - Each kept app is stored unchanged as a fixture for the store's own tests later. For the sample-prompt runs, the file name (`<prompt>-<assistant>.html`) records the prompt and assistant; other per-run details were not recorded.
 - **Find the libraries.**
   - A static scan lists every outside URL in each fixture.
   - Each app is then run without a CSP while Playwright logs every request, and run again with the CSP to collect violation reports, so libraries loaded at run time are caught too.
