@@ -54,7 +54,7 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 | --- | --- | --- |
 | `allow-forms` | 10: all with a `<form>` | The submit event never fires, so Add (button or Enter) does nothing. All 10 call `preventDefault`, so none really submits and `form-action 'none'` should not matter |
 | `allow-modals` | 7: every `confirm` user, plus `alert`, `print` | `confirm` returns false, so delete silently never works in 7 apps; `print` does nothing in all 3 recipe books; recipe-book-claude's messages vanish |
-| `allow-downloads` | 1: recipe-book-claude backup | Backup fails; restore uses a file input, which needs no token |
+| `allow-downloads` | 1: recipe-book-claude backup; none under the backup decision below | Backup fails; restore uses a file input, which needs no token |
 | Pop-ups, top navigation | 0 | No `window.open`, `target=`, links in markup (recipe-book-claude creates an `<a>` in code only for its download), `top`/`parent` or `location` use |
 
 `prompt()` is not used. No `postMessage`.
@@ -80,7 +80,7 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 ## Predictions for questions 2–4
 
 - **Expected: setup (b).** In setup (a) `localStorage` is expected to throw, so 12 of 15 apps would lose what they keep (the todo, habit and recipe prompts asked for it). Only the 4 Grok storage apps break visibly when adding, so counting visible breakage alone 11 of 15 (73%) work, still below the 90% bar; counting lost data, only the 3 quizzes are unaffected.
-- **Tokens:** `allow-forms` is needed by 10 apps to add anything; `allow-modals` by 7 apps to delete and print; `allow-downloads` by 1. Each still has to pass the malicious tests.
+- **Tokens:** `allow-forms` is needed by 10 apps to add anything; `allow-modals` by 7 apps to delete and print. `allow-downloads` was needed by 1, but under the backup decision below no app gets it. Each still has to pass the malicious tests.
 - **Expected in (b) with those tokens:** all 15 are expected to work, once Chart.js is vendored for budget-tracker-grok.
 - **Install and offline:** 14 apps need only the document cached; budget-tracker-grok also needs the vendored Chart.js. Titles run from 4 to 33 characters, so `short_name` needs a shortening rule (only "To-do" and "Todo" are 12 or fewer).
 - **Nothing gets out:** no sample app uses any channel on the malicious list, so blocking them all costs these apps nothing.
@@ -97,15 +97,22 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 8. **A short, plain `<title>`** (all have one); it becomes the app name.
 9. **No manifest, service worker or icons**; the store injects them (none observed). A `theme-color` is welcome and could feed the manifest.
 10. **Don't disable zoom.**
+11. **Offer backup and restore through the store's wrapper** (exact API to come from the spike), never a direct download. Validate restored JSON before use and show it with `textContent`.
 
-## Open question for the user
+## Backup decision
 
-Claude's recipe book added a backup download and restore unasked, and it is the only way to move per-device data. The App data decision in BRAINSTORM.md says "no sync or backups". Should an export file the app makes itself count as a v1 backup, and should the build skill encourage it (which needs `allow-downloads`)? Downloads from an iPhone home-screen app are uncertain until the run-time tests.
+Claude's recipe book added a backup download and restore unasked. Decided since:
+
+- Apps may offer backup and restore, but the app frame never gets `allow-downloads`. The app hands its data to the wrapper page (`postMessage`), and the wrapper saves it as a `.json` file. Restore uses a normal file picker in the app, which needs no token.
+- The wrapper accepts a message only from the app frame's window (`event.source`; in setup (b) also the frame's origin, since in setup (a) it is `"null"`), only JSON under a size limit, chooses the file name, extension and type itself, and saves once per user action.
+- Why: a download cannot reach the internet, so it is not a way out; but `allow-downloads` would let a bad app drop any file it builds (such as a fake installer) on the device, so the wrapper allows only JSON.
+- Trade-offs: the backup is a plain, unencrypted copy that may sync to iCloud Drive or Google Drive if the user saves it there; the help says "your backup file isn't protected, keep it somewhere private". A crafted backup restored into an app that does not escape text could inject script, but only within that app's origin, where the CSP should stop it sending data out, once question 4 passes.
+- Open: whether the wrapper can save at all from an iPhone home-screen app, where an `<a download>` blob may not save and `navigator.share({ files })` is the usual alternative; and whether the browser allows a save that runs after the message, since a tap in the frame passes user activation up to the top page only briefly. The spike tests a direct save and a fallback with the wrapper's own "Save backup" button or the share sheet.
 
 ## What only the run-time tests can settle
 
 - URLs requested at run time, including anything Chart.js loads.
 - Whether `localStorage` really throws in setup (a), and how each app looks when it does.
-- That the submit event, `confirm`, `print`, `beforeunload`, Blob downloads and file inputs behave as predicted with and without each token, in Chrome and iPhone Safari (print and downloads from a home-screen app are the least certain).
+- That the submit event, `confirm`, `print`, `beforeunload` and file inputs behave as predicted with and without each token, and that the wrapper's JSON backup save works (directly after the message, or by its own button or the share sheet), in Chrome and iPhone Safari (print and saving files from a home-screen app are the least certain).
 - Whether Chart.js 4.4.1 runs under the CSP without `'unsafe-eval'`, and whether a hash-based `script-src` works.
 - Rendering, smoke checks, service worker control and offline opening.

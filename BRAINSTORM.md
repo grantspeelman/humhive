@@ -85,6 +85,7 @@ The tailnet stops strangers reaching an app; the remaining protections limit wha
 | A backend app leaks data or calls home | Runs in a Docker sbx microVM with deny-by-default outbound traffic |
 | A backend app attacks the host or other apps | sbx hypervisor boundary; sandboxes cannot reach each other or the host network |
 | A compromised device on the tailnet reaches everything | Tailscale grants per app (Just me / Family); the store host is tagged so it cannot start connections to your other devices |
+| A bad app drops a harmful file on the device | No `allow-downloads` on the app frame; the wrapper saves only JSON it has checked, under a name it chooses |
 | A malicious app imitates a login page | Not fully preventable; the store never asks for passwords, and the upload check flags forms that post elsewhere |
 
 **If a user's AI assistant account is compromised:** an attacker could get a malicious app built and dropped in. The CSP stops it sending data out, origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risk is misleading content inside that one app.
@@ -161,7 +162,7 @@ Sharing the host is the default: it is the narrowest access and needs no rules t
 Many users will run the store on a laptop that sleeps. The design handles that rather than requiring an always-on machine.
 
 - **Static apps keep working offline.** The store adds a service worker to each app, so once it is on the phone's home screen it opens even while the laptop is asleep. The laptop is only needed to add or update apps.
-- **Data stays on each device.** An offline app saves to that phone's browser storage, so a budget on the phone and on the laptop are separate copies until a sync design exists.
+- **Data stays on each device.** An offline app saves to that phone's browser storage, so a budget on the phone and on the laptop are separate copies until a sync design exists. An app can offer a JSON backup, saved through the store's wrapper, and restore it from the file.
 - **Friendly offline screens.** Backend apps need the host awake. If it is not, the cached app shows "Budget's computer is asleep" instead of a browser error. If Tailscale itself is off, it says how to turn it back on.
 - **Keep awake while plugged in.** The laptop installer offers this as one setting.
 - **Moving to an always-on box later.** A "Move my store" option copies apps to a new host and keeps their links.
@@ -351,7 +352,7 @@ Eight design questions are settled; the first build is the drop page and its che
 | Tailscale on the host | Built into the store (tsnet); no separate Tailscale app |
 | App addresses | A tailnet node per app, each with its own HTTPS name |
 | CDN allowlist | Measure what real apps from claude.ai, ChatGPT and Grok load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
-| App data | Browser storage only in v1: each device keeps its own copy, no sync or backups |
+| App data | Browser storage only in v1: each device keeps its own copy, no sync. Backups are a JSON export saved through the store's wrapper, restored from a file (saving from an iPhone home-screen app still to be tested) |
 | Deploy paths | Pull or inside the tailnet only; no public endpoint |
 | First build | The drop page and its checks |
 
@@ -364,4 +365,4 @@ Eight design questions are settled; the first build is the drop page and its che
 - [ ] Mock up the "this app was blocked" screen and its paste-back-to-Claude suggestion
 - [ ] Prototype the one-install setup and QR phone onboarding, including how a user adds the build skill to claude.ai
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
-- [ ] Later: agent deploy skill (pushes apps for the store to pull; separate from the build skills), backend tier in sbx with its own build skill and stack templates, data sync and backups
+- [ ] Later: agent deploy skill (pushes apps for the store to pull; separate from the build skills), backend tier in sbx with its own build skill and stack templates, data sync

@@ -22,7 +22,7 @@ If the timebox runs out, stop and write up what is known; open questions go into
 | 20–30 real single-file HTML apps from claude.ai, ChatGPT and Grok, kept as fixtures | Tailscale and per-app nodes (the step 6 spike) |
 | Vendoring, URL rewriting and SRI for their libraries | Accounts and sign-in |
 | The app and wrapper CSPs, the sandboxed frame, two frame setups | The installer |
-| Manifest and service worker injection | The Flutter UI and the GraphQL API |
+| Manifest and service worker injection; the wrapper's backup bridge (`postMessage` handler and save) | The Flutter UI and the GraphQL API |
 | One malicious app | React `.jsx` artifacts (v1 is static HTML only) |
 | Desktop Chrome and iPhone Safari | Android (follow-up if iPhone passes) |
 
@@ -59,7 +59,13 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 - `allow-scripts` together with `allow-same-origin` on the wrapper's own origin lets the app remove its own sandbox, so that combination is not used. Two setups are tested instead:
   - **(a) Opaque origin:** no `allow-same-origin`, frame served from the wrapper's host.
   - **(b) Separate origin:** `allow-same-origin`, with the frame on a different origin from the wrapper (for example `budget-app.spike.test`). The second origin could instead be a second port on the same node, as in the step 6 fallback (see the setup (a) row under "If a question fails").
-- Each setup is run with and without `allow-forms`, `allow-modals` and `allow-downloads`, to see what each one is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
+- Each setup is run with and without `allow-forms` and `allow-modals`, to see what each one is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
+- `allow-downloads` is not used. Apps that offer a backup hand their data to the wrapper (`postMessage`), which saves it as a `.json` file; restore uses a file picker in the app. The wrapper's rules:
+  - It accepts a message only when `event.source` is the app frame's window. The origin alone is not enough: it is `"null"` in setup (a). In setup (b) `event.origin` must also equal the frame's origin.
+  - The payload must parse as JSON and be under a size limit.
+  - The wrapper chooses the file name, the `.json` extension and the `application/json` type, never the app.
+  - One save per user action, so an app cannot flood the device.
+  - The save runs in the wrapper after the message, so the browser may block it without recent user activation in the top page. A tap in the frame passes activation up only briefly (about 5 seconds in Chrome, less in Safari). In an iPhone home-screen app an `<a download>` blob may not save at all; `navigator.share({ files })` is the usual alternative. Two ways are tested: (i) the wrapper saves directly on the message, and (ii) a fallback where the wrapper shows its own "Save backup" button or opens the share sheet.
 
 **Injected into the wrapper:**
 
@@ -84,7 +90,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - Babel standalone and in-browser JSX, which needs `'unsafe-eval'`.
   - ES modules from esm.sh or unpkg with nested imports, import maps and dynamic `import()`.
   - Assistant-only APIs such as Claude's artifact storage, which do not exist outside the assistant.
-- **Serve and test.** A throwaway Go server serves each app in both frame setups. Playwright opens each one in Chrome, records CSP violations and console errors, takes a screenshot and runs a smoke check (it renders and responds to a click). Offline is checked by reloading with the network off.
+- **Serve and test.** A throwaway Go server serves each app in both frame setups. Playwright opens each one in Chrome, records CSP violations and console errors, takes a screenshot and runs a smoke check (it renders and responds to a click). Offline is checked by reloading with the network off. The wrapper's JSON backup save, both the direct save and the fallback, is checked on desktop Chrome and in an iPhone home-screen app, and the app frame is checked to be unable to download directly.
 - **Test devices.** On the iPhone, turn off iCloud Private Relay and Limit IP Address Tracking; in Chrome, turn off Secure DNS (DoH). Otherwise DNS and requests can bypass our resolver and logs.
 - **iPhone.**
   - Service workers need HTTPS. Install the mkcert root on the phone as a profile, then enable it under Settings › General › About › Certificate Trust Settings, and point the phone's DNS at our resolver. A real `ts.net` certificate is an alternative if that is easier.
@@ -95,7 +101,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - Loads: an image beacon, CSS `url()` and `@font-face`, `<link rel=prefetch>`, `<object>` and `<embed>`.
   - DNS: `dns-prefetch` and `preconnect`, with data in the hostname.
   - Navigation: `location =` and meta refresh inside the frame, navigating the top page, `window.open`, forms with `target=_blank` and `target=_top`.
-  - Other: WebRTC (`RTCPeerConnection` with our own STUN/TURN server, which neither CSP nor the sandbox covers), a download, `postMessage` to the wrapper, removing its own sandbox.
+  - Other: WebRTC (`RTCPeerConnection` with our own STUN/TURN server, which neither CSP nor the sandbox covers), a direct download; backup messages that break each wrapper rule (sent from another window, not JSON, over the size limit, with its own file name or type, many saves from one tap); other `postMessage` to the wrapper; removing its own sandbox.
   - Run in Chrome by Playwright and by hand on the iPhone, reading the attacker and DNS logs. Playwright WebKit may be used as a stand-in, labelled as such.
 
 ## What "pass" looks like
@@ -116,7 +122,8 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 | Hard cases (Tailwind Play, Babel, esm.sh) are common | Choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps |
 | Setup (a) breaks storage, the service worker or `connect-src 'self'` | Use setup (b): each app needs two origins (wrapper and frame), which the step 6 spike must provide |
 | Setup (b) leaks storage between apps or wrapper and frame | Rethink the wrapper; origin isolation in the threat table is not yet met |
-| Apps need `allow-forms`, `allow-modals` or `allow-downloads` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion |
+| Apps need `allow-forms` or `allow-modals` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion |
+| The wrapper cannot save a backup file from an iPhone home-screen app, directly or by the fallback | Backup is desktop-only for now |
 | No service worker controls the frame or its vendored files (expected for the wrapper's in setup (b), so the frame's own is tested) | The offline promise for laptop hosts is weakened; step 7 and "Static apps keep working offline" change |
 | A channel cannot be blocked (WebRTC is the likely one) | The threat row "A static app sends what you type to an outside server" and the note that the CSP stops a malicious app sending data out (Security model) change. Mitigations to weigh: an upload check that flags the API, rejecting such apps, or CSP `webrtc 'block'` (support is currently unlikely; the spike checks it) |
 
