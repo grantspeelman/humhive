@@ -71,8 +71,10 @@ async function startServer(logDir, extraArgs = []) {
 // Playwright's own switches that change what the network or storage does.
 // They are dropped so Chromium behaves more like a user's browser:
 // --disable-features turns off third-party storage partitioning (which
-// matters for Q2), HTTPS upgrades and optimisation hints; the other two turn
-// off background networking and the field-trial config. The feature list is
+// matters for Q2), HTTPS upgrades and optimisation hints; the other turns
+// off background networking. --disable-field-trial-config is kept: without
+// it Chromium applies its field-trial testing config, which stable Chrome
+// does not use. The feature list is
 // Playwright 1.63's, so its exact switch can be named here;
 // checkCommandLine fails the run if a different version still passes it.
 const PLAYWRIGHT_DISABLED_FEATURES = ['AvoidUnnecessaryBeforeUnloadCheckSync', 'DestroyProfileOnBrowserClose',
@@ -82,7 +84,6 @@ const PLAYWRIGHT_DISABLED_FEATURES = ['AvoidUnnecessaryBeforeUnloadCheckSync', '
 const DROPPED_DEFAULT_ARGS = [
   '--disable-popup-blocking', // keep Chrome's normal pop-up blocker on
   '--disable-background-networking',
-  '--disable-field-trial-config',
   '--disable-features=' + PLAYWRIGHT_DISABLED_FEATURES.join(','),
 ];
 
