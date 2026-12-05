@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Recipe Book</title>
+<style>
+  :root{
+    --bg:#f6efe3; --card:#fffaf2; --ink:#3b2f2a; --muted:#8c7b6c;
+    --accent:#b85c38; --accent-soft:#f1dcc8; --line:#e7d9c4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.55 Georgia,"Iowan Old Style","Palatino Linotype",serif}
+  header{text-align:center;padding:26px 16px 6px}
+  header h1{margin:0;font-weight:normal;font-size:2rem;letter-spacing:.5px}
+  header h1 span{color:var(--accent)}
+  header p{margin:4px 0 0;color:var(--muted);font-style:italic}
+
+  .app{max-width:920px;margin:0 auto;padding:16px;
+       display:grid;grid-template-columns:270px 1fr;gap:18px;align-items:start}
+  @media (max-width:720px){.app{grid-template-columns:1fr}}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;
+         padding:18px;box-shadow:0 2px 8px rgba(80,50,30,.06)}
+
+  input,textarea{width:100%;font:inherit;color:var(--ink);background:#fff;
+       padding:9px 12px;border:1px solid var(--line);border-radius:10px}
+  input:focus,textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+  textarea{min-height:140px;resize:vertical}
+  label{display:block;margin:14px 0 6px;font-weight:bold}
+  label small{font-weight:normal;color:var(--muted)}
+
+  button{font:inherit;cursor:pointer;border:1px solid var(--accent);border-radius:10px;
+         padding:8px 16px;background:var(--accent);color:#fff}
+  button:hover{filter:brightness(1.07)}
+  button.ghost{background:transparent;color:var(--accent)}
+  button.link{border:none;background:none;color:var(--muted);padding:4px 6px;
+              font-size:.85rem;text-decoration:underline}
+  .wide{width:100%;margin-top:12px}
+
+  ul.list{list-style:none;margin:12px 0 0;padding:0;max-height:60vh;overflow:auto}
+  ul.list li{padding:9px 12px;border-radius:10px;cursor:pointer}
+  ul.list li:hover{background:#f6e9d8}
+  ul.list li.active{background:var(--accent-soft)}
+  ul.list li small{display:block;color:var(--muted);font-size:.8rem}
+  ul.list li.empty{cursor:default;color:var(--muted);font-style:italic}
+  ul.list li.empty:hover{background:none}
+
+  .welcome{text-align:center;color:var(--muted);padding:40px 10px}
+  .welcome .big{font-size:3rem}
+
+  .recipe h2{margin:0 0 14px;font-weight:normal;font-size:1.8rem;
+             border-bottom:2px dotted var(--line);padding-bottom:10px}
+  .recipe h3{margin:0 0 8px;color:var(--accent);font-size:1rem;
+             text-transform:uppercase;letter-spacing:1.5px}
+  .cols{display:grid;grid-template-columns:1fr 1.6fr;gap:24px}
+  @media (max-width:560px){.cols{grid-template-columns:1fr}}
+  .recipe ul{padding-left:20px;margin:0}
+  .recipe ol{padding-left:22px;margin:0}
+  .recipe li{margin-bottom:6px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;align-items:center}
+  .actions .spacer{flex:1}
+
+  footer{text-align:center;padding:10px 16px 30px;color:var(--muted);font-size:.85rem}
+
+  @media print{
+    body{background:#fff;font-size:13pt}
+    header,aside,.actions,footer{display:none !important}
+    .app{display:block;padding:0;max-width:none}
+    .panel{border:none;box-shadow:none;padding:0;background:none}
+    .recipe h2{font-size:26pt;border-bottom:2px solid #999}
+    .recipe h3{color:#000}
+    .cols{grid-template-columns:1fr 1.6fr}
+    @page{margin:18mm}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>My <span>Recipe</span> Book</h1>
+  <p>a little collection of good things to cook</p>
+</header>
+
+<div class="app">
+  <aside class="panel">
+    <input id="q" type="search" placeholder="Search name or ingredients…" autocomplete="off">
+    <ul class="list" id="list"></ul>
+    <button class="wide" id="addBtn">+ Add a recipe</button>
+  </aside>
+
+  <main class="panel" id="main"></main>
+</div>
+
+<footer>
+  <button class="link" id="backupBtn">Back up recipes</button> ·
+  <button class="link" id="restoreBtn">Restore from backup</button>
+  <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+</footer>
+
+<script>
+const KEY = 'cosy-recipe-book-v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lines = (t, strip) => t.split('\n').map(s => s.trim().replace(strip, '').trim()).filter(Boolean);
+
+let recipes = load();
+let current = null;
+
+function load(){
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; }
+  catch(e){ return []; }
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(recipes)); return true; }
+  catch(e){
+    alert("Sorry — this browser won't let me save. Try opening the file in Chrome, Edge or Firefox.");
+    return false;
+  }
+}
+
+/* ---------- list & search ---------- */
+function renderList(){
+  const terms = $('#q').value.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  const matches = recipes
+    .filter(r => terms.every(t =>
+      r.name.toLowerCase().includes(t) ||
+      r.ingredients.some(i => i.toLowerCase().includes(t))))
+    .sort((a,b) => a.name.localeCompare(b.name));
+
+  if (!matches.length){
+    $('#list').innerHTML = `<li class="empty">${recipes.length ? 'No recipes match that.' : 'No recipes yet.'}</li>`;
+    return;
+  }
+  $('#list').innerHTML = matches.map(r => {
+    let hint = r.ingredients.length + ' ingredient' + (r.ingredients.length === 1 ? '' : 's');
+    if (terms.length){
+      const hit = r.ingredients.filter(i => terms.some(t => i.toLowerCase().includes(t)));
+      if (hit.length) hint = 'has ' + hit.slice(0,2).join(', ') + (hit.length > 2 ? '…' : '');
+    }
+    return `<li data-id="${r.id}" class="${r.id === current ? 'active' : ''}">${esc(r.name)}<small>${esc(hint)}</small></li>`;
+  }).join('');
+}
+
+$('#q').addEventListener('input', renderList);
+$('#list').addEventListener('click', e => {
+  const li = e.target.closest('li[data-id]');
+  if (li) showRecipe(li.dataset.id);
+});
+
+/* ---------- views ---------- */
+function showWelcome(){
+  current = null;
+  $('#main').innerHTML = `
+    <div class="welcome">
+      <div class="big">🍲</div>
+      <p>${recipes.length
+        ? 'Pick a recipe from the list, or search by name or an ingredient you have.<br><small>Tip: separate ingredients with commas, e.g. <em>eggs, spinach</em></small>'
+        : 'Your recipe book is empty. Add your first recipe to get started!'}</p>
+    </div>`;
+  renderList();
+}
+
+function showRecipe(id){
+  const r = recipes.find(x => x.id === id);
+  if (!r) return showWelcome();
+  current = id;
+  $('#main').innerHTML = `
+    <article class="recipe">
+      <h2>${esc(r.name)}</h2>
+      <div class="cols">
+        <section><h3>Ingredients</h3><ul>${r.ingredients.map(i => `<li>${esc(i)}</li>`).join('')}</ul></section>
+        <section><h3>Method</h3><ol>${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></section>
+      </div>
+    </article>
+    <div class="actions">
+      <button id="printBtn">🖨 Print for the fridge</button>
+      <button class="ghost" id="editBtn">Edit</button>
+      <span class="spacer"></span>
+      <button class="link" id="delBtn">Delete</button>
+    </div>`;
+  $('#printBtn').onclick = () => window.print();
+  $('#editBtn').onclick = () => showForm(r);
+  $('#delBtn').onclick = () => {
+    if (confirm(`Delete "${r.name}"? This can't be undone.`)){
+      recipes = recipes.filter(x => x.id !== id);
+      save(); showWelcome();
+    }
+  };
+  renderList();
+}
+
+function showForm(r){
+  const editing = !!r;
+  $('#main').innerHTML = `
+    <h2 style="margin-top:0;font-weight:normal">${editing ? 'Edit recipe' : 'New recipe'}</h2>
+    <label for="fName">Name</label>
+    <input id="fName" value="${editing ? esc(r.name) : ''}" placeholder="e.g. Grandma's apple crumble">
+    <label for="fIng">Ingredients <small>— one per line</small></label>
+    <textarea id="fIng" placeholder="4 apples&#10;100g flour&#10;75g butter">${editing ? esc(r.ingredients.join('\n')) : ''}</textarea>
+    <label for="fSteps">Steps <small>— one per line</small></label>
+    <textarea id="fSteps" placeholder="Heat the oven to 180°C.&#10;Slice the apples…">${editing ? esc(r.steps.join('\n')) : ''}</textarea>
+    <div class="actions">
+      <button id="saveBtn">Save recipe</button>
+      <button class="ghost" id="cancelBtn">Cancel</button>
+    </div>`;
+  $('#fName').focus();
+  $('#cancelBtn').onclick = () => editing ? showRecipe(r.id) : showWelcome();
+  $('#saveBtn').onclick = () => {
+    const name = $('#fName').value.trim();
+    const ingredients = lines($('#fIng').value, /^[-•*]\s*/);
+    const steps = lines($('#fSteps').value, /^\d+[.)]\s*/);
+    if (!name){ alert('Please give your recipe a name.'); return; }
+    if (editing){
+      Object.assign(r, {name, ingredients, steps});
+    } else {
+      r = {id: Date.now().toString(36) + Math.random().toString(36).slice(2,6), name, ingredients, steps};
+      recipes.push(r);
+    }
+    if (save()) { $('#q').value = ''; showRecipe(r.id); }
+  };
+}
+
+$('#addBtn').onclick = () => { current = null; renderList(); showForm(null); };
+
+/* ---------- backup & restore ---------- */
+$('#backupBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(recipes, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'my-recipes-backup.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+$('#restoreBtn').onclick = () => $('#restoreFile').click();
+$('#restoreFile').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw 0;
+      const known = new Set(recipes.map(r => r.id));
+      let added = 0;
+      data.forEach(r => {
+        if (r && r.id && r.name && !known.has(r.id)){
+          recipes.push({id:r.id, name:String(r.name),
+            ingredients:(r.ingredients||[]).map(String), steps:(r.steps||[]).map(String)});
+          added++;
+        }
+      });
+      save(); showWelcome();
+      alert(`Restored ${added} recipe${added === 1 ? '' : 's'}.`);
+    } catch(err){ alert("That doesn't look like a recipe backup file."); }
+    e.target.value = '';
+  };
+  reader.readAsText(file);
+};
+
+showWelcome();
+</script>
+</body>
+</html>
