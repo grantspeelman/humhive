@@ -6,3 +6,4 @@ Snugcubby is a private, safe home for the apps people build with AI. It is in th
 
 - The primary agent coordinates and delegates every repository change (code, docs, configuration, anything else) to sub-agents, rather than making it itself.
 - A sub-agent that didn't implement a change reviews it. The work isn't done until every review finding is addressed.
+- Keep pull request titles and descriptions simple and high level. Add a Mermaid diagram where it helps explain the change.
