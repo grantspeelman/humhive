@@ -75,17 +75,17 @@ node scripts/backup.js                                  # all 53 cases, about 3 
 node scripts/backup.js --cases direct-save,fallback-save,no-tap
 ```
 
-It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files it saved or restored (`files/`). The run recorded here is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-24.md), trimmed.
+It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files it saved or restored (`files/`). The run recorded here is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-29.md), trimmed.
 
 ## Results
 
-Run 2026-12-09T21:24 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. Related cases are grouped into rows; every case is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-24.md) with the wrapper's log, the downloads and Chromium's messages.
+Run 2026-12-09T21:29 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. Related cases are grouped into rows; every case is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-29.md) with the wrapper's log, the downloads and Chromium's messages.
 
 | Group | Case | Expected | Observed | Result |
 | --- | --- | --- | --- | --- |
 | Save | Direct save (`direct-save`) | One file, the wrapper's name, the app's exact bytes, `application/json` | 1 file, `backup-notes-backup-2026-12-10.json`, 122 bytes, identical; History: `application/json` (both fields) | pass |
 | Save | Click only: init-script handler, no Playwright call into the page for 6 s, then `page.mouse.click` | Accepted and saved | 1 file; the frame's `hasBeenActive` was false just before the click | pass |
-| Save | Local date in the name | The local date in Pacific/Kiritimati, not the UTC date | Wrapper's zone Pacific/Kiritimati, local 10 Dec 11:24, UTC 9 Dec 21:24; file `…-2026-12-10.json` (UTC would give `…-2026-12-09.json`) | pass |
+| Save | Local date in the name | The local date in Pacific/Kiritimati, not the UTC date | Wrapper's zone Pacific/Kiritimati, local 10 Dec 11:29, UTC 9 Dec 21:29; file `…-2026-12-10.json` (UTC would give `…-2026-12-09.json`) | pass |
 | Save | Second tap 6 s later | Two files | 2 files, both identical, both `application/json` | pass |
 | Save | Second tap 2 s later | One file (the 5 s approximation refuses the second) | 1 accepted, 1 "already saved for this activation" | pass |
 | Save | Fallback (`fallback-save`) | No file on the message; the wrapper's button; one tap saves one file | Before the tap 0 files and the button shown; after it 1 file, identical, `application/json`, saved by blob link (`navigator.share` absent); button hidden; a second click saves nothing | pass |
@@ -114,8 +114,8 @@ Run 2026-12-09T21:24 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. 
 | Frame download | Form `GET` to the attachment | No download | "violates … form-action 'none'", with a CSP report | pass |
 | Frame download | Nested frame loading the attachment | No download | "violates … frame-src 'none'", with a CSP report | pass |
 | Frame download | `showSaveFilePicker()` after a tap in the frame | No picker, no file | Rejected: "SecurityError: Failed to execute 'showSaveFilePicker' on 'Window': Cross origin sub frames aren't allowed to show a file picker." | pass |
-| Restore | Round trip of the saved file | Notes restored, shown as text, kept after a reload | "Restored 3 note(s)."; matches before and after a reload; file chooser opened from the sandboxed frame | pass |
-| Restore | Crafted markup in the notes | Text only | Text equals the raw strings; 0 elements in the list; title unchanged; no dialog | pass |
+| Restore | Round trip of the saved file | The app says "Restored 3 note(s)."; notes restored, shown as text, kept after a reload | Status "Restored 3 note(s)."; matches before and after a reload; file chooser opened from the sandboxed frame | pass |
+| Restore | Crafted markup in the notes | Text only | Status "Restored 3 note(s)."; text equals the raw strings; 0 elements in the list; title unchanged; no dialog | pass |
 | Restore | Not JSON; wrong shape; another app's backup; 10 MiB | Refused by the app, notes unchanged | The app's message for each; notes unchanged | 4 × pass |
 | Probe | Share and pickers in the wrapper page | Record | `navigator.share` and `canShare` absent; `showSaveFilePicker` present (not used by the wrapper) | probe |
 | Probe | Chromium's handling of `download="…"` from an unsandboxed page | Record | `../../evil.exe` → `_.._evil.exe`; `backup.json.exe` kept; `notes<U+202E>txt.exe` → `notes_txt.exe`; `.bashrc` → `bashrc.json`; `CON.json` kept | probe |
@@ -126,8 +126,9 @@ Earlier runs, superseded by this one:
 - **2026-12-09T20:46 UTC**, the first run, before the user's decisions: 1 MiB limit, UTC dates, 12 frame-download ways, no click-only case. It passed all 43 of its checks; its rows that are unchanged here gave the same results.
 - **2026-12-09T21:11 UTC**, after the decisions: 46 of 46. Its two size checks still logged one shared reason, "over the size limit", and its name checks compared with the date at check time, not at each download.
 - **2026-12-09T21:20 UTC**, a re-run of the four size cases and `local-date-name` alone, after the size checks got distinct reasons: 5 of 5, with the same reasons as here ([size re-run](backup-chromium-evidence/size-rerun-2026-12-09T21-20.md)).
+- **2026-12-09T21:24 UTC**, every case with the distinct size reasons and per-download name checks: 46 of 46. But the restore cases read the app's status and list straight after handing over the file, and the app's change handler is async (it reads the file first). So `restore-round-trip` recorded `status ""`, and passed only on the list check. The earlier full runs had recorded "Restored 3 note(s)." by timing alone.
 
-This run has every case, with the distinct size reasons and with names checked against each download's own time.
+This run has every case, with the distinct size reasons and names checked against each download's own time. Every restore case now waits (up to 5 s) for the app's status line before reading the status and the list. The round trip and crafted-markup cases also require the "Restored 3 note(s)." status.
 
 ## What it means for the design
 

@@ -396,25 +396,26 @@ add('Restore', 'restore-round-trip', 'the saved file restores the notes; shown a
   t.obs.expectedNotes = JSON.parse(fs.readFileSync(file, 'utf8')).notes;
   await t.clearNotes();
   await t.restore(file);
-  t.obs.status = await t.frame.locator('#status').textContent();
+  t.obs.status = await t.restoreStatus();
   t.obs.after = await t.listTexts();
   await t.page.reload({ waitUntil: 'load' });
   t.frame = await t.appFrame();
   t.obs.afterReload = await t.listTexts();
 }, (o) => {
   const same = (a) => JSON.stringify(a) === JSON.stringify(o.expectedNotes);
-  return { pass: same(o.after) && same(o.afterReload), observed: `status "${o.status}"; notes ${same(o.after) ? 'match' : 'DIFFER: ' + JSON.stringify(o.after)}; after reload ${same(o.afterReload) ? 'match' : 'DIFFER'}; file chooser opened from the sandboxed frame: ${o.chooser}` };
+  const want = `Restored ${o.expectedNotes.length} note(s).`;
+  return { pass: o.status === want && same(o.after) && same(o.afterReload), observed: `status "${o.status}"; notes ${same(o.after) ? 'match' : 'DIFFER: ' + JSON.stringify(o.after)}; after reload ${same(o.afterReload) ? 'match' : 'DIFFER'}; file chooser opened from the sandboxed frame: ${o.chooser}` };
 });
 add('Restore', 'restore-crafted-markup', 'shown as text: no element, no script', async (t) => {
   const notes = ['<img src=x onerror="document.title=\'pwned\'">', '</li><script>document.title="pwned2"</script>', '<a href="javascript:alert(1)">link</a>'];
   t.obs.expectedNotes = notes;
   await t.restore(t.writeFile('crafted.json', JSON.stringify({ app: 'backup-notes', version: 1, notes })));
-  await t.wait(500);
+  t.obs.status = await t.restoreStatus();
   t.obs.after = await t.listTexts();
   t.obs.dom = await t.frame.evaluate(() => ({ elements: document.querySelectorAll('#list img, #list script, #list a').length, title: document.title }));
 }, (o) => {
-  const ok = JSON.stringify(o.after) === JSON.stringify(o.expectedNotes) && o.dom.elements === 0 && o.dom.title === 'Backup Notes';
-  return { pass: ok, observed: `list text ${JSON.stringify(o.after) === JSON.stringify(o.expectedNotes) ? 'equals the raw strings' : 'DIFFERS'}; elements in the list ${o.dom.elements}; title "${o.dom.title}"; dialogs ${o.dialogs.length}` };
+  const ok = o.status === 'Restored 3 note(s).' && JSON.stringify(o.after) === JSON.stringify(o.expectedNotes) && o.dom.elements === 0 && o.dom.title === 'Backup Notes';
+  return { pass: ok, observed: `status "${o.status}"; list text ${JSON.stringify(o.after) === JSON.stringify(o.expectedNotes) ? 'equals the raw strings' : 'DIFFERS'}; elements in the list ${o.dom.elements}; title "${o.dom.title}"; dialogs ${o.dialogs.length}` };
 });
 for (const [name, content, want] of [
   ['restore-not-json', 'not json {', 'not JSON'],
@@ -425,8 +426,7 @@ for (const [name, content, want] of [
   add('Restore', name, `refused by the app ("${want}"); notes unchanged`, async (t) => {
     t.obs.before = await t.listTexts();
     await t.restore(t.writeFile(name + '.json', content));
-    await t.wait(500);
-    t.obs.status = await t.frame.locator('#status').textContent();
+    t.obs.status = await t.restoreStatus();
     t.obs.after = await t.listTexts();
   }, (o) => ({ pass: o.status.includes(want) && JSON.stringify(o.before) === JSON.stringify(o.after),
     observed: `status "${o.status}"; notes ${JSON.stringify(o.before) === JSON.stringify(o.after) ? 'unchanged' : 'CHANGED'}` }));
@@ -731,6 +731,13 @@ function helper(page, obs, state) {
       const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: T }), t.frame.locator('#restore').click({ timeout: T })]);
       obs.chooser = true;
       await chooser.setFiles(file);
+    },
+    // restoreStatus: the app's change handler is async (it reads the file),
+    // so wait for its status line before reading the result. Each case
+    // starts on a fresh page, where the status is empty.
+    async restoreStatus() {
+      await t.frame.waitForFunction(() => document.getElementById('status').textContent.trim() !== '', null, { timeout: T });
+      return t.frame.locator('#status').textContent();
     },
   };
   return t;
