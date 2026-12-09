@@ -97,12 +97,12 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 8. **A short, plain `<title>`** (all have one); it becomes the app name.
 9. **No manifest, service worker or icons**; the store injects them (none observed). A `theme-color` is welcome and could feed the manifest.
 10. **Don't disable zoom.**
-11. **Backup and restore only through the store's wrapper** (API to come from the spike), never a direct download. Validate restored JSON and show it with `textContent`.
+11. **Backup through the store's wrapper; restore through a file picker in the app, validating the JSON and using `textContent`.** Never a direct download. Decided 9 Dec 2026 after the [backup spike](results/backup-chromium.md). Backup API: post `{ type: 'snugcubby:backup', json: <JSON string, at most 5 MiB> }` to `parent` from a tap handler.
 12. **No cookies; use `localStorage`**, which is per app. Every host on a tailnet is one site, so cookies set for the whole tailnet are shared with other apps, the store and other tailnet services ([Q2 results](results/q2-chromium.md#storage-isolation)). No sample app uses cookies, so this costs nothing.
 
 ## Backup
 
-recipe-book-claude's unasked backup prompted a decision: apps may offer backup and restore, but never get `allow-downloads`. It is recorded in [BRAINSTORM.md](../../BRAINSTORM.md#decisions-and-next-steps) (App data), with the wrapper's rules in [packaging.md](packaging.md#origins-and-headers).
+recipe-book-claude's unasked backup prompted a decision: apps may offer backup and restore, but never get `allow-downloads`. It is recorded in [BRAINSTORM.md](../../BRAINSTORM.md#decisions-and-next-steps) (App data, and Backup and restore), with the wrapper's rules in [packaging.md](packaging.md#origins-and-headers). The [backup spike](results/backup-chromium.md) tested them in desktop Chromium and led to rule 11's wording (9 Dec 2026).
 
 ## What only the run-time tests can settle
 

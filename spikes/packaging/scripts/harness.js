@@ -95,8 +95,9 @@ const DROPPED_DEFAULT_ARGS = [
 // with closeBrowser, which also deletes the profile unless asked to keep
 // it; pass a kept profile back as userDataDir to start Chromium again on it
 // (question 3 does, to open apps in a fresh browser after an online visit).
-// extraArgs are added to Chromium's command line.
-async function launchBrowser({ spki, netLog, userDataDir, extraArgs = [] }) {
+// extraArgs are added to Chromium's command line; contextOptions to
+// Playwright's context options (the backup run sets timezoneId).
+async function launchBrowser({ spki, netLog, userDataDir, extraArgs = [], contextOptions = {} }) {
   userDataDir = userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'spike-profile-'));
   const args = ['--no-proxy-server', '--ignore-certificate-errors-spki-list=' + spki, ...extraArgs];
   if (netLog) args.push('--log-net-log=' + netLog, '--net-log-capture-mode=Default');
@@ -106,6 +107,7 @@ async function launchBrowser({ spki, netLog, userDataDir, extraArgs = [] }) {
     args,
     ignoreDefaultArgs: DROPPED_DEFAULT_ARGS,
     viewport: { width: 800, height: 900 },
+    ...contextOptions,
   });
   const browser = { context, userDataDir };
   browser.commandLine = await checkCommandLine(context);

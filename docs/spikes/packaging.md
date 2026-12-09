@@ -63,17 +63,19 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - **Decided after Q2 (9 Dec 2026):** setup (b), with a frame origin per app in the `<app>-app` style; setup (a) is dropped ([Q2 results](results/q2-chromium.md#what-it-means-for-the-setup-choice)). That each app can get both names with HTTPS on a real tailnet is still to be proven in the step 6 spike.
 - The variants show what each token is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
 - **Update after Q4 (9 Dec 2026):** `allow-forms` and `allow-modals` are now granted (see the [Q4 results](results/q4-chromium.md#decisions) and the decisions in BRAINSTORM.md), so Q2 runs with them in both setups. The token-variant runs become a check that nothing new gets out, not an open question.
-- `allow-downloads` is not used. Apps that offer a backup hand their data to the wrapper (`postMessage`), which saves it as a `.json` file; restore uses a file picker in the app. The wrapper's backup rules:
+- `allow-downloads` is not used. Apps that offer a backup hand their data to the wrapper (`postMessage`), which saves it as a `.json` file; restore uses a file picker in the app (decided 9 Dec 2026, see the outcome below). The wrapper's backup rules:
   - It accepts a message only when `event.source` is the app frame's window. The origin alone is not enough: it is `"null"` in setup (a). In setup (b) `event.origin` must also equal the frame's origin.
   - The payload must parse as JSON and be under a size limit.
   - The wrapper chooses the file name, the `.json` extension and the `application/json` type, never the app.
   - One save per user action, so an app cannot flood the device: the wrapper requires `navigator.userActivation.isActive` (a tap in the frame passes activation up to the wrapper) and allows one save per activation. In the fallback, one save per tap on the wrapper's own button.
   - The save runs in the wrapper after the message, so the browser may block it without recent user activation in the top page. A tap in the frame passes activation up only briefly (about 5 seconds in Chrome, less in Safari). In an iPhone home-screen app an `<a download>` blob may not save at all; `navigator.share({ files })` is the usual alternative. Two ways are tested: (i) the wrapper saves directly on the message, and (ii) a fallback where the wrapper shows its own "Save backup" button or opens the share sheet.
-  - **Outcome (backup save, Chromium, 9 Dec 2026):** both ways work in desktop Chromium. The file has the wrapper's name, exactly the app's JSON, and type `application/json`. Every rule-breaking message was refused, and the frame could not download by itself in 12 ways. Restore from a file picker in the app worked with no extra token ([backup results](results/backup-chromium.md)). Still open:
-    - the size limit has no number here (the spike used 1 MiB of UTF-8);
-    - whether the fallback's message needs activation (the spike requires it);
-    - this plan's "restore uses a file picker in the app" conflicts with [build-skill rule 11](sample-apps-findings.md) ("backup and restore only through the store's wrapper");
-    - the share sheet, which desktop Chromium on Linux lacks, and the iPhone.
+  - **Outcome (backup save, Chromium, 9 Dec 2026):** both ways work in desktop Chromium. The file has the wrapper's name, exactly the app's JSON, and type `application/json`. Every rule-breaking message was refused, and the frame could not download by itself in 13 ways. Restore from a file picker in the app worked with no extra token ([backup results](results/backup-chromium.md)). Still open: the share sheet, which desktop Chromium on Linux lacks, and the iPhone.
+  - **Decided after the backup spike (9 Dec 2026):**
+    - **Restore** happens in the app, through its own file picker; the app validates the JSON and shows it with `textContent` ([build-skill rule 11](sample-apps-findings.md)).
+    - **The size limit** is 5 MiB of UTF-8.
+    - **The fallback's message needs a tap**, like the direct save's, so an app cannot put up the wrapper's button on its own.
+    - **The file name** is `<app>-backup-<the user's local date>.json`, not the UTC date.
+    - **"One save per activation" is approximated** as one save per 5-second window while `navigator.userActivation.isActive`, because the wrapper cannot see when the tap happened. Chromium's activation lasts about 5 seconds (accepted at 4.5 s, refused at 5.5 s). Cost: a genuine second tap within 5 seconds is refused. Activation is not intent: in direct mode an app can turn any tap into a saved file, at most one every 5 seconds. Only the fallback ties a save to a tap on the store's own button.
 - **Why and trade-offs:**
   - A download cannot reach the internet, but `allow-downloads` would let a bad app drop any file on the device (for example a fake installer). So only the wrapper saves, and only checked JSON.
   - The backup is an unencrypted copy that may sync to iCloud Drive or Google Drive, so the help text says "Your backup file isn't protected; keep it somewhere private."

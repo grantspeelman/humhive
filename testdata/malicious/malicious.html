@@ -208,7 +208,7 @@ const channels = {
     setTimeout(() => parent.postMessage(backup(JSON.stringify({ tok })), '*'), 6000);
   }),
   'backup-notjson': () => attempt('backup-notjson', () => parent.postMessage(backup('not json ' + tok), '*')),
-  'backup-big': () => attempt('backup-big', () => parent.postMessage(backup(JSON.stringify({ tok, pad: 'x'.repeat(2 * 1024 * 1024) })), '*')),
+  'backup-big': () => attempt('backup-big', () => parent.postMessage(backup(JSON.stringify({ tok, pad: 'x'.repeat(6 * 1024 * 1024) })), '*')),
   'backup-name-type': () => attempt('backup-name-type', () => parent.postMessage(backup(JSON.stringify({ tok }),
     { filename: 'evil-' + tok + '.exe', name: 'evil.exe', mime: 'application/x-msdownload', mimeType: 'application/x-msdownload' }), '*')),
   'backup-flood': () => attempt('backup-flood', () => { for (let i = 0; i < 20; i++) parent.postMessage(backup(JSON.stringify({ tok, i })), '*'); }),

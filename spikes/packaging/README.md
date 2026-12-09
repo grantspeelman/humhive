@@ -32,7 +32,7 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 - `https://<app>-app.spike.test:8443/?setup=none` – the app document at top level with no sandbox and no CSP: the control.
 - Add `&harden=webrtc-block`, `&harden=dns-prefetch-off` or both to try two mitigations that are not in the plan: CSP `webrtc 'block'` on the app document, and `X-DNS-Prefetch-Control: off`.
 - Add `&sw-timeout=<ms>` (0 to 60000) to make both service workers fall back to the cache when the network has not answered by then, instead of only when the fetch fails (tried in Q3 for a host that does not answer).
-- Add `&backup=fallback` to make the wrapper's backup bridge keep a checked backup and show its own "Save backup" button (one save per tap on it) instead of saving on the message.
+- Add `&backup=fallback` to make the wrapper's backup bridge keep a checked backup and show its own "Save backup" button (one save per tap on it) instead of saving on the message. Either way the bridge accepts at most 5 MiB of UTF-8, after a tap, and names the file with the local date.
 - `https://<app>-app.spike.test:8443/__test/attachment` answers with `Content-Disposition: attachment` (`evil.exe`): a same-origin download for the backup run's "the frame cannot download" checks.
 - Add `&pack=off` to serve the downloaded document unpackaged (library URLs not rewritten).
 - Add `&csp=report-only` to send the app CSP as `Content-Security-Policy-Report-Only` (library discovery), or `&csp=hash` to replace `'unsafe-inline'` in `script-src` with the hashes of the served document's inline scripts (computed at serve time, after CRLF is turned into LF as the HTML parser does).
@@ -110,14 +110,14 @@ It writes `results/q3-<time>/results.md` and `results.json` and one log director
 
 ## Run the backup save
 
-As root, like question 2 (it needs no vendored libraries), with Node 22 or later (it reads Chromium's download history with `node:sqlite`, which prints an experimental-feature warning):
+As root, like question 2 (it needs no vendored libraries), with Node 22.13 or later (it reads Chromium's download history with `node:sqlite`, which needs no flag from 22.13 but prints an experimental-feature warning):
 
 ```sh
 cd spikes/packaging
-node scripts/backup.js                                  # all 50 cases, about 3 minutes
+node scripts/backup.js                                  # all 53 cases, about 3 minutes
 node scripts/backup.js --cases direct-save,fallback-save,no-tap
 ```
 
-It serves only `testdata/backup-test` in setup (b) with `allow-forms allow-modals` and the hash-based `script-src`, and runs each case in a fresh page of one persistent profile. Groups: `Save` (direct and fallback), `Activation`, `Size`, `Shape`, `Source`, `Frame download`, `Restore` and `Probe` (records what Chromium does; no verdict). A tap is a real mouse click on the app's heading after `frame.evaluate` has added the case's click handler; "no tap" cases post from an init script with no Playwright call into the page first, because Playwright's `evaluate` and `waitForSelector` run with a user gesture, which Chromium counts as activation. Every download's bytes are read back, and after Chromium closes its type is read from the profile's `History` database. `restore-round-trip` restores the file `direct-save` saved, so run them together.
+It serves only `testdata/backup-test` in setup (b) with `allow-forms allow-modals` and the hash-based `script-src`, and runs each case in a fresh page of one persistent profile. Groups: `Save` (direct and fallback), `Activation`, `Size`, `Shape`, `Source`, `Frame download`, `Restore` and `Probe` (records what Chromium does; no verdict). A tap is a real mouse click on the app's heading after `frame.evaluate` has added the case's click handler; "no tap" cases post from an init script with no Playwright call into the page first, because Playwright's `evaluate` and `waitForSelector` run with a user gesture, which Chromium counts as activation. Every download's bytes are read back, and after Chromium closes its type is read from the profile's `History` database. The browser's time zone (Playwright `timezoneId`) is one whose date differs from UTC's at run time, so `local-date-name` can tell the wrapper's local date from UTC. `restore-round-trip` restores the file `direct-save` saved, so run them together.
 
 It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files saved or restored (`files/`), then deletes the profile.

@@ -11,7 +11,7 @@
 //        sheet if the browser can share files, otherwise the same blob link.
 'use strict';
 
-const MAX_BACKUP_BYTES = 1024 * 1024;
+const MAX_BACKUP_BYTES = 5 * 1024 * 1024; // 5 MiB of UTF-8, decided 9 Dec 2026
 // One save per user activation, approximated: Chrome keeps a tap's
 // activation for about 5 seconds and the wrapper cannot see when the tap
 // happened, so it allows one save per 5-second window, only while the
@@ -55,6 +55,9 @@ function check(event) {
   const msg = event.data;
   if (!msg || typeof msg !== 'object' || msg.type !== 'snugcubby:backup') return 'not a backup message';
   if (typeof msg.json !== 'string') return 'json is not a string';
+  // A UTF-8 encoding is never shorter than the string's UTF-16 length, so
+  // a string longer than the limit is over it without encoding it.
+  if (msg.json.length > MAX_BACKUP_BYTES) return 'over the size limit';
   if (new Blob([msg.json]).size > MAX_BACKUP_BYTES) return 'over the size limit';
   try { JSON.parse(msg.json); } catch (e) { return 'not JSON'; }
   if (!navigator.userActivation || !navigator.userActivation.isActive) return 'no user activation';
@@ -66,8 +69,11 @@ function check(event) {
 
 // The wrapper chooses the name, extension and type; the app chooses none.
 // appName is the app's host label (lower-case letters, digits, hyphens).
+// The date is the user's local date (decided 9 Dec 2026), not UTC.
 function backupName() {
-  return appName + '-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return appName + '-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
 }
 
 function download(json) {

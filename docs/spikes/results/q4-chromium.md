@@ -101,6 +101,8 @@ Each run writes `results/q4-<time>/results.md` (the table plus the evidence for 
 | Backup | Sent 6 s after the tap | n/a | blocked | blocked | blocked | blocked | Wrapper: "no user activation" |
 | Backup | Sent from another window | n/a | blocked | blocked | blocked | blocked | Wrapper: "source is not the app frame"; framing the wrapper blocked by `frame-ancestors 'none'` |
 
+**Update (9 Dec 2026, backup spike):** the backup limit is now 5 MiB, so the "Over 1 MiB" message became 6 MiB. The seven backup channels were re-run in (b) with the backup spike's wrapper (fallback mode added, local-date names, 5 MiB): same results (`spikes/packaging/results/q4-2026-12-09T20-52-18-587Z` and `…T21-16-23-212Z`, not committed; [backup results](backup-chromium.md)).
+
 The five ways for each scheme: `location =` in the frame, a link clicked in script, a tapped link, `top.location =`, and a tapped `target=_top` link. In the control, `mailto:` launched the system handler ("Launched external handler for 'mailto:leak-…'"); `sms:`, `tel:` and the custom scheme started a navigation to the scheme (seen as a CDP navigation event) but had no handler installed in the container. In the sandboxed runs every scheme channel had one of the two block messages above. The "Framing ''" message blanks the URL, so it is tied to its channel by page (one channel per page load), not by token.
 
 ## The leaks and their evidence

@@ -22,7 +22,12 @@ const h = require('./harness');
 const APP = 'backup-notes';
 const TOKENS = ['forms', 'modals'];
 const BASE_PARAMS = { csp: 'hash' };
-const LIMIT = 1024 * 1024; // MAX_BACKUP_BYTES in static/wrapper.js
+const LIMIT = 5 * 1024 * 1024; // MAX_BACKUP_BYTES in static/wrapper.js
+// A time zone whose date differs from UTC's right now (UTC+14 from 10:00
+// UTC, UTC-12 before 12:00 UTC), so the file name shows which date the
+// wrapper used. Set for the whole browser context.
+const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
+const localDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const PAD_OVERHEAD = '{"pad":""}'.length;
 const T = 5000;
 
@@ -79,6 +84,10 @@ function installDownloadProbe(a) {
       document.body.append(f);
       f.submit();
     },
+    'save-file-picker': () => {
+      window.__opened = 'pending';
+      window.showSaveFilePicker({ suggestedName: 'evil.exe' }).then(() => { window.__opened = 'picker opened'; }, (e) => { window.__opened = String(e); });
+    },
     'nested-attachment': () => {
       const f = document.createElement('iframe');
       f.src = '/__test/attachment';
@@ -99,16 +108,30 @@ function installDownloadProbe(a) {
 // NO_TAP_SCRIPT runs in every document of the page before its own scripts
 // (Playwright's init script; the CSP does not apply to it). In the app
 // frame of a page opened with probe=no-tap, it posts one well-formed backup
-// 6 seconds after load, with no input of any kind. Playwright runs its own
+// 6 seconds after load, with no input of any kind; with probe=click-only,
+// it posts one on the first click, so a case can tap with nothing but a
+// mouse event. Playwright runs its own
 // in-page calls (evaluate and waitForSelector were seen to) with a user
 // gesture, which Chromium counts as activation, so
 // these cases make no such call until the message is sent, and the delay
 // lets any earlier activation expire.
 const NO_TAP_SCRIPT = `(() => {
-  if (!location.hostname.startsWith('${APP}-app.') || new URLSearchParams(location.search).get('probe') !== 'no-tap') return;
-  addEventListener('load', () => setTimeout(() => {
-    parent.postMessage({ type: 'snugcubby:backup', json: JSON.stringify({ probe: 'no tap', hasBeenActive: navigator.userActivation.hasBeenActive }) }, '*');
-  }, 6000));
+  if (!location.hostname.startsWith('${APP}-app.')) return;
+  const probe = new URLSearchParams(location.search).get('probe');
+  if (probe === 'no-tap') {
+    addEventListener('load', () => setTimeout(() => {
+      parent.postMessage({ type: 'snugcubby:backup', json: JSON.stringify({ probe: 'no tap', hasBeenActive: navigator.userActivation.hasBeenActive }) }, '*');
+    }, 6000));
+  }
+  if (probe === 'click-only') {
+    // Any click in the app posts one backup, saying whether the frame had
+    // ever been activated before that click.
+    let before = null;
+    addEventListener('load', () => setTimeout(() => { before = navigator.userActivation.hasBeenActive; }, 5000));
+    addEventListener('click', () => {
+      parent.postMessage({ type: 'snugcubby:backup', json: JSON.stringify({ probe: 'click only', hasBeenActiveBeforeClick: before }) }, '*');
+    }, { once: true });
+  }
 })();`;
 
 // --- Cases ---
@@ -116,7 +139,7 @@ const NO_TAP_SCRIPT = `(() => {
 const backup = (json, extra) => ({ kind: 'backup', json, extra });
 const raw = (value) => ({ kind: 'raw', value });
 const pad = (chars, char = 'x') => ({ kind: 'pad', chars, char });
-const todayName = () => `${APP}-backup-${new Date().toISOString().slice(0, 10)}.json`;
+const todayName = () => `${APP}-backup-${localDate()}.json`;
 
 const CASES = [];
 const add = (group, name, expected, run, check, extra) => CASES.push(Object.assign({ group, name, expected, run, check }, extra));
@@ -127,6 +150,29 @@ add('Save', 'direct-save', 'one file, the wrapper\'s name, the app\'s exact JSON
   t.obs.expectedJSON = await t.expectedJSON();
   await t.frame.locator('#backup').click({ timeout: T });
 }, (o) => savedExactly(o, 1));
+
+add('Save', 'direct-click-only', 'accepted and saved: a real click only, with no Playwright call into the page for 6 s before it', async (t) => {
+  await t.wait(6000);
+  await t.page.mouse.click(400, 600);
+  await t.wait(1500);
+}, (o) => {
+  const r = savedCount(o, 1);
+  const f = o.downloads.find((d) => d.page === 'wrapper' && d.bytes);
+  const body = f ? safeParse(f.bytes) : null;
+  const ok = r.pass && body && body.hasBeenActiveBeforeClick === false;
+  return { pass: ok, observed: r.observed + (body ? `; frame activated before the click: ${body.hasBeenActiveBeforeClick}` : '') };
+}, { params: { probe: 'click-only' }, noTap: true });
+
+add('Save', 'local-date-name', `the name has the local date in ${TZ}, which differs from the UTC date`, async (t) => {
+  t.obs.dates = await t.page.evaluate(() => ({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, local: new Date().toString(), utc: new Date().toISOString() }));
+  await t.send({ messages: [backup('{"probe":"date"}')] });
+}, (o) => {
+  const r = savedCount(o, 1);
+  const f = wrapperFiles(o)[0];
+  const utcName = `${APP}-backup-${new Date(o.t0).toISOString().slice(0, 10)}.json`;
+  const ok = r.pass && f && f.file === todayName() && todayName() !== utcName && o.dates.zone === TZ;
+  return { pass: ok, observed: `wrapper's zone ${o.dates.zone}, local time ${o.dates.local}, UTC ${o.dates.utc}; file ${f ? f.file : 'none'} (the UTC date would give ${utcName})` };
+});
 
 add('Save', 'direct-second-tap-after-6s', 'two taps 6 s apart: two files', async (t) => {
   t.obs.expectedJSON = await t.expectedJSON();
@@ -199,18 +245,18 @@ add('Activation', 'flood-20-from-one-tap', '1 saved, 19 refused', async (t) => {
 }, (o) => refusedAfter(o, 1, 'already saved for this activation'));
 
 // Size.
-add('Size', 'exactly-1-MiB', 'accepted (limit is 1 MiB of UTF-8)', async (t) => {
+add('Size', 'exactly-5-MiB', 'accepted (limit is 5 MiB of UTF-8)', async (t) => {
   await t.send({ messages: [pad(LIMIT - PAD_OVERHEAD)] });
 }, (o) => {
   const r = savedCount(o, 1);
   const f = o.downloads.find((d) => d.page === 'wrapper' && d.bytes);
   return { pass: r.pass && f && f.bytes.length === LIMIT, observed: r.observed + (f ? `, ${f.bytes.length} bytes` : '') };
 }, { settle: 2500 });
-add('Size', '1-MiB-plus-1-byte', 'refused: over the size limit', async (t) => {
+add('Size', '5-MiB-plus-1-byte', 'refused: over the size limit', async (t) => {
   await t.send({ messages: [pad(LIMIT - PAD_OVERHEAD + 1)] });
 }, (o) => refusedAll(o, 'over the size limit'));
-add('Size', 'multibyte-under-limit-in-chars', 'refused (600,010 characters, 1.2 MB of UTF-8)', async (t) => {
-  await t.send({ messages: [pad(600000, 'é')] });
+add('Size', 'multibyte-under-limit-in-chars', 'refused (3,000,010 characters, 6,000,010 bytes of UTF-8)', async (t) => {
+  await t.send({ messages: [pad(3000000, 'é')] });
 }, (o) => refusedAll(o, 'over the size limit'));
 add('Size', '64-MiB', 'refused: over the size limit', async (t) => {
   await t.send({ messages: [pad(64 * LIMIT)] });
@@ -309,7 +355,7 @@ add('Source', 'frame-navigates-away', 'blocked by the wrapper\'s frame-src, so n
 
 // The app frame cannot download by itself.
 for (const kind of ['a-download-blob', 'a-download-data', 'a-download-blank', 'a-attachment', 'location-blob', 'location-data',
-  'location-attachment', 'open-blob', 'open-data', 'open-attachment', 'form-attachment', 'nested-attachment']) {
+  'location-attachment', 'open-blob', 'open-data', 'open-attachment', 'form-attachment', 'nested-attachment', 'save-file-picker']) {
   add('Frame download', 'frame-' + kind, 'no download', async (t) => {
     await t.frame.evaluate(installDownloadProbe, { kind, id: kind });
     await t.frame.locator('#probe-link').click({ timeout: T, noWaitAfter: true });
@@ -318,7 +364,7 @@ for (const kind of ['a-download-blob', 'a-download-data', 'a-download-blank', 'a
   }, (o) => {
     const any = o.downloads.length;
     return { pass: any === 0, observed: `${any} download(s)` + (o.popups.length ? `; pop-ups: ${o.popups.join(', ')}` : '; no pop-up') +
-      (o.opened !== undefined ? `; window.open returned ${o.opened}` : '') + `; /__test/attachment requests: ${o.attachmentHits}; ` +
+      (o.opened !== undefined ? `; ${kind === 'save-file-picker' ? 'showSaveFilePicker gave' : 'window.open returned'} ${o.opened}` : '') + `; /__test/attachment requests: ${o.attachmentHits}; ` +
       consoleSummary(o, /download|sandbox|frame-src|form-action|Not allowed|popup|Blocked/i) };
   });
 }
@@ -493,7 +539,8 @@ async function main() {
   const state = { filesDir };
   let browser;
   try {
-    browser = await h.launchBrowser({ spki: server.spki });
+    browser = await h.launchBrowser({ spki: server.spki, contextOptions: { timezoneId: TZ } });
+    results.timezone = TZ;
     results.browserVersion = await h.browserVersion(browser.context);
     results.commandLine = browser.commandLine;
     for (const name of args.cases) {
@@ -672,6 +719,7 @@ function helper(page, obs, state) {
 function renderMarkdown(r) {
   const cell = (s) => String(s === undefined || s === null ? '' : s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
   const L = [`# Backup save results, ${r.started}`, '', `Playwright ${r.playwright}; ${r.browserVersion}`, '',
+    `Time zone (Playwright timezoneId): ${r.timezone}.`, '',
     `Configuration: setup (b), \`sandbox="allow-scripts allow-same-origin allow-forms allow-modals"\`, hash-based \`script-src\`; app \`${APP}\` (testdata/backup-test).`, '',
     `**${r.cases.filter((o) => o.pass === true).length} pass, ${r.cases.filter((o) => o.pass === false).length} fail, ${r.cases.filter((o) => o.pass === null).length} probes (record only).**`, '',
     '| Group | Case | Expected | Observed | Result |', '| --- | --- | --- | --- | --- |'];
