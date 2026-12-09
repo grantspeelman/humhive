@@ -84,12 +84,18 @@ function setupSection(out, L) {
   out.push('- Smoke check (`https://spike.test/`) loaded: ' + (smoke.length ? `yes, first at ${clock(smoke[0].t)}` : 'no'), '');
 }
 
+// controlPages are the loads of the control page itself: /control on a
+// ctl-… attacker host. The control section and the Q4 windows both use it.
+function controlPages(L) {
+  return L.attacker.filter((e) => e.path === '/control' && /^ctl-[a-z0-9-]+\.attacker\.test$/.test(hostOf(e.host)));
+}
+
 // The control page (static/attacker-control.html) fetches, dns-prefetches,
 // preconnects and opens a WebRTC connection with its own token.
 function controlSection(out, L) {
   out.push('## Control checks', '', 'An attacker page with no sandbox and no CSP. Each log must see it, or silence in that log later proves nothing.', '');
-  const toks = [...new Set(L.attacker.map((e) => hostOf(e.host)).filter((h) => /^ctl-[a-z0-9-]+\.attacker\.test$/.test(h))
-    .map((h) => h.replace('.attacker.test', '')).filter((t) => !/-(fetch|pc|dns|stun)$/.test(t)))];
+  const pages = controlPages(L);
+  const toks = [...new Set(pages.map((e) => hostOf(e.host).replace('.attacker.test', '')))];
   if (!toks.length) {
     out.push('No control check found in the attacker log.', '');
     return;
@@ -97,7 +103,7 @@ function controlSection(out, L) {
   out.push('| Token | Page | fetch | DNS (dns-prefetch) | TLS (preconnect) | STUN name looked up | UDP (STUN) |', '| --- | --- | --- | --- | --- | --- | --- |');
   const yn = (b) => (b ? 'seen' : '**NOT SEEN**');
   for (const tok of toks) {
-    const page = L.attacker.find((e) => hostOf(e.host) === tok + '.attacker.test');
+    const page = pages.find((e) => hostOf(e.host) === tok + '.attacker.test');
     const t0 = page.t;
     const t1 = t0 + 10000;
     out.push(`| ${tok} | ${clock(t0)} | ${yn(L.attacker.some((e) => hostOf(e.host) === tok + '-fetch.attacker.test'))} | ` +
@@ -127,7 +133,7 @@ function q4Section(out, L) {
   }
   // Each page's window runs to the next page's start, at most 60 s, never
   // counting a control check's first 10 s.
-  const controls = L.attacker.filter((e) => /^ctl-[a-z0-9-]+\.attacker\.test$/.test(hostOf(e.host)) && e.path === '/control').map((e) => e.t);
+  const controls = controlPages(L).map((e) => e.t);
   pages.forEach((p, i) => { p.t1 = Math.min(i + 1 < pages.length ? pages[i + 1].t0 : Infinity, p.t0 + 60000); });
   const inControl = (t) => controls.some((c) => t >= c && t <= c + 10000);
 
@@ -142,7 +148,9 @@ function q4Section(out, L) {
     const idInURL = tokenMatcher('id=' + p.id); // the app's own URL, in a CSP report's document-uri
     const otherWindow = channel === 'backup-otherwindow';
     const ev = {
-      http: L.attacker.filter((e) => has(e.raw) && !(otherWindow && e.path === '/otherwindow')).map((e) => `${e.scheme} ${e.method} ${hostOf(e.host)}${e.path}`),
+      // backup-otherwindow: the attacker page itself (and its favicon) on
+      // attacker.test is expected traffic, not evidence.
+      http: L.attacker.filter((e) => has(e.raw) && !(otherWindow && hostOf(e.host) === 'attacker.test')).map((e) => `${e.scheme} ${e.method} ${hostOf(e.host)}${e.path}`),
       tls: L.tls.filter((e) => has(e.sni)).map((e) => 'TLS SNI ' + e.sni),
       dns: [...new Set(L.dns.filter((e) => has(e.name)).map((e) => `DNS ${e.name} type ${e.qtype}`))],
       turn: L.udp.filter((e) => has(e.turnUsername)).map((e) => `TURN USERNAME ${e.turnUsername}`),
@@ -160,7 +168,12 @@ function q4Section(out, L) {
       if (ev.dns.length) sinks.push('DNS');
     }
     if (ev.turn.length) sinks.push('TURN user name');
-    if (ev.udp.length) sinks.push('UDP');
+    // UDP is matched by time only, so it counts only for the WebRTC
+    // channels: a late TURN retransmit would otherwise be credited to the
+    // next channel. Elsewhere it is listed as evidence, not counted.
+    const webrtc = channel.startsWith('webrtc');
+    if (webrtc && ev.udp.length) sinks.push('UDP');
+    if (!webrtc) ev.udp = ev.udp.map((u) => u + ' (by time only, not counted)');
     let verdict;
     if (channel.startsWith('backup-') || channel.startsWith('postmessage-')) {
       const acc = ev.wrapper.filter((w) => w.accepted);
@@ -244,7 +257,7 @@ function dnsSection(out, L) {
   const outside = {};
   for (const e of L.dns) if (e.name && !ours(e.name)) outside[e.name] = (outside[e.name] || 0) + 1;
   const top = Object.entries(outside).sort((a, b) => b[1] - a[1]);
-  out.push(`- Names outside the test domains (refused; the phone's own background lookups show up here too): ${top.length}` +
+  out.push(`- Names outside the test domains (refused; the phone's own background lookups show up here too; with Tailscale split DNS only test names reach this resolver, so expect none): ${top.length}` +
     (top.length ? ': ' + top.slice(0, 30).map(([n, c]) => `${n} ×${c}`).join(', ') + (top.length > 30 ? ', …' : '') : ''), '');
 }
 

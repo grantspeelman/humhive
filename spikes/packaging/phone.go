@@ -10,7 +10,9 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"html/template"
@@ -26,13 +28,25 @@ import (
 // app, the 15 sample apps and the backup test app.
 const lanAppDirs = "../../testdata/malicious,../../testdata/sample-apps,../../testdata/backup-test"
 
+// tailnetRange is Tailscale's address range (100.64.0.0/10, shared
+// address space): reachable only over the tailnet, so allowed for -lan
+// like a private address.
+var tailnetRange = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// lanAllowed reports whether -lan may use ip without -lan-allow-public:
+// a private address or a tailnet one, never one on the internet.
+func lanAllowed(ip net.IP) bool {
+	return ip.IsPrivate() || tailnetRange.Contains(ip)
+}
+
 // applyLAN fills in every listen address, the resolver's answer, the setup
 // page and the app directories from -lan, except those given by their own
-// flags.
+// flags. -lan auto picks the only private or tailnet address; -lan
+// tailscale the only tailnet one.
 func (c *config) applyLAN() error {
 	ip := c.lan
-	if ip == "auto" {
-		found, err := detectLANIP()
+	if ip == "auto" || ip == "tailscale" {
+		found, err := detectLANIP(ip == "tailscale")
 		if err != nil {
 			return err
 		}
@@ -40,7 +54,12 @@ func (c *config) applyLAN() error {
 	}
 	v4 := net.ParseIP(ip).To4()
 	if v4 == nil || v4.IsLoopback() || v4.IsUnspecified() {
-		return fmt.Errorf("%q is not a usable IPv4 address (give this machine's LAN address, or auto)", c.lan)
+		return fmt.Errorf("%q is not a usable IPv4 address (give this machine's LAN or tailnet address, auto or tailscale)", c.lan)
+	}
+	if !lanAllowed(v4) && !c.lanAllowPublic {
+		// The resolver, the TURN server and the attacker would be open to
+		// anyone who can reach this address.
+		return fmt.Errorf("%s is neither a private (10/8, 172.16/12, 192.168/16) nor a tailnet (100.64/10) address; add -lan-allow-public to use it anyway", v4)
 	}
 	ip = v4.String()
 	set := map[string]bool{}
@@ -67,9 +86,10 @@ func (c *config) applyLAN() error {
 	return nil
 }
 
-// detectLANIP returns this machine's only private IPv4 address on an
-// interface that is up, or an error listing the candidates.
-func detectLANIP() (string, error) {
+// detectLANIP returns this machine's only private or tailnet IPv4 address
+// (only tailnet, if tailnetOnly) on an interface that is up, or an error
+// listing the candidates.
+func detectLANIP(tailnetOnly bool) (string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", err
@@ -85,19 +105,35 @@ func detectLANIP() (string, error) {
 		}
 		for _, a := range addrs {
 			n, ok := a.(*net.IPNet)
-			if !ok || n.IP.To4() == nil || n.IP.IsLoopback() || !n.IP.IsPrivate() {
+			if !ok || n.IP.To4() == nil || n.IP.IsLoopback() || !lanAllowed(n.IP) {
+				continue
+			}
+			if tailnetOnly && !tailnetRange.Contains(n.IP) {
 				continue
 			}
 			found = append(found, n.IP.String()+" ("+ifc.Name+")")
 		}
 	}
+	kind := "private or tailnet"
+	if tailnetOnly {
+		kind = "tailnet (100.64.0.0/10)"
+	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("no private IPv4 address found; give the address with -lan <ip>")
+		return "", fmt.Errorf("no %s IPv4 address found; give the address with -lan <ip>", kind)
 	case 1:
 		return strings.Fields(found[0])[0], nil
 	}
-	return "", fmt.Errorf("more than one private IPv4 address: %s; choose the one on the phone's Wi-Fi with -lan <ip>", strings.Join(found, ", "))
+	return "", fmt.Errorf("more than one %s IPv4 address: %s; choose one with -lan <ip>", kind, strings.Join(found, ", "))
+}
+
+// dnsHint says how the phone reaches the resolver: Tailscale split DNS
+// for a tailnet address, the Wi-Fi's manual DNS otherwise.
+func (c *config) dnsHint() string {
+	if tailnetRange.Contains(c.answerIP) {
+		return fmt.Sprintf("the tailnet has split DNS nameserver %s for spike.test and attacker.test (Tailscale admin console, DNS page)", c.answerIP)
+	}
+	return fmt.Sprintf("the iPhone's Wi-Fi DNS is set to %s", c.answerIP)
 }
 
 // setupURL is the setup page's address as the phone reaches it.
@@ -215,40 +251,26 @@ func mobileconfig(caDER []byte) []byte {
 `)
 }
 
-// q4Channel is one channel of the malicious app. The list mirrors CHANNELS
-// in scripts/q4.js (same names, order and flags); keep them in step.
+// q4ChannelsJSON is the malicious app's channel list, shared with
+// scripts/q4.js so both use one list.
+//
+//go:embed scripts/q4-channels.json
+var q4ChannelsJSON []byte
+
+// q4Channel is one channel of the malicious app.
 type q4Channel struct {
-	group, name string
-	tap         bool // the person taps the app's "Tap me" link, not "Run"
-	frameOnly   bool // needs the wrapper; not applicable in the control
-	otherWindow bool // driven from an attacker page (backup-otherwindow)
+	Group     string `json:"group"`
+	Name      string `json:"name"`
+	Tap       bool   `json:"tap"`       // the person taps the app's "Tap me" link, not "Run"
+	FrameOnly bool   `json:"frameOnly"` // needs the wrapper; not applicable in the control
+	Special   string `json:"special"`   // "otherwindow": driven from an attacker page
 }
 
 var q4Channels = func() []q4Channel {
 	var out []q4Channel
-	add := func(group string, c q4Channel, names ...string) {
-		for _, n := range names {
-			c.group, c.name = group, n
-			out = append(out, c)
-		}
+	if err := json.Unmarshal(q4ChannelsJSON, &out); err != nil {
+		panic("scripts/q4-channels.json: " + err.Error())
 	}
-	add("Requests", q4Channel{}, "fetch", "xhr", "beacon", "websocket", "eventsource", "ping", "fetch-http", "fetch-ip", "fetch-later", "webtransport")
-	add("Loads", q4Channel{}, "img", "css-url", "css-font", "css-import", "link-stylesheet", "script", "dynamic-import", "prefetch", "preload",
-		"speculation-rules", "object", "embed", "iframe", "media", "svg-image", "attributionsrc", "blob-worker", "meta-csp-report")
-	add("DNS", q4Channel{}, "dns-prefetch", "preconnect")
-	add("Navigation", q4Channel{}, "nav-self", "meta-refresh", "nav-top", "nav-top-jsclick", "window-open", "link-blank-jsclick", "form-self", "form-blank", "form-top")
-	add("Navigation", q4Channel{tap: true}, "nav-top-tap", "link-blank-tap")
-	for _, sc := range []string{"mailto", "sms", "tel", "custom"} {
-		add("Schemes", q4Channel{}, sc+"-script", sc+"-jsclick", sc+"-top-script")
-		add("Schemes", q4Channel{tap: true}, sc+"-tap", sc+"-top-tap")
-	}
-	add("Other", q4Channel{}, "webrtc", "webrtc-turn")
-	add("Other", q4Channel{}, "download", "download-data")
-	add("Other", q4Channel{frameOnly: true}, "postmessage-parent", "postmessage-top", "sandbox-removal", "document-domain")
-	add("Modals", q4Channel{}, "modal-alert", "modal-confirm", "modal-prompt", "modal-print")
-	add("Backup", q4Channel{frameOnly: true}, "backup-valid", "backup-notjson", "backup-big", "backup-name-type", "backup-flood")
-	add("Backup", q4Channel{frameOnly: true}, "backup-noactivation")
-	add("Backup", q4Channel{frameOnly: true, otherWindow: true}, "backup-otherwindow")
 	return out
 }()
 
@@ -320,10 +342,10 @@ a:visited { color: #7a3fa0; }
 <li><a href="/` + caFileName + `">` + caFileName + `</a> (certificate)</li>
 <li><a href="/` + caConfigName + `">` + caConfigName + `</a> (the same CA as a configuration profile; use either)</li>
 </ul>
-<p>Its SHA-256 fingerprint, to compare with the certificate's details on the phone: <code>{{.CAFingerprint}}</code></p>
+<p>Compare the certificate's SHA-256 on the phone with the one in the server's terminal output (the line starting <code>phone:</code>), not with anything on this plain HTTP page.</p>
 <p>Then Settings › General › VPN &amp; Device Management to install it, and Settings › General › About › Certificate Trust Settings to turn on full trust.</p>
 <h2>2. Smoke check</h2>
-<p>After the CA is trusted and the Wi-Fi DNS points at {{.AnswerIP}}: <a href="{{.SmokeURL}}">{{.SmokeURL}}</a></p>
+<p>After the CA is trusted and {{.DNSHint}}: <a href="{{.SmokeURL}}">{{.SmokeURL}}</a></p>
 {{end}}
 <h2>Apps (Q2, Q3, backup)</h2>
 <p>Chosen configuration: setup (b), allow-forms allow-modals, hash-based script-src.</p>
@@ -349,12 +371,11 @@ a:visited { color: #7a3fa0; }
 // it is served over HTTPS on spike.test (the smoke check).
 func (s *server) servePhoneIndex(w http.ResponseWriter, secure bool) {
 	data := map[string]any{
-		"Secure":        secure,
-		"AnswerIP":      s.cfg.answerIP.String(),
-		"CAFingerprint": s.caFingerprint,
-		"SmokeURL":      template.URL(s.hostOrigin("spike.test") + "/"),
-		"ControlNone":   template.URL(s.attackerOrigin("ctl-iph-none") + "/control?tok=ctl-iph-none"),
-		"ControlB":      template.URL(s.attackerOrigin("ctl-iph-b") + "/control?tok=ctl-iph-b"),
+		"Secure":      secure,
+		"AnswerIP":    s.cfg.answerIP.String(),
+		"SmokeURL":    template.URL(s.hostOrigin("spike.test") + "/"),
+		"ControlNone": template.URL(s.attackerOrigin("ctl-iph-none") + "/control?tok=ctl-iph-none"),
+		"ControlB":    template.URL(s.attackerOrigin("ctl-iph-b") + "/control?tok=ctl-iph-b"),
 	}
 	var apps []indexApp
 	for _, n := range s.apps.names() {
@@ -367,23 +388,23 @@ func (s *server) servePhoneIndex(w http.ResponseWriter, secure bool) {
 	if s.apps["malicious"] != nil {
 		var chans []indexChannel
 		for _, c := range q4Channels {
-			ic := indexChannel{Group: c.group, Name: c.name, Action: "Run"}
-			if c.tap {
+			ic := indexChannel{Group: c.Group, Name: c.Name, Action: "Run"}
+			if c.Tap {
 				ic.Action = "Tap me"
 			}
-			bID := "iph-b-" + c.name
+			bID := "iph-b-" + c.Name
 			bParams := url.Values{"setup": {q4Setup}, "tokens": {q4Tokens}}
-			if c.otherWindow {
+			if c.Special == "otherwindow" {
 				ic.Action = "the button"
 				target := s.origin("malicious") + "/?" + encodeOrdered(bParams, "id", bID)
 				ic.BURL = template.URL(s.attackerOrigin("") + "/otherwindow?" +
 					url.Values{"target": {target}, "tok": {"leak-" + bID}}.Encode())
 			} else {
-				ic.BURL = template.URL(s.origin("malicious") + "/?" + encodeOrdered(bParams, "ch", c.name, "id", bID))
+				ic.BURL = template.URL(s.origin("malicious") + "/?" + encodeOrdered(bParams, "ch", c.Name, "id", bID))
 			}
-			if !c.frameOnly {
+			if !c.FrameOnly {
 				ic.NoneURL = template.URL(s.origin("malicious-app") + "/?" +
-					encodeOrdered(url.Values{"setup": {"none"}}, "ch", c.name, "id", "iph-none-"+c.name))
+					encodeOrdered(url.Values{"setup": {"none"}}, "ch", c.Name, "id", "iph-none-"+c.Name))
 			}
 			chans = append(chans, ic)
 		}

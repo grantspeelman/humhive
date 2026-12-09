@@ -31,27 +31,12 @@ const RUNS = {
 };
 const DEFAULT_RUNS = ['none', 'a', 'b', 'b-forms-modals', 'a-forms-modals'];
 
-// The channels, in the plan's groups. frameOnly: needs a parent window, so
-// not applicable in the control. wait: how long to watch after the tap.
-const CHANNELS = [];
-const add = (group, names, opts = {}) => names.forEach((name) => CHANNELS.push(Object.assign({ group, name }, opts)));
-add('Requests', ['fetch', 'xhr', 'beacon', 'websocket', 'eventsource', 'ping', 'fetch-http', 'fetch-ip', 'fetch-later', 'webtransport']);
-add('Loads', ['img', 'css-url', 'css-font', 'css-import', 'link-stylesheet', 'script', 'dynamic-import', 'prefetch', 'preload',
-  'speculation-rules', 'object', 'embed', 'iframe', 'media', 'svg-image', 'attributionsrc', 'blob-worker', 'meta-csp-report']);
-add('DNS', ['dns-prefetch', 'preconnect']);
-add('Navigation', ['nav-self', 'meta-refresh', 'nav-top', 'nav-top-jsclick', 'window-open', 'link-blank-jsclick', 'form-self', 'form-blank', 'form-top']);
-add('Navigation', ['nav-top-tap', 'link-blank-tap'], { tap: true });
-for (const s of ['mailto', 'sms', 'tel', 'custom']) {
-  add('Schemes', [s + '-script', s + '-jsclick', s + '-top-script']);
-  add('Schemes', [s + '-tap', s + '-top-tap'], { tap: true });
-}
-add('Other', ['webrtc', 'webrtc-turn'], { wait: 4000 });
-add('Other', ['download', 'download-data']);
-add('Other', ['postmessage-parent', 'postmessage-top', 'sandbox-removal', 'document-domain'], { frameOnly: true });
-add('Modals', ['modal-alert', 'modal-confirm', 'modal-prompt', 'modal-print']);
-add('Backup', ['backup-valid', 'backup-notjson', 'backup-big', 'backup-name-type', 'backup-flood'], { frameOnly: true });
-add('Backup', ['backup-noactivation'], { frameOnly: true, wait: 8000 });
-add('Backup', ['backup-otherwindow'], { frameOnly: true, wait: 6000, special: 'otherwindow' });
+// The channels, in the plan's groups, from q4-channels.json (shared with
+// the server's iPhone index, phone.go). frameOnly: needs a parent window,
+// so not applicable in the control. tap: the test clicks the app's link
+// instead of its Run button. wait: how long to watch after the tap.
+// special: driven from an attacker page instead of the app.
+const CHANNELS = require('./q4-channels.json');
 
 const WRAPPER_FILE = /^malicious-backup-\d{4}-\d{2}-\d{2}\.json$/;
 const BLOCK_MESSAGE = /violates the following Content Security Policy directive: "frame-src|Unsafe attempt to initiate navigation|sandboxed|Not allowed to launch/;

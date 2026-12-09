@@ -44,8 +44,11 @@ type config struct {
 	logDir    string
 	setupAddr string
 	lan       string
-	httpsPort string
-	answerIP  net.IP
+	// lanAllowPublic lets -lan use an address that is neither private nor
+	// a tailnet one.
+	lanAllowPublic bool
+	httpsPort      string
+	answerIP       net.IP
 }
 
 func main() {
@@ -60,7 +63,8 @@ func main() {
 	flag.StringVar(&c.stateDir, "state", ".state", "directory for the generated CA and leaf certificates")
 	flag.StringVar(&c.logDir, "logdir", "results/logs", "directory for the JSON-lines logs")
 	flag.StringVar(&c.setupAddr, "setup-addr", "", "optional plain HTTP listen address for the phone setup page (CA download and test links)")
-	flag.StringVar(&c.lan, "lan", "", "phone mode: a LAN IPv4 address of this machine, or auto; every listener, the resolver's answer and the setup page (port 8081) use it, unless set by their own flags")
+	flag.StringVar(&c.lan, "lan", "", "phone mode: a private or tailnet IPv4 address of this machine, auto (the only one) or tailscale (the only 100.64.0.0/10 one); every listener, the resolver's answer and the setup page (port 8081) use it, unless set by their own flags")
+	flag.BoolVar(&c.lanAllowPublic, "lan-allow-public", false, "let -lan use an address that is neither private nor tailnet (puts the resolver, TURN and attacker on it)")
 	flag.Parse()
 
 	if c.lan != "" {
@@ -147,7 +151,7 @@ func main() {
 	log.Printf("CA: %s; leaf SPKIs (for --ignore-certificate-errors-spki-list): %s", filepath.Join(c.stateDir, "ca.pem"), certs.spki)
 	log.Printf("logs in %s", c.logDir)
 	if c.lan != "" {
-		log.Printf("phone: set the iPhone's Wi-Fi DNS to %s, then open %s in Safari; CA SHA-256 %s", c.answerIP, c.setupURL(), s.caFingerprint)
+		log.Printf("phone: CA at %s; DNS: %s; CA SHA-256 %s", c.setupURL(), c.dnsHint(), s.caFingerprint)
 	}
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

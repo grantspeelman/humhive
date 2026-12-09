@@ -11,11 +11,12 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | `allowlist.json` | Approved libraries: each maps an exact URL to an npm package, version and file (not to the CDN's bytes), with a pinned sha384. Only Chart.js 4.4.1 so far |
 | `attacker.go` | `attacker.test` and `*.attacker.test`, a different site from the apps (HTTPS on the same port, HTTP/1.1 only; plain HTTP on 8080): logs every request. UDP listeners on 3478 (STUN, answers binding requests), 3479 (TURN: answers the first Allocate with 401, then logs the USERNAME) and 8443 (QUIC) log every packet |
 | `dns.go` | Plain DNS resolver (`-dns-addr`) that answers `spike.test` and `attacker.test` names, refuses everything else and logs every query |
-| `phone.go` | The iPhone run: `-lan <ip>` moves every listener to one LAN address and points the resolver's answers at it; a plain HTTP setup page (`-setup-addr`, port 8081 with `-lan`) serves the CA as `.crt` and `.mobileconfig`; `https://spike.test:<port>/` is the smoke check and an index of every test link |
+| `phone.go` | The iPhone run: `-lan` (an address, `auto` or `tailscale`) moves every listener to one private or tailnet address and points the resolver's answers at it; a plain HTTP setup page (`-setup-addr`, port 8081 with `-lan`) serves the CA as `.crt` and `.mobileconfig`; `https://spike.test:<port>/` is the smoke check and an index of every test link |
 | `certs.go` | Makes a CA (limited to `spike.test`, `attacker.test` and private IPs) and two leaf certificates, one for the apps and one for the attacker, so Chromium cannot reuse an app connection for the attacker. Kept in `.state/`; made again if the names change |
 | `static/` | Wrapper script (service worker registration and backup bridge: direct save, or the fallback button with `backup=fallback`), service workers, attacker pages |
 | `scripts/harness.js` | Shared by the browser scripts: starts the server, sends Chromium's DNS to our resolver, launches Chromium, reads the logs |
 | `scripts/q4.js` | Question 4: runs the malicious app channel by channel in each setup and writes a results table |
+| `scripts/q4-channels.json` | The malicious app's channels, with their groups and flags: used by `q4.js` and embedded in the server for the iPhone index |
 | `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Always takes the file from the npm tarball (checked against the registry's sha512), never the CDN, and refuses it without a matching pin. A cached copy is reused only if it still matches the current pins |
 | `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
 | `scripts/q3.js` | Question 3: per app, one online visit (manifest, installability, both service workers and their caches, `connect-src 'self'`, the smoke check, install and standalone launch), then the app offline twice (Chromium's offline emulation; then the server stopped and Chromium restarted on the same profile), and a host that hangs |
@@ -60,23 +61,43 @@ Chromium needs: `--ignore-certificate-errors-spki-list=$(cat .state/spki.txt)` (
 
 ## Run the iPhone half
 
-Step by step in [docs/spikes/iphone.md](../../docs/spikes/iphone.md). In short, on a macOS or Linux computer on the phone's Wi-Fi (no Playwright, no mount namespace; on Linux, port 53 needs root or `sudo setcap 'cap_net_bind_service=+ep' bin/spikeserver`):
+Step by step in [docs/spikes/iphone.md](../../docs/spikes/iphone.md). No Playwright and no mount namespace, on a Linux or macOS computer. On Linux, port 53 needs root or `sudo setcap 'cap_net_bind_service=+ep' bin/spikeserver`, after every build, whichever address it listens on.
+
+**Recommended: over Tailscale.** The computer and the iPhone are on one tailnet. The server listens on the computer's tailnet address. In the admin console's DNS page, two split DNS nameservers (Custom, "Restrict to domain") send `spike.test` and `attacker.test` to it. The phone keeps its normal internet and needs "Use Tailscale DNS settings" on.
 
 ```sh
 cd spikes/packaging
 node scripts/vendor.js
 go build -o bin/spikeserver .
-./bin/spikeserver -lan <LAN IP, or auto> -logdir results/iphone
-# on the phone: http://<LAN IP>:8081/ (CA), Wi-Fi DNS = <LAN IP>, then https://spike.test:8443/
+./bin/spikeserver -lan tailscale -logdir results/iphone     # or -lan $(tailscale ip -4)
+# admin console: split DNS <tailnet IP> for spike.test and attacker.test
+# on the phone: http://<tailnet IP>:8081/ (CA), then https://spike.test:8443/
 node scripts/iphone-report.js results/iphone > results/iphone/report.md
 ```
 
-`-lan <ip>` sets, unless given by their own flags: `-https-addr <ip>:8443`, `-http-addr <ip>:8080`, `-udp-addrs <ip>:3478,<ip>:3479,<ip>:8443`, `-dns-addr <ip>:53`, `-dns-answer <ip>`, `-setup-addr <ip>:8081` and `-apps` with the malicious app, the sample apps and the backup test app. `-lan auto` picks the machine's only private IPv4 address. Binding to the one address, not all of them, keeps clear of a local resolver on `127.0.0.53:53`. Without `-lan` nothing changes: loopback only, no setup page.
+**Fallback: shared Wi-Fi.** Use `-lan <LAN IP>` instead, and set the phone's Wi-Fi DNS to that address by hand. The resolver refuses all other names, so the phone has no other internet while it uses it. On this path the resolver sees every lookup the phone makes; over Tailscale it sees only the test domains.
 
-- The setup page serves the CA as DER (`application/x-x509-ca-cert`) and as an unsigned configuration profile (`application/x-apple-aspen-config`), with no `Content-Disposition`, so iOS Safari offers to install it. It shows the CA's SHA-256 fingerprint.
-- The resolver refuses all other names, so the phone has no other internet while it uses it.
-- The leaf certificates do not include the LAN IP, so anything addressed by IP fails TLS. In the malicious app, `fetch-ip` uses `127.0.0.1`, which on the phone is the phone itself, so that channel means nothing there.
-- The index's Q4 links use ids `iph-none-<channel>` and `iph-b-<channel>` (tokens `leak-iph-…`); `q4Channels` in `phone.go` mirrors `CHANNELS` in `scripts/q4.js` and must be kept in step with it.
+`-lan <ip>` sets, unless given by their own flags:
+
+- `-https-addr <ip>:8443`, `-http-addr <ip>:8080` and `-udp-addrs <ip>:3478,<ip>:3479,<ip>:8443`;
+- `-dns-addr <ip>:53` and `-dns-answer <ip>`;
+- `-setup-addr <ip>:8081`;
+- `-apps` with the malicious app, the sample apps and the backup test app.
+
+Notes on `-lan`:
+
+- **Which addresses:** only private (10/8, 172.16/12, 192.168/16) and tailnet (100.64/10) ones, so the resolver, TURN and the attacker are never put on the internet by mistake. `-lan-allow-public` overrides this.
+- **`auto` and `tailscale`:** `-lan auto` picks the machine's only private or tailnet address. `-lan tailscale` picks its only tailnet one. Both skip loopback interfaces.
+- **One address:** binding to the one address, not all of them, keeps clear of a local resolver on `127.0.0.53:53`.
+- **Without `-lan`** nothing changes: loopback only, no setup page.
+- **The terminal line** starting `phone:` gives the setup page, the DNS set-up (split DNS for a tailnet address, Wi-Fi DNS otherwise) and the CA's SHA-256 fingerprint. Compare that fingerprint on the phone, not the one from the plain HTTP page.
+
+What the phone is served:
+
+- **The setup page** serves the CA as DER (`application/x-x509-ca-cert`) and as an unsigned configuration profile (`application/x-apple-aspen-config`), with no `Content-Disposition`, so iOS Safari offers to install it.
+- **`https://spike.test:8443/`** (`GET /` only) is the smoke check and the index of every test link.
+- **No IP addresses over TLS:** the leaf certificates include neither the LAN nor the tailnet address, so anything addressed by IP fails TLS. In the malicious app, `fetch-ip` uses `127.0.0.1`, which on the phone is the phone itself, so that channel means nothing there.
+- **Q4 links** use ids `iph-none-<channel>` and `iph-b-<channel>` (tokens `leak-iph-…`). The channel list is `scripts/q4-channels.json`: `scripts/q4.js` requires it and `phone.go` embeds it.
 
 ## Run question 4
 

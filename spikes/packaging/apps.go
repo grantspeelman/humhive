@@ -31,7 +31,7 @@ type server struct {
 	cfg  config
 	logs *logs
 	apps appSet
-	// caFingerprint is the CA's SHA-256, shown on the phone setup page.
+	// caFingerprint is the CA's SHA-256, printed for the phone run.
 	caFingerprint string
 }
 
@@ -237,7 +237,12 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if host == "spike.test" {
-		// The iPhone run's smoke check and index of test links (phone.go).
+		// The iPhone run's smoke check and index of test links (phone.go):
+		// GET / only.
+		if r.URL.Path != "/" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(w, r)
+			return
+		}
 		commonHeaders(w)
 		s.servePhoneIndex(w, true)
 		return
