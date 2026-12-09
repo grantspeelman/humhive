@@ -35,6 +35,8 @@ var (
 
 type certs struct {
 	app, attacker tls.Certificate
+	// caDER is the CA certificate, served to a phone by the setup page.
+	caDER []byte
 	// spki is the base64 SHA-256 of each leaf's public key, comma-separated:
 	// the form Chromium's --ignore-certificate-errors-spki-list takes.
 	spki string
@@ -55,6 +57,15 @@ func loadOrCreateCerts(dir string) (*certs, error) {
 		}
 	}
 	c := &certs{}
+	caPEM, err := os.ReadFile(filepath.Join(dir, "ca.pem"))
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(caPEM)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%s: no certificate", filepath.Join(dir, "ca.pem"))
+	}
+	c.caDER = block.Bytes
 	var spkis []string
 	for _, l := range []struct {
 		name string
@@ -135,7 +146,9 @@ func createCerts(dir string) error {
 			Subject:      pkix.Name{CommonName: l.names[0]},
 			NotBefore:    now.Add(-time.Hour),
 			// Under 398 days, the most browsers accept for a leaf, and well
-			// inside the CA's two years.
+			// inside the CA's two years. iOS also needs the names in the
+			// SAN (not just the CN), serverAuth in the extended key usage
+			// and at most 825 days for a leaf from a CA the user installed.
 			NotAfter:    now.AddDate(0, 0, 390),
 			KeyUsage:    x509.KeyUsageDigitalSignature,
 			ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},

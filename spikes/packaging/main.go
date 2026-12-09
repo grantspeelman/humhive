@@ -9,11 +9,14 @@
 //     QUIC);
 //   - an optional plain DNS resolver (-dns-addr) that answers spike.test and
 //     attacker.test names with -dns-answer, refuses everything else and logs
-//     every query.
+//     every query;
+//   - with -setup-addr (or -lan), a plain HTTP page for a phone: the CA as
+//     a .crt and a .mobileconfig, and links to every test (phone.go).
 //
 // All HTTPS hosts share one port. Apps and attacker have separate leaf
 // certificates, signed by a CA that is generated on first start and kept
-// in -state. By default everything listens on loopback only.
+// in -state. By default everything listens on loopback only; -lan <ip>
+// moves every listener to that LAN address for the iPhone run.
 package main
 
 import (
@@ -39,8 +42,13 @@ type config struct {
 	vendorDir string
 	stateDir  string
 	logDir    string
-	httpsPort string
-	answerIP  net.IP
+	setupAddr string
+	lan       string
+	// lanAllowPublic lets -lan use an address that is neither private nor
+	// a tailnet one.
+	lanAllowPublic bool
+	httpsPort      string
+	answerIP       net.IP
 }
 
 func main() {
@@ -54,7 +62,16 @@ func main() {
 	flag.StringVar(&c.vendorDir, "vendor", ".vendor", "directory of vendored libraries and their manifest.json (from scripts/vendor.js)")
 	flag.StringVar(&c.stateDir, "state", ".state", "directory for the generated CA and leaf certificates")
 	flag.StringVar(&c.logDir, "logdir", "results/logs", "directory for the JSON-lines logs")
+	flag.StringVar(&c.setupAddr, "setup-addr", "", "optional plain HTTP listen address for the phone setup page (CA download and test links)")
+	flag.StringVar(&c.lan, "lan", "", "phone mode: a private or tailnet IPv4 address of this machine, auto (the only one) or tailscale (the only 100.64.0.0/10 one); every listener, the resolver's answer and the setup page (port 8081) use it, unless set by their own flags")
+	flag.BoolVar(&c.lanAllowPublic, "lan-allow-public", false, "let -lan use an address that is neither private nor tailnet (puts the resolver, TURN and attacker on it)")
 	flag.Parse()
+
+	if c.lan != "" {
+		if err := c.applyLAN(); err != nil {
+			log.Fatalf("-lan: %v", err)
+		}
+	}
 
 	c.answerIP = net.ParseIP(c.dnsAnswer).To4()
 	if c.answerIP == nil {
@@ -81,7 +98,7 @@ func main() {
 		log.Fatalf("apps: %v", err)
 	}
 
-	s := &server{cfg: c, logs: logs, apps: apps}
+	s := &server{cfg: c, logs: logs, apps: apps, caFingerprint: fingerprint(certs.caDER)}
 	libs, err := loadVendored(c.vendorDir)
 	if err != nil {
 		log.Fatalf("vendored libraries: %v", err)
@@ -97,6 +114,9 @@ func main() {
 	}
 	if c.dnsAddr != "" {
 		go s.listenDNS(c.dnsAddr)
+	}
+	if c.setupAddr != "" {
+		go s.listenSetup(c.setupAddr, certs.caDER)
 	}
 
 	go func() {
@@ -130,6 +150,9 @@ func main() {
 	log.Printf("HTTPS for *.spike.test on %s; apps: %s", c.httpsAddr, strings.Join(apps.names(), ", "))
 	log.Printf("CA: %s; leaf SPKIs (for --ignore-certificate-errors-spki-list): %s", filepath.Join(c.stateDir, "ca.pem"), certs.spki)
 	log.Printf("logs in %s", c.logDir)
+	if c.lan != "" {
+		log.Printf("phone: CA at %s; DNS: %s; CA SHA-256 %s", c.setupURL(), c.dnsHint(), s.caFingerprint)
+	}
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
