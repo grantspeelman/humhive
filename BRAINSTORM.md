@@ -229,8 +229,8 @@ The first build is one loop of seven steps, from installing the store to opening
  ┌──────────────────▼───────────────────┐
  │ 6. Give it an address            [!] │       same on both               same on both
  │ Two HTTPS names per app (wrapper and │
- │ frame); each new one is authorised   │
- │ with no new sign-in                  │
+ │ frame); authorising them needs no    │
+ │ new sign-in                          │
  └──────────────────┬───────────────────┘
  ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
  │ 7. Open it on the phone              │     │ Laptop asleep: saved │   │ Offers keep-awake while  │
@@ -243,7 +243,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ### The hard parts, and how to prove them
 
-1. **Authorising a node per app (step 6).** Every tailnet node needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage, though not cookies, which ignore ports, so even host-only cookies would be shared ([Q2 results](docs/spikes/results/q2-chromium.md#storage-isolation)).
+1. **Authorising each app's names (step 6).** Every new tailnet node or service needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage, though not cookies, which ignore ports, so even host-only cookies would be shared ([Q2 results](docs/spikes/results/q2-chromium.md#storage-isolation)).
 2. **HTTPS certificates (step 2).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting.
 3. **Packaging arbitrary AI-built HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them (decided after Q2: by a hash of each inline script, not `'unsafe-inline'`). Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's frame origin (see the [packaging plan](docs/spikes/packaging.md)). Test this against a set of real apps from claude.ai, ChatGPT and Grok, including whether offline caching and the manifest survive the wrapper.
 4. **Windows installer trust (step 1, Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
@@ -284,7 +284,7 @@ The core holds the domain logic, the GraphQL layer and SQLite. App files are sto
 
 | Port | Real adapter | Fake (Cucumber) | Mock service (end-to-end) |
 | --- | --- | --- | --- |
-| Tailnet: a node per app, certificates | tsnet | In-memory fake | Tailscale test control server, wrapped with a control API |
+| Tailnet: per-app names, certificates | tsnet | In-memory fake | Tailscale test control server, wrapped with a control API |
 | Identity: who is calling | Tailscale WhoIs | "Given I am signed in as Gman" | Identities added through the mock's control API |
 | CDN fetcher | HTTPS client | Canned library files | Mock CDN serving files set through its control API |
 | Clock and IDs | System | Fixed values, for repeatable tests | Fixed values |
