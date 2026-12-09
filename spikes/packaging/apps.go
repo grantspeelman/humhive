@@ -262,7 +262,7 @@ var wrapperTmpl = template.Must(template.New("wrapper").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
-<link rel="manifest" href="/manifest.webmanifest?setup={{.Setup}}">
+<link rel="manifest" href="{{.ManifestHref}}">
 <link rel="apple-touch-icon" href="/__snug/icon-192.png">
 <meta name="theme-color" content="{{.ThemeColor}}">
 <link rel="stylesheet" href="/__snug/wrapper.css">
@@ -299,6 +299,7 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 		if err := wrapperTmpl.Execute(&buf, map[string]any{
 			"Title": a.title, "ThemeColor": a.themeColor, "Name": a.name, "Setup": fs.name,
 			"FrameOrigin": frameOrigin, "Sandbox": fs.sandbox(), "FrameSrc": template.URL(frameSrc),
+			"ManifestHref": template.URL(withQuery("/manifest.webmanifest", r.URL.RawQuery)),
 		}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -307,7 +308,13 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 	case "/app/":
 		s.serveAppDocument(w, r, a, wrapperOrigin, false)
 	case "/manifest.webmanifest":
-		// The installed app opens the setup it was installed from.
+		// The installed app opens the configuration it was installed from:
+		// start_url carries the wrapper page's whole query (setup, tokens,
+		// csp and so on), as the manifest link passes it on. With only
+		// setup=, an app installed from the chosen configuration would open
+		// without allow-forms and allow-modals. The store itself has no such
+		// query: its start_url is "/". id is fixed to "/" so the app's
+		// identity does not depend on the query.
 		fs, err := parseSetup(r)
 		if err != nil || fs.name == "none" {
 			http.Error(w, "bad setup", http.StatusBadRequest)
@@ -319,8 +326,8 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 		}
 		w.Header().Set("Content-Type", "application/manifest+json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"name": a.title, "short_name": strings.TrimSpace(string(short)),
-			"start_url": "/?setup=" + fs.name, "scope": "/", "display": "standalone",
+			"id": "/", "name": a.title, "short_name": strings.TrimSpace(string(short)),
+			"start_url": withQuery("/", r.URL.RawQuery), "scope": "/", "display": "standalone",
 			"theme_color": a.themeColor, "background_color": "#ffffff",
 			"icons": []map[string]string{
 				{"src": "/__snug/icon-192.png", "sizes": "192x192", "type": "image/png"},
@@ -332,7 +339,7 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(a.icons[size])
 	case "/sw.js":
-		serveStatic(w, "static/sw.js", "text/javascript")
+		s.serveServiceWorker(w, r, a, "static/sw.js", true)
 	case "/__snug/wrapper.js":
 		serveStatic(w, "static/wrapper.js", "text/javascript")
 	case "/__snug/wrapper.css":
@@ -357,7 +364,7 @@ func (s *server) serveFrameHost(w http.ResponseWriter, r *http.Request, a *app) 
 	case "/":
 		s.serveAppDocument(w, r, a, s.origin(a.name), true)
 	case "/app-sw.js":
-		serveStatic(w, "static/app-sw.js", "text/javascript")
+		s.serveServiceWorker(w, r, a, "static/app-sw.js", false)
 	case "/__snug/app-sw-register.js":
 		serveStatic(w, "static/app-sw-register.js", "text/javascript")
 	default:
@@ -445,6 +452,71 @@ func (s *server) serveVendored(w http.ResponseWriter, r *http.Request, a *app, p
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 	}
 	w.Write(lib.body)
+}
+
+// withQuery appends a query string to p, if there is one.
+func withQuery(p, rawQuery string) string {
+	if rawQuery == "" {
+		return p
+	}
+	return p + "?" + rawQuery
+}
+
+// precacheList is what a service worker caches at install. The worker is
+// registered with the query of the page that registered it, which is also
+// the configuration (setup, tokens, csp) that page was opened with, so the
+// cached documents are the ones that configuration gets.
+//
+//   - The wrapper's (wrapperHost): the wrapper page, its manifest, script,
+//     style and icons. In setup (a) also the app document and its vendored
+//     files, which sit on the wrapper's host (whether the worker may serve
+//     them to the opaque-origin frame is what the control checks).
+//   - The frame's, setup (b): the app document and its vendored files.
+func (s *server) precacheList(a *app, fs frameSetup, rawQuery string, wrapperHost bool) []string {
+	var out []string
+	vendored := func(prefix string) {
+		if fs.unpack {
+			return
+		}
+		var paths []string
+		for p := range a.libs {
+			paths = append(paths, prefix+p)
+		}
+		sort.Strings(paths)
+		out = append(out, paths...)
+	}
+	if wrapperHost {
+		out = append(out, withQuery("/", rawQuery), withQuery("/manifest.webmanifest", rawQuery),
+			"/__snug/wrapper.js", "/__snug/wrapper.css", "/__snug/icon-192.png", "/__snug/icon-512.png")
+		if fs.name == "a" {
+			out = append(out, withQuery("/app/", rawQuery))
+			vendored("/app/")
+		}
+		return out
+	}
+	out = append(out, withQuery("/", rawQuery))
+	vendored("/")
+	return out
+}
+
+// serveServiceWorker serves a service worker script with its precache list
+// filled in (the "__PRECACHE__" placeholder), as the store would generate
+// it at upload.
+func (s *server) serveServiceWorker(w http.ResponseWriter, r *http.Request, a *app, name string, wrapperHost bool) {
+	fs, err := parseSetup(r)
+	// The frame host only serves setup (b).
+	if err != nil || fs.name == "none" || (!wrapperHost && fs.name != "b") {
+		http.Error(w, "bad setup", http.StatusBadRequest)
+		return
+	}
+	b, err := staticFS.ReadFile(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	list, _ := json.Marshal(s.precacheList(a, fs, r.URL.RawQuery, wrapperHost))
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Write(bytes.Replace(b, []byte("__PRECACHE__"), list, 1))
 }
 
 func serveStatic(w http.ResponseWriter, name, contentType string) {

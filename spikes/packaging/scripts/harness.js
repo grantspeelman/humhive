@@ -92,10 +92,13 @@ const DROPPED_DEFAULT_ARGS = [
 // Chromium skips dns-prefetch and preconnect, so a persistent context is
 // used. The leaf certificates are trusted by their SPKI hashes, which
 // (unlike ignoreHTTPSErrors) also lets service workers register. Close it
-// with closeBrowser, which also deletes the profile.
-async function launchBrowser({ spki, netLog }) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-profile-'));
-  const args = ['--no-proxy-server', '--ignore-certificate-errors-spki-list=' + spki];
+// with closeBrowser, which also deletes the profile unless asked to keep
+// it; pass a kept profile back as userDataDir to start Chromium again on it
+// (question 3 does, to open apps in a fresh browser after an online visit).
+// extraArgs are added to Chromium's command line.
+async function launchBrowser({ spki, netLog, userDataDir, extraArgs = [] }) {
+  userDataDir = userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'spike-profile-'));
+  const args = ['--no-proxy-server', '--ignore-certificate-errors-spki-list=' + spki, ...extraArgs];
   if (netLog) args.push('--log-net-log=' + netLog, '--net-log-capture-mode=Default');
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', // full Chromium in new headless mode, not the headless shell
@@ -109,9 +112,9 @@ async function launchBrowser({ spki, netLog }) {
   return browser;
 }
 
-async function closeBrowser({ context, userDataDir }) {
+async function closeBrowser({ context, userDataDir }, { keepProfile = false } = {}) {
   await context.close();
-  fs.rmSync(userDataDir, { recursive: true, force: true });
+  if (!keepProfile) fs.rmSync(userDataDir, { recursive: true, force: true });
 }
 
 // checkCommandLine returns Chromium's command line and fails if Playwright

@@ -24,7 +24,9 @@ function log(entry) {
 }
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(
+  // With the page's query, so the worker precaches this exact wrapper URL
+  // (see precacheList in apps.go).
+  navigator.serviceWorker.register('/sw.js' + location.search, { scope: '/' }).then(
     (reg) => log({ event: 'sw-registered', scope: reg.scope }),
     (err) => log({ event: 'sw-failed', error: String(err) }));
 }
