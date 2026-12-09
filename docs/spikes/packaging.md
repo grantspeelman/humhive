@@ -113,6 +113,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - Service workers need HTTPS. Install the mkcert root on the phone as a profile, then enable it under Settings › General › About › Certificate Trust Settings, and point the phone's DNS at our resolver. A real `ts.net` certificate is an alternative if that is easier.
   - A home-screen app has storage and a service worker cache separate from Safari's, so the order is: add to Home Screen, open once online, then go offline and open again.
   - Checked by hand on a sample of apps.
+  - Step-by-step setup and test instructions, with a results template: [iphone.md](iphone.md).
 - **Malicious app.** One fixture tries every way out below, aimed at a local "attacker" server (`attacker.spike.test`, reachable on the LAN) that logs what it receives, while the resolver logs DNS queries. Before each run, a control request from the same device outside the sandbox must show up in both logs, so a silent log is known to mean "blocked". `navigate-to` is not supported by browsers, so navigation is limited only by the sandbox and `frame-src`.
   - Requests: `fetch`, XHR, `sendBeacon`, WebSocket, EventSource, `<a ping>`.
   - Loads: an image beacon, CSS `url()` and `@font-face`, `<link rel=prefetch>`, `<object>` and `<embed>`.

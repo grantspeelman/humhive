@@ -31,6 +31,8 @@ type server struct {
 	cfg  config
 	logs *logs
 	apps appSet
+	// caFingerprint is the CA's SHA-256, shown on the phone setup page.
+	caFingerprint string
 }
 
 type app struct {
@@ -232,6 +234,12 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == "/csp-report" {
 		s.serveCSPReport(w, r)
+		return
+	}
+	if host == "spike.test" {
+		// The iPhone run's smoke check and index of test links (phone.go).
+		commonHeaders(w)
+		s.servePhoneIndex(w, true)
 		return
 	}
 	label, ok := strings.CutSuffix(host, ".spike.test")

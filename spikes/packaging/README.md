@@ -11,6 +11,7 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | `allowlist.json` | Approved libraries: each maps an exact URL to an npm package, version and file (not to the CDN's bytes), with a pinned sha384. Only Chart.js 4.4.1 so far |
 | `attacker.go` | `attacker.test` and `*.attacker.test`, a different site from the apps (HTTPS on the same port, HTTP/1.1 only; plain HTTP on 8080): logs every request. UDP listeners on 3478 (STUN, answers binding requests), 3479 (TURN: answers the first Allocate with 401, then logs the USERNAME) and 8443 (QUIC) log every packet |
 | `dns.go` | Plain DNS resolver (`-dns-addr`) that answers `spike.test` and `attacker.test` names, refuses everything else and logs every query |
+| `phone.go` | The iPhone run: `-lan <ip>` moves every listener to one LAN address and points the resolver's answers at it; a plain HTTP setup page (`-setup-addr`, port 8081 with `-lan`) serves the CA as `.crt` and `.mobileconfig`; `https://spike.test:<port>/` is the smoke check and an index of every test link |
 | `certs.go` | Makes a CA (limited to `spike.test`, `attacker.test` and private IPs) and two leaf certificates, one for the apps and one for the attacker, so Chromium cannot reuse an app connection for the attacker. Kept in `.state/`; made again if the names change |
 | `static/` | Wrapper script (service worker registration and backup bridge: direct save, or the fallback button with `backup=fallback`), service workers, attacker pages |
 | `scripts/harness.js` | Shared by the browser scripts: starts the server, sends Chromium's DNS to our resolver, launches Chromium, reads the logs |
@@ -18,6 +19,7 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Always takes the file from the npm tarball (checked against the registry's sha512), never the CDN, and refuses it without a matching pin. A cached copy is reused only if it still matches the current pins |
 | `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
 | `scripts/q3.js` | Question 3: per app, one online visit (manifest, installability, both service workers and their caches, `connect-src 'self'`, the smoke check, install and standalone launch), then the app offline twice (Chromium's offline emulation; then the server stopped and Chromium restarted on the same profile), and a host that hangs |
+| `scripts/iphone-report.js` | After a manual iPhone run: summarises the logs (control checks, each malicious-app channel's evidence, CSP reports, service worker fetches and the wrapper log per app, outside DNS names) as markdown. Needs only Node |
 | `scripts/backup.js` | The backup save: the wrapper's direct save and fallback (file name, bytes, Chromium's recorded type), backup messages that break each wrapper rule, the app frame trying to download by itself, and restore from a file picker in the app |
 
 The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html). The backup run uses a small purpose-built app, [`testdata/backup-test/backup-notes.html`](../../testdata/backup-test/backup-notes.html), not a downloaded sample.
@@ -41,7 +43,9 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 
 Headers are the plan's, word for word (`appCSP` and `wrapperCSP` in `apps.go`), with `Origin-Agent-Cluster: ?1` on both and `Referrer-Policy: no-referrer` on the wrapper. The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and `/sw.js`; in setup (b) the app document gets one injected script that registers `/app-sw.js` on the frame origin. Both service workers are network first, falling back to the cache by exact URL when the fetch fails or answers with an error (a 206 is never cached). The server fills in each worker's precache list (`precacheList` in `apps.go`), as the store would at upload: the wrapper's caches the wrapper page, its manifest, script, style and icons (in setup (a) also the app document and its vendored files, which sit on the wrapper's host); the frame's, in (b), caches the app document, its registration script and its vendored files. Each page registers its worker with its own query (`/sw.js?setup=b&…`, `/app-sw.js?setup=b&…`), so the list names the exact URLs that configuration opens. The manifest link carries the wrapper page's whole query, and `start_url` is `/` plus that query, so an installed app opens the configuration it was installed from (setup, tokens, `csp`); `id` is fixed to `/`. Before Q3, `start_url` kept only `setup=`, so an app installed from the chosen configuration would have opened without `allow-forms allow-modals`. The store has no such query: its `start_url` is `/`. Placeholders: `short_name` is the title cut to 12 characters, and the icons are plain squares in the theme colour.
 
-Logs are JSON lines in `-logdir`: `attacker`, `tls` (SNI of every handshake), `dns`, `udp`, `csp`, `wrapper` (every message the wrapper gets and what it did), `requests` (everything else).
+Logs are JSON lines in `-logdir`: `attacker`, `tls` (SNI of every handshake), `dns`, `udp`, `csp`, `wrapper` (every message the wrapper gets and what it did), `setup` (the phone setup page), `requests` (everything else).
+
+`https://spike.test:8443/` (no app label) serves an index of test links; the iPhone run uses it as its smoke check.
 
 ## Run the server by hand
 
@@ -54,10 +58,25 @@ Approved libraries are rewritten only if `.vendor/` has them (`-vendor`); run `n
 
 Chromium needs: `--ignore-certificate-errors-spki-list=$(cat .state/spki.txt)` (both leaves; unlike Playwright's `ignoreHTTPSErrors`, this also lets service workers register), `--no-proxy-server` if a proxy is set in the environment, and a way to resolve the test names: either `--host-resolver-rules="MAP *.spike.test 127.0.0.1, MAP *.attacker.test 127.0.0.1"` (simple, but then lookups that only resolve, such as dns-prefetch, never show up anywhere, not even in the net log) or our resolver, as the scripts do.
 
-For the iPhone run (not done yet):
+## Run the iPhone half
 
-- Listen on the LAN: `-https-addr :8443 -http-addr :8080 -udp-addrs :3478,:3479,:8443 -dns-addr :53 -dns-answer <this machine's LAN IP>`. Point the phone's DNS at this machine and install `.state/ca.pem` as a profile. The resolver refuses all other names, so the phone has no other internet while it uses it.
+Step by step in [docs/spikes/iphone.md](../../docs/spikes/iphone.md). In short, on a macOS or Linux computer on the phone's Wi-Fi (no Playwright, no mount namespace; on Linux, port 53 needs root or `sudo setcap 'cap_net_bind_service=+ep' bin/spikeserver`):
+
+```sh
+cd spikes/packaging
+node scripts/vendor.js
+go build -o bin/spikeserver .
+./bin/spikeserver -lan <LAN IP, or auto> -logdir results/iphone
+# on the phone: http://<LAN IP>:8081/ (CA), Wi-Fi DNS = <LAN IP>, then https://spike.test:8443/
+node scripts/iphone-report.js results/iphone > results/iphone/report.md
+```
+
+`-lan <ip>` sets, unless given by their own flags: `-https-addr <ip>:8443`, `-http-addr <ip>:8080`, `-udp-addrs <ip>:3478,<ip>:3479,<ip>:8443`, `-dns-addr <ip>:53`, `-dns-answer <ip>`, `-setup-addr <ip>:8081` and `-apps` with the malicious app, the sample apps and the backup test app. `-lan auto` picks the machine's only private IPv4 address. Binding to the one address, not all of them, keeps clear of a local resolver on `127.0.0.53:53`. Without `-lan` nothing changes: loopback only, no setup page.
+
+- The setup page serves the CA as DER (`application/x-x509-ca-cert`) and as an unsigned configuration profile (`application/x-apple-aspen-config`), with no `Content-Disposition`, so iOS Safari offers to install it. It shows the CA's SHA-256 fingerprint.
+- The resolver refuses all other names, so the phone has no other internet while it uses it.
 - The leaf certificates do not include the LAN IP, so anything addressed by IP fails TLS. In the malicious app, `fetch-ip` uses `127.0.0.1`, which on the phone is the phone itself, so that channel means nothing there.
+- The index's Q4 links use ids `iph-none-<channel>` and `iph-b-<channel>` (tokens `leak-iph-…`); `q4Channels` in `phone.go` mirrors `CHANNELS` in `scripts/q4.js` and must be kept in step with it.
 
 ## Run question 4
 
