@@ -33,11 +33,14 @@ const LIMIT = 5 * 1024 * 1024; // MAX_BACKUP_BYTES in static/wrapper.js
 //   - midnight UTC: no zone works on both sides of it (Kiritimati's date
 //     equals UTC's again from 00:00; Etc/GMT+12's equals it until 00:00),
 //     so a run started at 23:xx uses Kiritimati and has less than an hour.
-//     The run takes about 3 minutes and local-date-name is its third case,
-//     so only a start in the last minute before midnight is at risk. The
-//     checks compare names with the date at each download's own time, so a
-//     run that crosses midnight fails with "same date" rather than passing
-//     wrongly.
+//     A full run takes about 3 minutes and local-date-name is its third
+//     case, so only a start in the last minute before midnight is at risk.
+//     The checks compare names with the date at each download's own time,
+//     so a run that crosses midnight fails with "same date" rather than
+//     passing wrongly. That time ("at") is this script's clock when
+//     Playwright's download event arrives, a few milliseconds after the
+//     wrapper picked the name, so a save within milliseconds of a date
+//     change could fail for no real reason, but never pass wrongly.
 const TZ = new Date().getUTCHours() >= 11 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
 const localDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const PAD_OVERHEAD = '{"pad":""}'.length;

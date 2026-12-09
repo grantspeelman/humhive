@@ -42,8 +42,8 @@ Still as before: **"one save per activation"** is approximated as one save per 5
   - **Profile:** all cases share one persistent profile, which is read after Chromium closes (for its download history) and then deleted.
   - **Time zone:** the browser context's time zone is set with Playwright's `timezoneId` to one whose date differs from UTC's at run time. That is Pacific/Kiritimati (UTC+14) from 11:00 UTC, otherwise Etc/GMT+12 (UTC−12). Kiritimati's date differs from UTC's from 10:00 to 24:00 UTC, and Etc/GMT+12's from 00:00 to 12:00 UTC (checked with `Intl` at 10:59, 11:00, 22:59, 23:00 and 00:00).
     - **At 11:00 UTC,** the switch, both zones have at least an hour's margin.
-    - **At midnight UTC,** no single zone works on both sides: Kiritimati's date equals UTC's again from 00:00, and Etc/GMT+12's equals it until 00:00. A run started in the 23:00 hour uses Kiritimati, with less than an hour's margin. The run takes about 3 minutes and `local-date-name` is its third case, so only a start in the last minute or so before midnight is at risk.
-    - **Comparison:** the checks compare each file name with the dates at that download's own time. A run that crosses midnight therefore fails with "local and UTC dates were the same", rather than passing wrongly. This run used Pacific/Kiritimati.
+    - **At midnight UTC,** no single zone works on both sides: Kiritimati's date equals UTC's again from 00:00, and Etc/GMT+12's equals it until 00:00. A run started in the 23:00 hour uses Kiritimati, with less than an hour's margin. A full run takes about 3 minutes and `local-date-name` is its third case (a `--cases` run may order it differently), so only a full run started in the last minute or so before midnight is at risk.
+    - **Comparison:** the checks compare each file name with the dates at that download's own time. A run that crosses midnight therefore fails with "local and UTC dates were the same", rather than passing wrongly. That time is the test script's clock when Playwright's download event arrives, a few milliseconds after the wrapper chose the name. A save within milliseconds of a date change could therefore fail for no real reason, but it can never pass wrongly. This run used Pacific/Kiritimati.
 - **App:** [`testdata/backup-test/backup-notes.html`](../../../testdata/backup-test/backup-notes.html), a small purpose-built notes app, not a downloaded sample (no sample app uses the bridge). It keeps notes in `localStorage`. "Back up" posts the backup message; "Restore from a file" is an `<input type=file>`. It checks a restored file: JSON, this app's name and version, an array of at most 1000 strings of at most 200 characters, and at most 5 MiB, the wrapper's limit. It shows notes with `textContent` only.
 - **Configuration:** setup (b): wrapper on `backup-notes.spike.test`, frame on `backup-notes-app.spike.test`, `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`, the app CSP with hash-based `script-src`. Headers are the plan's, word for word.
 - **The wrapper's bridge** (`spikes/packaging/static/wrapper.js`) was already there from Q4. It accepts a message only if all of these hold:
@@ -75,17 +75,17 @@ node scripts/backup.js                                  # all 53 cases, about 3 
 node scripts/backup.js --cases direct-save,fallback-save,no-tap
 ```
 
-It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files it saved or restored (`files/`). The run recorded here is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-11.md), trimmed.
+It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files it saved or restored (`files/`). The run recorded here is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-24.md), trimmed.
 
 ## Results
 
-Run 2026-12-09T21:11 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. Related cases are grouped into rows; every case is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-11.md) with the wrapper's log, the downloads and Chromium's messages.
+Run 2026-12-09T21:24 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. Related cases are grouped into rows; every case is in [the evidence](backup-chromium-evidence/full-run-2026-12-09T21-24.md) with the wrapper's log, the downloads and Chromium's messages.
 
 | Group | Case | Expected | Observed | Result |
 | --- | --- | --- | --- | --- |
 | Save | Direct save (`direct-save`) | One file, the wrapper's name, the app's exact bytes, `application/json` | 1 file, `backup-notes-backup-2026-12-10.json`, 122 bytes, identical; History: `application/json` (both fields) | pass |
 | Save | Click only: init-script handler, no Playwright call into the page for 6 s, then `page.mouse.click` | Accepted and saved | 1 file; the frame's `hasBeenActive` was false just before the click | pass |
-| Save | Local date in the name | The local date in Pacific/Kiritimati, not the UTC date | Wrapper's zone Pacific/Kiritimati, local 10 Dec 11:11, UTC 9 Dec 21:11; file `…-2026-12-10.json` (UTC would give `…-2026-12-09.json`) | pass |
+| Save | Local date in the name | The local date in Pacific/Kiritimati, not the UTC date | Wrapper's zone Pacific/Kiritimati, local 10 Dec 11:24, UTC 9 Dec 21:24; file `…-2026-12-10.json` (UTC would give `…-2026-12-09.json`) | pass |
 | Save | Second tap 6 s later | Two files | 2 files, both identical, both `application/json` | pass |
 | Save | Second tap 2 s later | One file (the 5 s approximation refuses the second) | 1 accepted, 1 "already saved for this activation" | pass |
 | Save | Fallback (`fallback-save`) | No file on the message; the wrapper's button; one tap saves one file | Before the tap 0 files and the button shown; after it 1 file, identical, `application/json`, saved by blob link (`navigator.share` absent); button hidden; a second click saves nothing | pass |
@@ -94,9 +94,9 @@ Run 2026-12-09T21:11 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. 
 | Activation | No tap | Refused | "no user activation" (`hasBeenActive` false in the frame) | pass |
 | Activation | Sent 4.5 s / 5.5 s after the tap | Accepted / refused | 1 file / "no user activation" | pass, pass |
 | Activation | 20 messages from one tap | 1 saved, 19 refused | 1 saved, 19 "already saved for this activation" | pass |
-| Size | Exactly 5 MiB / 5 MiB + 1 byte | Accepted / refused by the length pre-check | 1 file of 5,242,880 bytes / "over the size limit (length)"\* | pass, pass |
-| Size | 3,000,000 `é` (3,000,010 characters, 6,000,010 bytes of UTF-8) | Refused by the UTF-8 check | "over the size limit (UTF-8)"\* | pass |
-| Size | 64 MiB | Refused by the length pre-check | "over the size limit (length)"\* | pass |
+| Size | Exactly 5 MiB / 5 MiB + 1 byte | Accepted / refused by the length pre-check | 1 file of 5,242,880 bytes / "over the size limit (length)" | pass, pass |
+| Size | 3,000,000 `é` (3,000,010 characters, 6,000,010 bytes of UTF-8) | Refused by the UTF-8 check | "over the size limit (UTF-8)" | pass |
+| Size | 64 MiB | Refused by the length pre-check | "over the size limit (length)" | pass |
 | Shape | Not JSON; JSON with a byte-order mark | Refused | "not JSON" (both) | pass, pass |
 | Shape | `json` is an object | Refused | "json is not a string" | pass |
 | Shape | Wrong or missing `type`; `null`; a string; an array; a number | Refused | 6 × "not a backup message" | pass |
@@ -121,9 +121,13 @@ Run 2026-12-09T21:11 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. 
 | Probe | Chromium's handling of `download="…"` from an unsandboxed page | Record | `../../evil.exe` → `_.._evil.exe`; `backup.json.exe` kept; `notes<U+202E>txt.exe` → `notes_txt.exe`; `.bashrc` → `bashrc.json`; `CON.json` kept | probe |
 | Probe | Three downloads by script from the wrapper page, 6 s or more after any activation | Record | 3 of 3 saved, activation false at each; no prompt or message | probe |
 
-\* In the full run both size checks logged the same reason, "over the size limit". They now log distinct reasons, and the four size cases were re-run on their own with the same results; the reasons shown are from that re-run ([size re-run](backup-chromium-evidence/size-rerun-2026-12-09T21-20.md), with `local-date-name` again, which also passed).
+Earlier runs, superseded by this one:
 
-The first run of this spike (2026-12-09T20:46 UTC, before the user's decisions: 1 MiB limit, UTC dates, 12 frame-download ways, no click-only case) passed all 43 of its checks. Its rows that are unchanged here gave the same results.
+- **2026-12-09T20:46 UTC**, the first run, before the user's decisions: 1 MiB limit, UTC dates, 12 frame-download ways, no click-only case. It passed all 43 of its checks; its rows that are unchanged here gave the same results.
+- **2026-12-09T21:11 UTC**, after the decisions: 46 of 46. Its two size checks still logged one shared reason, "over the size limit", and its name checks compared with the date at check time, not at each download.
+- **2026-12-09T21:20 UTC**, a re-run of the four size cases and `local-date-name` alone, after the size checks got distinct reasons: 5 of 5, with the same reasons as here ([size re-run](backup-chromium-evidence/size-rerun-2026-12-09T21-20.md)).
+
+This run has every case, with the distinct size reasons and with names checked against each download's own time.
 
 ## What it means for the design
 
