@@ -28,7 +28,7 @@ If time runs short, work in this order: Q4 (the malicious app) in Chrome; Q2 in 
 
 ## Origins and headers
 
-Each app has its own per-app hostname (see the decisions in BRAINSTORM.md), so `'self'` below means that app's origin, not the store's. The spike serves at least two apps on separate origins. Hostnames such as `budget.spike.test` resolve through a DNS resolver we control, which also logs every query. All test hostnames share one registrable domain (`spike.test`), as `<app>.<tailnet>.ts.net` hosts do, because storage partitioning, service worker registration in frames and Safari's tracking prevention differ for cross-site frames. `ts.net` is on the Public Suffix List (checked in Q2: private section, Tailscale's entry), so each tailnet is its own site, and every host on one tailnet shares it; that is why cookies are shared between apps ([Q2 results](results/q2-chromium.md#storage-isolation)).
+Each app has its own per-app hostname (see the decisions in BRAINSTORM.md), so `'self'` below means that app's origin, not the store's. The spike serves at least two apps on separate origins. Hostnames such as `budget.spike.test` resolve through a DNS resolver we control, which also logs every query. All test hostnames share one registrable domain (`spike.test`), as `<app>.<tailnet>.ts.net` hosts do, because storage partitioning, service worker registration in frames and Safari's tracking prevention differ for cross-site frames. `ts.net` is on the Public Suffix List (checked in Q2: private section, Tailscale's entry), so each tailnet is its own site, and every host on one tailnet shares it; that is why cookies an app sets for the whole tailnet (`Domain=`) are shared between apps, though host-only cookies are not ([Q2 results](results/q2-chromium.md#storage-isolation)).
 
 **App document** (the downloaded HTML, with library URLs rewritten):
 
@@ -41,6 +41,7 @@ Content-Security-Policy: default-src 'none';
 ```
 
 - `form-action 'self'` is tried only if apps with forms break; `'unsafe-eval'` only for the Babel case below.
+- **Decided after Q2 (9 Dec 2026):** `script-src` uses a hash of each inline script (taken after CRLF to LF normalisation) in place of `'unsafe-inline'` ([Q2 results](results/q2-chromium.md#hash-based-script-src)). `style-src 'unsafe-inline'` stays.
 
 **Wrapper page** (what the user installs and opens):
 
@@ -59,6 +60,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 - `allow-scripts` together with `allow-same-origin` on the wrapper's own origin lets the app remove its own sandbox, so that combination is not used. Two setups are tested instead:
   - **(a) Opaque origin:** no `allow-same-origin`, frame served from the wrapper's host.
   - **(b) Separate origin:** `allow-same-origin`, with the frame on a different origin from the wrapper but the same site (for example `budget-app.spike.test`). The second origin could instead be a second port on the same node, as in the step 6 fallback (see the setup (a) row under "If a question fails").
+  - **Decided after Q2 (9 Dec 2026):** setup (b), with a frame origin per app in the `<app>-app` style; setup (a) is dropped ([Q2 results](results/q2-chromium.md#what-it-means-for-the-setup-choice)). That each app can get both names with HTTPS on a real tailnet is still to be proven in the step 6 spike.
 - The variants show what each token is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
 - **Update after Q4 (9 Dec 2026):** `allow-forms` and `allow-modals` are now granted (see the [Q4 results](results/q4-chromium.md#decisions) and the decisions in BRAINSTORM.md), so Q2 runs with them in both setups. The token-variant runs become a check that nothing new gets out, not an open question.
 - `allow-downloads` is not used. Apps that offer a backup hand their data to the wrapper (`postMessage`), which saves it as a `.json` file; restore uses a file picker in the app. The wrapper's backup rules:
@@ -125,8 +127,8 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 | Libraries come from a long tail, not a handful of CDNs | The allowlist stays small, the "keep a safe copy?" question is asked more often and the blocked-app screen matters more |
 | Many apps break under the CSP | Decide per cause: vendor at upload, relax one directive, or block with a paste-back suggestion |
 | Hard cases (Tailwind Play, Babel, esm.sh) are common | Choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps |
-| Setup (a) breaks storage, the service worker or `connect-src 'self'` | Use setup (b): each app needs two origins (wrapper and frame), which the step 6 spike must provide |
-| Setup (b) leaks storage between apps or wrapper and frame | Rethink the wrapper; origin isolation in the threat table is not yet met |
+| Setup (a) breaks storage, the service worker or `connect-src 'self'` | Use setup (b): each app needs two origins (wrapper and frame), which the step 6 spike must provide. Outcome: (a) broke storage for 12 of 15 apps in Q2, so (b) was adopted ([Q2 results](results/q2-chromium.md)) |
+| Setup (b) leaks storage between apps or wrapper and frame | Rethink the wrapper; origin isolation in the threat table is not yet met. Outcome: `localStorage` stayed isolated, but cookies set for the whole tailnet are shared; accepted with mitigations ([Q2 results](results/q2-chromium.md#storage-isolation) and the threat table in BRAINSTORM.md) |
 | Apps need `allow-forms` or `allow-modals` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion. Outcome: see the [Q4 decisions](results/q4-chromium.md#decisions); both were allowed, `allow-forms` although it adds a route to the host-name leak |
 | The wrapper cannot save a backup file from an iPhone home-screen app, directly or by the fallback | Backup is desktop-only for now |
 | In setup (b), no service worker controls the frame or its vendored files (the wrapper's is not expected to, so the frame's own is tested) | The offline promise for laptop hosts is weakened; step 7 and "Static apps keep working offline" change |

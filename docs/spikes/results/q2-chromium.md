@@ -4,11 +4,11 @@ Spike result · 9 Dec 2026 · covers question 2 of the [packaging spike](../pack
 
 ## Answer
 
-**Yes, in setup (b).** With Chart.js vendored (npm's `chart.umd.js` in place of the requested `.min.js`) and `allow-forms allow-modals` granted, all 15 sample apps load in the sandboxed frame under the plan's app CSP, do their main action and keep their data across a reload: **15 of 15 (100%)**, above the 90% threshold. No CSP violation, no console error that matters and no request leaving the app's origin.
+**Yes, in setup (b)**, which was adopted on 9 Dec 2026 (setup (a) is dropped; see [What it means for the setup choice](#what-it-means-for-the-setup-choice)). With Chart.js vendored (npm's `chart.umd.js` in place of the requested `.min.js`) and `allow-forms allow-modals` granted, all 15 sample apps load in the sandboxed frame under the plan's app CSP, do their main action and keep their data across a reload: **15 of 15 (100%)**, above the 90% threshold. No CSP violation, no console error that matters and no request leaving the app's origin.
 
 - **Setup (a) fails:** 3 of 15 (20%). Only the quizzes, which store nothing, work. In the other 12, `localStorage` throws in the opaque-origin frame, so data is lost on reload (7 apps) or the app cannot add anything at all (5 apps).
-- **Hash-based `script-src`** (no `'unsafe-inline'` for scripts) also works for 15 of 15, and stops an injected inline handler that runs under `'unsafe-inline'`.
-- **Storage isolation in (b):** `localStorage` is isolated per app, and between wrapper and frame. **Cookies are not:** a cookie an app sets with `Domain=spike.test` is readable by every other app's frame and wrapper page, and the same holds for every app on one tailnet. This is a **pending decision**; see [Storage isolation](#storage-isolation).
+- **Hash-based `script-src`** (no `'unsafe-inline'` for scripts) also works for 15 of 15, and stops an injected inline handler that runs under `'unsafe-inline'`. Adopted on 9 Dec 2026.
+- **Storage isolation in (b):** `localStorage` is isolated per app, and between wrapper and frame. **Cookies are not fully:** host-only cookies stay with their host, but a cookie an app sets with `Domain=spike.test` is readable by every other app's frame and wrapper page, and the same holds for every app on one tailnet. **Decided on 9 Dec 2026:** accepted, with mitigations; see [Storage isolation](#storage-isolation).
 - **Tokens:** exactly as predicted, `allow-forms` is needed by the 10 apps with a form and `allow-modals` by the 7 that confirm before deleting.
 
 ## What was tested
@@ -111,7 +111,7 @@ todo-list-chatgpt (the first app in the run) wrote the canaries; every app's fra
 | `Domain=spike.test` cookie from app 1's frame | **Every app's frame and every wrapper page** | Cannot be written |
 | `Domain=spike.test` cookie from app 1's wrapper | **Every app's frame** and every wrapper page | Every wrapper page; no frame can read cookies |
 
-So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies are scoped to the site, not the origin, as cookies always are: any app can set a cookie for the whole site and any other app can read it. Neither the CSP nor the sandbox can stop it while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
+So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies can be scoped to the whole site, not just the host: any app can set a cookie for the whole site (`Domain=`) and any other app can read it. Host-only cookies stay with their host. Neither the CSP nor the sandbox can stop it while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
 
 In real use it is wider than in the spike:
 
@@ -120,14 +120,24 @@ In real use it is wider than in the spike:
 - **Cookie bombing.** An app can fill the site's cookie jar (Chrome keeps about 180 cookies per site) with large cookies. That evicts other cookies, including a store `__Host-` session cookie, and makes the `Cookie` header so large that requests to every app, the store and other services on the tailnet fail. `__Host-` does not stop it (figures from the review; not tested here).
 - **`SameSite` does not help.** Apps and store pages are same-site, so `SameSite` cookies go with any request from an app to the store. Today it is the app CSP (`connect-src 'self'`, `form-action 'none'`, `frame-src 'none'`), the wrapper CSP's `frame-src` (which stops the app frame navigating itself to a store URL with `location =`, though only after DNS and TLS, as in [Q4](q4-chromium.md#the-leaks-and-their-evidence)) and the sandbox (no top navigation, no pop-ups) that stop apps sending requests to the store.
 
-What it opens: app A can hand data to app B, or read cookies that B (or another service on the tailnet) set for the whole site; an app can toss cookies at the store's hosts; and an app can evict cookies or break requests across the tailnet. None of the 15 sample apps uses cookies. It does not get data off the device (Q4 covers that), but it does break "each app is isolated from the others" for cookies. The plan's failure row "Setup (b) leaks storage between apps or wrapper and frame" applies, for cookies. Mitigations to weigh:
+What it opens: app A can hand data to app B, or read cookies that B (or another service on the tailnet) set for the whole site; an app can toss cookies at the store's hosts; and an app can evict cookies or break requests across the tailnet. None of the 15 sample apps uses cookies. It does not get data off the device (Q4 covers that), but it does break "each app is isolated from the others" for cookies. The plan's failure row "Setup (b) leaks storage between apps or wrapper and frame" applies, for cookies. Mitigations weighed:
 
 - The store and wrapper never set `Domain` cookies, and use `__Host-` cookies (host-only, `Secure`, `Path=/`, cannot be set or overwritten from a sibling host), `HttpOnly` where possible. Better, the store does not rely on cookies for its sessions at all.
 - The store's servers tolerate or ignore oversized `Cookie` headers.
 - The build skill says "no cookies; use `localStorage`" (costs nothing in this sample), and the upload check flags `document.cookie` and `cookieStore`. That only catches apps that use cookies openly; it protects nothing, since a deliberate app can easily hide either.
 - A different site per app would close it, but that needs a registrable domain per app, which per-app hosts under one `ts.net` tailnet name are not.
 
-**Conclusion:** host-only cookies (best as `__Host-`) keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service. Whether to accept that, and how, is a **pending decision for the user**.
+**Conclusion:** host-only cookies (best as `__Host-`) keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service.
+
+**Decision (9 Dec 2026):** the user accepts the shared cookie jar, with these mitigations:
+
+- The store's cookies are host-only, preferably `__Host-`, so apps cannot read or overwrite them.
+- The store does not depend on cookies for sign-in or sessions, so evicting them does no harm.
+- The store tolerates or rejects oversized `Cookie` headers gracefully, rather than failing.
+- The build skill tells apps not to use cookies and to use `localStorage`, which is per origin ([draft rule 12](../sample-apps-findings.md#draft-rules-for-the-build-skill)).
+- The upload check may flag open `document.cookie` writes, but only as advice.
+
+Still accepted risk: apps exchanging data through tailnet-wide cookies; an app planting tailnet-wide cookies that other tailnet services receive; and jar flooding that breaks requests to other tailnet services.
 
 Not checked: IndexedDB, the Cache API, service workers and `BroadcastChannel`, which are per origin like `localStorage` (and per partition), so expected to be isolated the same way.
 
@@ -173,9 +183,9 @@ Not checked: `print()` output (headless Chromium shows no print dialog; with `al
 
 ## What it means for the setup choice
 
-- **(b) passes Q2 in Chromium** at 15 of 15 with `allow-forms allow-modals` and vendoring, and also with hash-based `script-src`. **(a) fails** at 3 of 15, all for the same cause (no storage in an opaque origin), so it is not a per-app fix. Q4 found no difference between the setups for getting data out. Together that points to (b), as predicted.
-- **The cost of (b)** found here is the cookie gap above: site-wide cookies are shared between apps, and with every service, on one tailnet. It is a pending decision (accept with the mitigations listed, or rethink), but on this evidence it does not change the choice, since (a) does not work for 12 of 15 apps.
-- **Hash-based `script-src`** costs nothing for this sample and stops script injected through `innerHTML`. Worth adopting if the packager computes the hashes at upload.
+- **(b) passes Q2 in Chromium** at 15 of 15 with `allow-forms allow-modals` and vendoring, and also with hash-based `script-src`. **(a) fails** at 3 of 15, all for the same cause (no storage in an opaque origin), so it is not a per-app fix. Q4 found no difference between the setups for getting data out. Together that points to (b), as predicted, and (b) was adopted on 9 Dec 2026. That each app can get its own wrapper and frame names with HTTPS on a real tailnet is still to be proven in the step 6 spike.
+- **The cost of (b)** found here is the cookie gap above: site-wide cookies are shared between apps, and with every service, on one tailnet. It was accepted with mitigations on 9 Dec 2026 (see [Storage isolation](#storage-isolation)); it does not change the choice, since (a) does not work for 12 of 15 apps.
+- **Hash-based `script-src`** costs nothing for this sample and stops script injected through `innerHTML`. Adopted on 9 Dec 2026: the packager computes the hashes at upload.
 - **Vendoring** worked with SRI in both setups (in (a), `typeof Chart` is `function` right after load, though the app then fails on storage). The store should vendor from the npm package with the registry's integrity checked, and pin the result; the CDN's `.min.js` file may not exist in the package, so the allowlist names a package, version and file.
 
 ## Known gaps

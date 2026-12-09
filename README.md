@@ -88,7 +88,8 @@ so strangers can't even find them, let alone attack them.
   add up, through a couple of browser features (WebRTC and web address lookups), and the
   store flags apps that openly use them.
 - **Apps can't snoop on each other.** Each app gets its own private address, so its saved
-  data is walled off from the others.
+  data is walled off from the others. Cookies are the exception: an app can set cookies
+  that every app on your tailnet can read, so apps are built to save data without them.
 - **No surprise dependencies.** Libraries from the internet come only from an approved
   list, and are pinned and stored locally.
 - **Simple for users, more work for us.** When a choice trades our effort against the

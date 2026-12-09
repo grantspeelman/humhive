@@ -92,12 +92,13 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 3. **Forms call `preventDefault`** and have no `action` (all 10 already do).
 4. **`confirm`, `alert` and `print` only if `allow-modals` is granted;** otherwise use on-page confirmation or undo. Keep the print button with `@media print` CSS (all 3 recipe books have it).
 5. **No pop-ups, `target=_blank`, top navigation or network APIs** (none observed, so this costs nothing).
-6. **Attach handlers in code, not `on*=` attributes** (all 15 already do), so a hash-based CSP can be used.
+6. **Attach handlers in code, not `on*=` attributes** (all 15 already do), so the hash-based `script-src` adopted after Q2 works.
 7. **Put user text in with `textContent`**, not `innerHTML`.
 8. **A short, plain `<title>`** (all have one); it becomes the app name.
 9. **No manifest, service worker or icons**; the store injects them (none observed). A `theme-color` is welcome and could feed the manifest.
 10. **Don't disable zoom.**
 11. **Backup and restore only through the store's wrapper** (API to come from the spike), never a direct download. Validate restored JSON and show it with `textContent`.
+12. **No cookies; use `localStorage`**, which is per app. Every host on a tailnet is one site, so cookies set for the whole tailnet are shared with other apps, the store and other tailnet services ([Q2 results](results/q2-chromium.md#storage-isolation)). No sample app uses cookies, so this costs nothing.
 
 ## Backup
 
