@@ -6,13 +6,17 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 
 | Path | What it does |
 | --- | --- |
-| `main.go`, `apps.go` | HTTPS server for every `*.spike.test` host on one port: wrapper pages, app documents, manifest, icons, service workers, CSP reports |
+| `main.go`, `apps.go` | HTTPS server for every `*.spike.test` host on one port: wrapper pages, app documents, manifest, icons, service workers, vendored libraries, CSP reports |
+| `pack.go` | The throwaway packager, run at serve time: scans each app for outside URLs, rewrites approved libraries to the local copy with `integrity` and `crossorigin`, and hashes inline scripts for the hash-based CSP variant. Fixtures on disk are never changed; packaged copies go to `<logdir>/packaged/` and a `packager` log line per app |
+| `allowlist.json` | Approved libraries (exact URL, npm package, version, pinned sha384 per source). Only Chart.js 4.4.1 so far |
 | `attacker.go` | `attacker.test` and `*.attacker.test`, a different site from the apps (HTTPS on the same port, HTTP/1.1 only; plain HTTP on 8080): logs every request. UDP listeners on 3478 (STUN, answers binding requests), 3479 (TURN: answers the first Allocate with 401, then logs the USERNAME) and 8443 (QUIC) log every packet |
 | `dns.go` | Plain DNS resolver (`-dns-addr`) that answers `spike.test` and `attacker.test` names, refuses everything else and logs every query |
 | `certs.go` | Makes a CA (limited to `spike.test`, `attacker.test` and private IPs) and two leaf certificates, one for the apps and one for the attacker, so Chromium cannot reuse an app connection for the attacker. Kept in `.state/`; made again if the names change |
 | `static/` | Wrapper script (service worker registration and backup bridge), service workers, attacker pages |
 | `scripts/harness.js` | Shared by the browser scripts: starts the server, sends Chromium's DNS to our resolver, launches Chromium, reads the logs |
 | `scripts/q4.js` | Question 4: runs the malicious app channel by channel in each setup and writes a results table |
+| `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Tries the exact URL, then the file from the npm tarball (checked against the registry's sha512), then checks the pin |
+| `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
 
 The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html).
 
@@ -25,6 +29,9 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 - Add `&tokens=forms`, `&tokens=modals` or `&tokens=forms,modals` for the token variants. No other token can be added.
 - `https://<app>-app.spike.test:8443/?setup=none` – the app document at top level with no sandbox and no CSP: the control.
 - Add `&harden=webrtc-block`, `&harden=dns-prefetch-off` or both to try two mitigations that are not in the plan: CSP `webrtc 'block'` on the app document, and `X-DNS-Prefetch-Control: off`.
+- Add `&pack=off` to serve the downloaded document unpackaged (library URLs not rewritten).
+- Add `&csp=report-only` to send the app CSP as `Content-Security-Policy-Report-Only` (library discovery), or `&csp=hash` to replace `'unsafe-inline'` in `script-src` with the hashes of the served document's inline scripts (computed at serve time, after CRLF is turned into LF as the HTML parser does).
+- Vendored libraries are served next to the app document: `/app/__vendor/<package>@<version>/<file>` in setup (a), `/__vendor/...` on the frame host in (b), with `Access-Control-Allow-Origin: *` because the `crossorigin` fetch from setup (a)'s opaque origin is cross-origin.
 - Any other query parameters are passed on to the app document.
 
 Headers are the plan's, word for word (`appCSP` and `wrapperCSP` in `apps.go`), with `Origin-Agent-Cluster: ?1` on both and `Referrer-Policy: no-referrer` on the wrapper. The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and `/sw.js`; in setup (b) the app document gets one injected script that registers `/app-sw.js` on the frame origin. Both service workers are network first, falling back to the cache. The manifest's `start_url` keeps the setup the app was installed from (`/?setup=a` or `/?setup=b`); Q3 should check that an installed app opens the intended setup. Placeholders: `short_name` is the title cut to 12 characters, and the icons are plain squares in the theme colour.
@@ -37,6 +44,8 @@ Logs are JSON lines in `-logdir`: `attacker`, `tls` (SNI of every handshake), `d
 cd spikes/packaging
 go run . -apps ../../testdata/malicious,../../testdata/sample-apps -logdir results/manual
 ```
+
+Approved libraries are rewritten only if `.vendor/` has them (`-vendor`); run `node scripts/vendor.js` first to fetch them.
 
 Chromium needs: `--ignore-certificate-errors-spki-list=$(cat .state/spki.txt)` (both leaves; unlike Playwright's `ignoreHTTPSErrors`, this also lets service workers register), `--no-proxy-server` if a proxy is set in the environment, and a way to resolve the test names: either `--host-resolver-rules="MAP *.spike.test 127.0.0.1, MAP *.attacker.test 127.0.0.1"` (simple, but then lookups that only resolve, such as dns-prefetch, never show up anywhere, not even in the net log) or our resolver, as the scripts do.
 
@@ -60,8 +69,22 @@ Runs: `none` (control), `a`, `b`, `b-forms-modals`, `a-forms-modals` (the defaul
 
 It writes `results/q4-<time>/results.md` (the table and evidence), `results.json` (with Chromium's command line), the logs and one Chromium net log per run, and deletes each browser profile afterwards. Tested with Playwright 1.63.0 and its Chromium 158; the script names Playwright 1.63's `--disable-features` switch exactly in order to drop it, and stops if a different version still passes it. It uses Playwright's full Chromium (`channel: 'chromium'`) with a persistent profile, because Chromium skips dns-prefetch and preconnect in Playwright's default incognito-like contexts. It also drops Playwright's `--disable-popup-blocking`, `--disable-background-networking` and `--disable-features` (which turns off third-party storage partitioning, HTTPS upgrades and optimisation hints), so Chromium behaves more like a user's browser. It keeps `--disable-field-trial-config`, since without it Chromium applies its field-trial testing config, which stable Chrome does not use. The runs recorded in `docs/spikes/results/q4-chromium.md` did drop it; an earlier run that kept it found the same leaks. This container's Chromium launcher adds its own `--disable-features` (including `PreconnectToSearch`) and turns off XSLT; those stay, and show in the recorded command line.
 
-## Extending for questions 2 and 3
+## Run question 2
 
-- Serve the sample apps with `-apps ../../testdata/sample-apps` (treat them as untrusted; they are only fixtures).
-- `scripts/harness.js` has the server start-up, browser launch, URL helpers and log readers; a Q2 or Q3 script can reuse them as `q4.js` does.
-- Vendored files would sit next to the app document: under `/app/` in setup (a), at the root of the frame host in (b). Neither host serves anything else yet.
+As root, like question 4. It first runs `scripts/vendor.js` outside the namespace (it needs the real resolver and the proxy), then re-runs itself inside:
+
+```sh
+cd spikes/packaging
+node scripts/vendor.js                    # optional: fetch approved libraries into .vendor/ (q2.js does it if missing)
+node scripts/q2.js                        # all runs and apps, about 12 minutes
+node scripts/q2.js --runs b,a --apps quiz-grok,todo-list-claude
+```
+
+Runs: `discover` ((b) with both tokens, unpackaged, CSP report-only: the plan's run-time library discovery), `b` ((b) with `allow-forms allow-modals`, the chosen tokens), `b-hash` (the same with the hash-based `script-src`), `a` ((a) with both tokens), and `b-forms`, `b-modals` and `b-no-tokens` ((b) with one token or neither, to see which apps need which). Each app's smoke check loads it in the wrapper, does its main action (dialogs are accepted), reloads the wrapper page and checks the data is still there (not for quizzes), then runs any probes (extra observations that do not decide the verdict). It records CSP reports, console errors, dialogs, downloads, every request that leaves the requester's own host (Playwright, including service workers) and outside DNS lookups (Chromium's own background lookups show up here too). In `b` and `a` it then checks storage isolation: the first app's frame and wrapper write a `localStorage` canary, a host-only cookie and a `Domain=spike.test` cookie, and every app's frame and wrapper page report what they can see.
+
+It writes `results/q2-<time>/results.md` and `results.json`, the logs and the packaged documents. Every fixture must have a smoke check in `q2-apps.js`, and the other way round, or the script stops.
+
+## Extending for question 3
+
+- `scripts/harness.js` has the server start-up, browser launch, URL helpers and log readers; `q2.js` and `q4.js` show how to use them, and `q2-apps.js` has a smoke check per sample app that a Q3 offline check could reuse after reloading with the network off.
+- Vendored files are served under the app document's path (see above), so the frame's service worker in (b) caches them when it sees them (network first); its precache list has only `/`.

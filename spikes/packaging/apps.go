@@ -26,14 +26,16 @@ import (
 var staticFS embed.FS
 
 type server struct {
-	cfg  config
-	logs *logs
-	apps appSet
+	cfg      config
+	logs     *logs
+	apps     appSet
+	vendored map[string]*vendoredLib // by vendorPath()
 }
 
 type app struct {
 	name       string // host label, from the file name
 	doc        []byte // the downloaded HTML, unchanged
+	packed     []byte // doc after the packager (pack.go): libraries rewritten
 	title      string
 	themeColor string
 	icons      map[int][]byte // PNG by size
@@ -107,7 +109,15 @@ type frameSetup struct {
 	name   string   // "a", "b" or "none" (control: no sandbox, no CSP)
 	tokens []string // extra sandbox tokens, without the "allow-" prefix
 	harden []string // mitigations to try on the app document, beyond the plan
+	unpack bool     // pack=off: serve the downloaded document unpackaged
+	csp    string   // csp=enforce (default), report-only or hash (see cspModes)
 }
+
+// cspModes are the app CSP variants for question 2: the plan's policy
+// enforced; the same policy report-only (to find what an unpackaged app
+// loads at run time); and the plan's policy with 'unsafe-inline' in
+// script-src replaced by the hashes of the app's inline scripts.
+var cspModes = map[string]bool{"enforce": true, "report-only": true, "hash": true}
 
 // extraTokens are the only tokens that may be added. The plan never uses
 // allow-popups, allow-popups-to-escape-sandbox, allow-top-navigation*,
@@ -135,6 +145,20 @@ func parseSetup(r *http.Request) (frameSetup, error) {
 			}
 			fs.tokens = append(fs.tokens, tok)
 		}
+	}
+	switch q.Get("pack") {
+	case "", "on":
+	case "off":
+		fs.unpack = true
+	default:
+		return fs, fmt.Errorf("pack must be on or off")
+	}
+	fs.csp = q.Get("csp")
+	if fs.csp == "" {
+		fs.csp = "enforce"
+	}
+	if !cspModes[fs.csp] {
+		return fs, fmt.Errorf("csp must be enforce, report-only or hash")
 	}
 	if h := q.Get("harden"); h != "" {
 		for _, m := range strings.Split(h, ",") {
@@ -314,6 +338,11 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 	case "/__snug/log":
 		s.serveWrapperLog(w, r, a)
 	default:
+		// Setup (a): the app's vendored libraries, next to its document.
+		if p, ok := strings.CutPrefix(r.URL.Path, "/app/"); ok {
+			s.serveVendored(w, r, p)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }
@@ -330,7 +359,7 @@ func (s *server) serveFrameHost(w http.ResponseWriter, r *http.Request, a *app) 
 	case "/__snug/app-sw-register.js":
 		serveStatic(w, "static/app-sw-register.js", "text/javascript")
 	default:
-		http.NotFound(w, r)
+		s.serveVendored(w, r, strings.TrimPrefix(r.URL.Path, "/"))
 	}
 }
 
@@ -348,20 +377,34 @@ func (s *server) serveAppDocument(w http.ResponseWriter, r *http.Request, a *app
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	doc := a.doc
-	if fs.name != "none" {
-		csp := appCSP(wrapperOrigin)
-		if fs.hardened("webrtc-block") {
-			csp += "; webrtc 'block'"
-		}
-		w.Header().Set("Content-Security-Policy", csp)
-	}
-	if fs.hardened("dns-prefetch-off") {
-		w.Header().Set("X-DNS-Prefetch-Control", "off")
+	if fs.name != "none" && !fs.unpack {
+		doc = a.packed
 	}
 	if fs.name == "b" {
 		// The wrapper's service worker cannot control a cross-origin frame,
 		// so the frame registers its own (see the plan).
 		doc = injectBeforeHead(doc, `<script src="/__snug/app-sw-register.js"></script>`)
+	}
+	if fs.name != "none" {
+		csp := appCSP(wrapperOrigin)
+		if fs.hardened("webrtc-block") {
+			csp += "; webrtc 'block'"
+		}
+		header := "Content-Security-Policy"
+		switch fs.csp {
+		case "report-only":
+			header = "Content-Security-Policy-Report-Only"
+		case "hash":
+			// Computed at serve time over the document served. The
+			// injected service worker script is external, so it needs
+			// no hash: 'self' covers it.
+			csp = strings.Replace(csp, "script-src 'self' 'unsafe-inline'",
+				strings.Join(append([]string{"script-src 'self'"}, inlineScriptHashes(doc)...), " "), 1)
+		}
+		w.Header().Set(header, csp)
+	}
+	if fs.hardened("dns-prefetch-off") {
+		w.Header().Set("X-DNS-Prefetch-Control", "off")
 	}
 	w.Write(doc)
 }
@@ -375,6 +418,21 @@ func injectBeforeHead(doc []byte, snippet string) []byte {
 		return append(out, doc[loc[0]:]...)
 	}
 	return append([]byte(snippet), doc...)
+}
+
+// serveVendored serves a library copy made by the packager. Access-Control-
+// Allow-Origin is needed because the app's <script integrity crossorigin>
+// fetches it in CORS mode, and in setup (a) the frame's opaque origin makes
+// that a cross-origin request. These are public library files.
+func (s *server) serveVendored(w http.ResponseWriter, r *http.Request, p string) {
+	lib := s.vendored[p]
+	if lib == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Write(lib.body)
 }
 
 func serveStatic(w http.ResponseWriter, name, contentType string) {

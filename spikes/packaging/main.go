@@ -36,6 +36,7 @@ type config struct {
 	dnsAddr   string
 	dnsAnswer string
 	appDirs   string
+	vendorDir string
 	stateDir  string
 	logDir    string
 	httpsPort string
@@ -50,6 +51,7 @@ func main() {
 	flag.StringVar(&c.dnsAddr, "dns-addr", "", "optional plain DNS (UDP) listen address, e.g. :53 for a phone")
 	flag.StringVar(&c.dnsAnswer, "dns-answer", "127.0.0.1", "IPv4 address returned for spike.test and attacker.test names")
 	flag.StringVar(&c.appDirs, "apps", "../../testdata/malicious", "comma-separated directories of <app>.html files to serve")
+	flag.StringVar(&c.vendorDir, "vendor", ".vendor", "directory of vendored libraries and their manifest.json (from scripts/vendor.js)")
 	flag.StringVar(&c.stateDir, "state", ".state", "directory for the generated CA and leaf certificates")
 	flag.StringVar(&c.logDir, "logdir", "results/logs", "directory for the JSON-lines logs")
 	flag.Parse()
@@ -80,6 +82,13 @@ func main() {
 	}
 
 	s := &server{cfg: c, logs: logs, apps: apps}
+	libs, err := loadVendored(c.vendorDir)
+	if err != nil {
+		log.Fatalf("vendored libraries: %v", err)
+	}
+	if err := s.packAll(libs); err != nil {
+		log.Fatalf("packager: %v", err)
+	}
 
 	for _, addr := range strings.Split(c.udpAddrs, ",") {
 		if addr = strings.TrimSpace(addr); addr != "" {
