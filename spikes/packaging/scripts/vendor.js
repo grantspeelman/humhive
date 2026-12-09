@@ -3,13 +3,14 @@
 // allowlist.json into .vendor/ (git-ignored) and writes .vendor/manifest.json,
 // which the Go server reads to rewrite each URL to the local copy with SRI.
 //
-// For each library it tries the exact URL first; if that fails (here,
-// jsDelivr is blocked by the egress proxy), it takes the file from the npm
-// package tarball instead, checked against the registry's sha512 integrity.
-// The bytes are then checked against the pin in allowlist.json for that
-// source, if there is one. Uses curl, so the environment's proxy settings
-// apply. Must run outside the harness's mount namespace (q2.js calls it
-// before re-running itself there).
+// Every library comes from its npm package tarball, checked against the
+// registry's sha512 integrity, never from the CDN URL in the app: the
+// allowlist maps a URL to package@version and a file, not to the CDN's exact
+// bytes (jsDelivr's .min.js files are its own re-minification). The file
+// must then match its sha384 pin in allowlist.json; a library without a pin
+// is an error. Uses curl, so the environment's proxy settings apply. Must
+// run outside the harness's mount namespace (q2.js calls it before
+// re-running itself there).
 //
 // Usage: node scripts/vendor.js [--force]
 'use strict';
@@ -64,42 +65,31 @@ function fromNpm(lib) {
   }
 }
 
-function fromURL(lib) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-'));
-  try {
-    const out = path.join(tmp, 'file');
-    const err = curl(lib.url, out);
-    if (err) throw new Error(err);
-    return { body: fs.readFileSync(out), from: lib.url, source: lib.url, file: lib.file };
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+function pinFor(lib) {
+  return lib.pins && lib.pins['npm:' + (lib.npmFile || lib.file)];
 }
 
 function ensureVendored({ force = false, log = console.log } = {}) {
   const allow = JSON.parse(fs.readFileSync(path.join(MODULE_DIR, 'allowlist.json'), 'utf8'));
+  // Reuse the cache only if every library in it is pinned and still has
+  // the pin allowlist.json gives now (the Go server re-checks the bytes).
   if (!force && fs.existsSync(MANIFEST)) {
     const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-    const have = new Set(m.libraries.map((l) => l.url));
-    if (allow.libraries.every((l) => have.has(l.url))) return m;
+    const current = (lib) => m.libraries.some((l) => l.url === lib.url && l.pinned && l.sha384 === pinFor(lib));
+    if (allow.libraries.every(current)) return m;
   }
   const out = { fetched: new Date().toISOString(), libraries: [] };
   for (const lib of allow.libraries) {
-    let got;
-    try {
-      got = fromURL(lib);
-    } catch (e) {
-      log(`vendor: ${lib.url} failed (${e.message.split('\n')[0]}); trying the npm tarball`);
-      got = fromNpm(lib);
-    }
+    const pin = pinFor(lib);
+    if (!pin) throw new Error(`${lib.url}: no pin for npm:${lib.npmFile || lib.file} in allowlist.json`);
+    const got = fromNpm(lib);
     const sha384 = 'sha384-' + sha('sha384', got.body);
-    const pin = lib.pins && lib.pins[got.source];
-    if (pin && pin !== sha384) throw new Error(`${lib.url}: ${got.source} is ${sha384}, pinned ${pin}`);
+    if (pin !== sha384) throw new Error(`${lib.url}: ${got.source} is ${sha384}, pinned ${pin}`);
     const rel = path.join(`${lib.package}@${lib.version}`, got.file);
     fs.mkdirSync(path.dirname(path.join(VENDOR_DIR, rel)), { recursive: true });
     fs.writeFileSync(path.join(VENDOR_DIR, rel), got.body);
-    out.libraries.push({ url: lib.url, path: rel.split(path.sep).join('/'), sha384, from: got.from, pinned: !!pin });
-    log(`vendor: ${lib.url} -> .vendor/${rel} (${got.body.length} bytes, ${sha384}${pin ? ', matches pin' : ', NOT PINNED'})`);
+    out.libraries.push({ url: lib.url, path: rel.split(path.sep).join('/'), sha384, from: got.from, pinned: true });
+    log(`vendor: ${lib.url} -> .vendor/${rel} (${got.body.length} bytes, ${sha384}, matches pin)`);
   }
   fs.writeFileSync(MANIFEST, JSON.stringify(out, null, 2) + '\n');
   return out;

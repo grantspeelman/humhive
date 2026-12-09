@@ -4,11 +4,11 @@ Spike result · 9 Dec 2026 · covers question 2 of the [packaging spike](../pack
 
 ## Answer
 
-**Yes, in setup (b).** With Chart.js vendored and `allow-forms allow-modals` granted, all 15 sample apps load in the sandboxed frame under the plan's app CSP, do their main action and keep their data across a reload: **15 of 15 (100%)**, above the 90% threshold. No CSP violation, no console error that matters and no request leaving the app's origin.
+**Yes, in setup (b).** With Chart.js vendored (npm's `chart.umd.js` in place of the requested `.min.js`) and `allow-forms allow-modals` granted, all 15 sample apps load in the sandboxed frame under the plan's app CSP, do their main action and keep their data across a reload: **15 of 15 (100%)**, above the 90% threshold. No CSP violation, no console error that matters and no request leaving the app's origin.
 
 - **Setup (a) fails:** 3 of 15 (20%). Only the quizzes, which store nothing, work. In the other 12, `localStorage` throws in the opaque-origin frame, so data is lost on reload (7 apps) or the app cannot add anything at all (5 apps).
 - **Hash-based `script-src`** (no `'unsafe-inline'` for scripts) also works for 15 of 15, and stops an injected inline handler that runs under `'unsafe-inline'`.
-- **Storage isolation in (b):** `localStorage` is isolated per app, and between wrapper and frame. **Cookies are not:** a cookie an app sets with `Domain=spike.test` is readable by every other app's frame and wrapper page. See [Storage isolation](#storage-isolation).
+- **Storage isolation in (b):** `localStorage` is isolated per app, and between wrapper and frame. **Cookies are not:** a cookie an app sets with `Domain=spike.test` is readable by every other app's frame and wrapper page, and the same holds for every app on one tailnet. This is a **pending decision**; see [Storage isolation](#storage-isolation).
 - **Tokens:** exactly as predicted, `allow-forms` is needed by the 10 apps with a form and `allow-modals` by the 7 that confirm before deleting.
 
 ## What was tested
@@ -17,10 +17,10 @@ Spike result · 9 Dec 2026 · covers question 2 of the [packaging spike](../pack
 - **Apps:** the 15 fixtures in `testdata/sample-apps/`, unchanged on disk. Each is served through the wrapper on its own hosts: wrapper on `<app>.spike.test`, frame on `<app>-app.spike.test` in (b) or at `<app>.spike.test/app/` in (a). The headers are the plan's, word for word.
 - **Packager** (`spikes/packaging/pack.go`, at serve time):
   - A static scan lists every outside URL. It found one: Chart.js 4.4.1 from jsDelivr in budget-tracker-grok.
-  - Approved libraries are in `allowlist.json`. `scripts/vendor.js` fetches them into a git-ignored `.vendor/`. jsDelivr is blocked by this container's egress proxy (403), so it took `dist/chart.umd.js` from the npm tarball for `chart.js@4.4.1`, checked the tarball against the registry's sha512, and checked the file against a sha384 pin. The npm package has no `chart.umd.min.js`: jsDelivr makes that file itself, so the copy served here may not be byte-identical to the file at the app's URL (not checked, as jsDelivr is unreachable).
-  - The `<script src>` is rewritten to `__vendor/chart.js@4.4.1/dist/chart.umd.js` (relative, so it sits next to the app document in both setups), with `integrity="sha384-…"` and `crossorigin="anonymous"`. The copy is served with `Access-Control-Allow-Origin: *`, because in (a) the frame's opaque origin makes the fetch cross-origin, and SRI needs CORS there.
+  - Approved libraries are in `allowlist.json`. `scripts/vendor.js` fetches them into a git-ignored `.vendor/`. jsDelivr is blocked by this container's egress proxy (403), so it took `dist/chart.umd.js` from the npm tarball for `chart.js@4.4.1`, checked the tarball against the registry's sha512, and checked the file against a sha384 pin. `vendor.js` now always uses the npm source and refuses a library without a pin. The npm package has no `chart.umd.min.js`: jsDelivr's file of that name is its own re-minification of `chart.umd.js`, so it is almost certainly not byte-identical to the copy served here (not compared, as jsDelivr is unreachable). The allowlist therefore maps a URL to a package, version and file, not to exact bytes.
+  - The `<script src>` is rewritten to `__vendor/chart.js@4.4.1/dist/chart.umd.js` (relative, so it sits next to the app document in both setups), with `integrity="sha384-…"` and `crossorigin="anonymous"`. An `integrity` the app gave itself is replaced, but recorded and flagged if it does not match the copy (no sample app had one). Each host serves only the libraries its app uses, with the content type from the file's extension, `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-site`. In (a) it also sends `Access-Control-Allow-Origin: *`, because the frame's opaque origin makes the fetch cross-origin, and SRI needs CORS there; in (b) the fetch is same-origin and gets none.
   - The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and its service worker, and in (b) the app document gets the frame's service worker registration script, as in Q4. Nothing here tests them (that is Q3); they did not break any app.
-- **Run-time discovery:** the plan's "run without the CSP, then with it" was done as one run that keeps the app in the sandboxed frame: the downloaded document unpackaged, with the app CSP sent as `Content-Security-Policy-Report-Only`. Every outside load is then attempted (our resolver refuses outside names, so nothing leaves), logged by Playwright and the resolver, and reported by the CSP.
+- **Run-time discovery:** the plan's "run without the CSP, then with it" was done as one run that keeps the app in the sandboxed frame: the downloaded document unpackaged, with the app CSP sent as `Content-Security-Policy-Report-Only`. Every outside load is then attempted (our resolver refuses outside names, so nothing leaves), logged by Playwright and the resolver, and reported by the CSP. Because nothing loads, anything a first outside load would itself load (fonts named in a Google Fonts stylesheet, nested esm.sh imports, script loaders) cannot show up. For this sample that is covered: once vendored, Chart.js ran with no request and no CSP report. To do: a discovery run with the network on, for samples with real libraries.
 - **Smoke checks** (`scripts/q2-apps.js`), written per app, run in the frame:
   - **Todo lists:** add two tasks, tick one, clear completed, tick the other. After a reload: the second is there and ticked, the first gone.
   - **Budget trackers:** add two expenses, check the total, delete one (accepting a `confirm` if there is one), check the total. For budget-tracker-grok, also check Chart.js drew the pie. After a reload: one expense, the right total (and the pie).
@@ -42,7 +42,7 @@ node scripts/q2.js                                     # every run and app, abou
 node scripts/q2.js --runs b,a --apps quiz-grok,todo-list-claude
 ```
 
-It fetches the approved libraries first if `.vendor/` lacks them (outside the namespace, since that needs the proxy), then writes `results/q2-<time>/results.md`, `results.json`, the logs and the packaged documents; `results/` is not committed. The run quoted here is kept, trimmed, in [`q2-chromium-evidence/`](q2-chromium-evidence/) ([the full run](q2-chromium-evidence/full-run-2026-12-09T15-41.md), `results/q2-2026-12-09T15-41-43-569Z`). See also the [spike code README](../../../spikes/packaging/README.md).
+It fetches the approved libraries first if `.vendor/` lacks them or they no longer match their pins (outside the namespace, since that needs the proxy), then writes `results/q2-<time>/results.md`, `results.json`, the logs and the packaged documents; `results/` is not committed. The run quoted here is kept, trimmed, in [`q2-chromium-evidence/`](q2-chromium-evidence/) ([the full run](q2-chromium-evidence/full-run-2026-12-09T15-41.md), `results/q2-2026-12-09T15-41-43-569Z`). After review, the serving of vendored files changed (per app, CORS only in (a), CORP and `nosniff` added) and budget-tracker-grok was rerun in the discovery, (b), hash and (a) runs, with the same results ([that rerun](q2-chromium-evidence/budget-tracker-grok-rerun-2026-12-09T15-56.md), `results/q2-2026-12-09T15-56-31-580Z`). See also the [spike code README](../../../spikes/packaging/README.md).
 
 ## Results
 
@@ -61,7 +61,7 @@ It fetches the approved libraries first if `.vendor/` lacks them (outside the na
 | budget-tracker-chatgpt | (b) | yes | yes | yes | none | none | works | |
 | budget-tracker-chatgpt | (a) | yes | yes | **no** | none | none | fails | Storage blocked, warns |
 | budget-tracker-grok | (b) | yes | yes | yes | none | none | works | Chart.js vendored (fixable at upload) |
-| budget-tracker-grok | (a) | yes | **no** | – | none | none | fails | Storage blocked, breaks. Chart.js itself loaded (fetched cross-site from the opaque origin, no SRI or CORS error) |
+| budget-tracker-grok | (a) | yes | **no** | – | none | none | fails | Storage blocked, breaks. Chart.js itself loaded: `typeof Chart` is `function` right after load (rerun), fetched cross-site from the opaque origin with no SRI or CORS error |
 | habit-tracker-claude | (b) | yes | yes | yes | none | none | works | |
 | habit-tracker-claude | (a) | yes | yes | **no** | none | none | fails | Storage blocked, silent |
 | habit-tracker-chatgpt | (b) | yes | yes | yes | none | none | works | |
@@ -111,13 +111,23 @@ todo-list-chatgpt (the first app in the run) wrote the canaries; every app's fra
 | `Domain=spike.test` cookie from app 1's frame | **Every app's frame and every wrapper page** | Cannot be written |
 | `Domain=spike.test` cookie from app 1's wrapper | **Every app's frame** and every wrapper page | Every wrapper page; no frame can read cookies |
 
-So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies are scoped to the site, not the origin, as cookies always are: any app can set a cookie for the whole site and any other app can read it. Every per-app host of one tailnet (`<app>.<tailnet>.ts.net`) is one site, so the same holds there, and also for any page of the store's own on that tailnet. Neither the CSP nor the sandbox can stop it while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
+So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies are scoped to the site, not the origin, as cookies always are: any app can set a cookie for the whole site and any other app can read it. Neither the CSP nor the sandbox can stop it while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
 
-What it opens: app A can hand data to app B, or read cookies that B set for the whole site, and an app can toss cookies at the store's own hosts. None of the 15 sample apps uses cookies. It does not get data off the device (Q4 covers that), but it does break "each app is isolated from the others" for cookies. The plan's failure row "Setup (b) leaks storage between apps or wrapper and frame" applies to cookies only; mitigations to weigh:
+In real use it is wider than in the spike:
 
-- The store and wrapper never set `Domain` cookies, and use `__Host-` cookies (host-only, `Secure`, `Path=/`, and they cannot be set or overwritten from a sibling host), `HttpOnly` where possible.
-- The build skill says "no cookies; use `localStorage`" (costs nothing in this sample), and the upload check can flag `document.cookie` and `cookieStore`.
+- **One site per tailnet.** `ts.net` is on the Public Suffix List (checked: in its private section, submitted by Tailscale), so `<tailnet>.ts.net` is one site. Every `<app>.<tailnet>.ts.net` host is on it, with the store's own pages and **every other HTTPS service on that tailnet**, Snugcubby's or not.
+- **The step 6 port fallback is worse.** Cookies ignore ports, so if wrapper and frame (or several apps) are ports of one node's host name, even host-only and `__Host-` cookies are shared between them.
+- **Cookie bombing.** An app can fill the site's cookie jar (Chrome keeps about 180 cookies per site) with large cookies. That evicts other cookies, including a store `__Host-` session cookie, and makes the `Cookie` header so large that requests to every app, the store and other services on the tailnet fail. `__Host-` does not stop it (figures from the review; not tested here).
+- **`SameSite` does not help.** Apps and store pages are same-site, so `SameSite` cookies go with any request from an app to the store. Today it is the CSP (`connect-src 'self'`, `form-action 'none'`, `frame-src 'none'`) and the sandbox (no top navigation, no pop-ups) that stop apps sending requests to the store.
+
+What it opens: app A can hand data to app B, or read cookies that B (or another service on the tailnet) set for the whole site; an app can toss cookies at the store's hosts; and an app can evict cookies or break requests across the tailnet. None of the 15 sample apps uses cookies. It does not get data off the device (Q4 covers that), but it does break "each app is isolated from the others" for cookies. The plan's failure row "Setup (b) leaks storage between apps or wrapper and frame" applies, for cookies. Mitigations to weigh:
+
+- The store and wrapper never set `Domain` cookies, and use `__Host-` cookies (host-only, `Secure`, `Path=/`, cannot be set or overwritten from a sibling host), `HttpOnly` where possible. Better, the store does not rely on cookies for its sessions at all.
+- The store's servers tolerate or ignore oversized `Cookie` headers.
+- The build skill says "no cookies; use `localStorage`" (costs nothing in this sample), and the upload check flags `document.cookie` and `cookieStore`. That is advisory only: a deliberate app can easily hide either.
 - A different site per app would close it, but that needs a registrable domain per app, which per-app hosts under one `ts.net` tailnet name are not.
+
+**Conclusion:** `__Host-` cookies and the upload check protect the store's own cookies from being overwritten, and nothing more. They do not close app-to-app exchange, jar eviction or the header-size denial of service. Whether to accept that, and how, is a **pending decision for the user**.
 
 Not checked: IndexedDB, the Cache API, service workers and `BroadcastChannel`, which are per origin like `localStorage` (and per partition), so expected to be isolated the same way.
 
@@ -155,7 +165,7 @@ From [sample-apps-findings.md](../sample-apps-findings.md#predictions-for-questi
 | `allow-forms` needed by the 10 apps with a form | **Held**, exactly those 10. habit-tracker-grok (no form) adds by button and Enter without it |
 | `allow-modals` needed by the 7 that use `confirm` | **Held**, exactly those 7: without it `confirm` returns false and delete does nothing |
 | `form-action 'none'` does not matter (all call `preventDefault`) | **Held.** No `form-action` report |
-| recipe-book-claude's backup needs `allow-downloads`; restore needs no token | **Held.** "Download is disallowed … 'allow-downloads' is not set"; restore from a file worked |
+| recipe-book-claude's backup needs `allow-downloads`; restore needs no token | **Held.** "Download is disallowed … ‘allow-downloads’ is not set"; restore from a file worked |
 | A hash-based `script-src` is possible (no `on*=` attributes) | **Held.** 15 of 15, and it blocks injected handlers |
 | No sample app uses a channel on the malicious list | **Held.** No outside request from any app in any packaged run |
 
@@ -164,15 +174,18 @@ Not checked: `print()` output (headless Chromium shows no print dialog; with `al
 ## What it means for the setup choice
 
 - **(b) passes Q2 in Chromium** at 15 of 15 with `allow-forms allow-modals` and vendoring, and also with hash-based `script-src`. **(a) fails** at 3 of 15, all for the same cause (no storage in an opaque origin), so it is not a per-app fix. Q4 found no difference between the setups for getting data out. Together that points to (b), as predicted.
-- **The cost of (b)** found here is the cookie gap above: site-wide cookies are shared between apps on one tailnet. It needs a decision (accept with the mitigations listed, or rethink), but on this evidence it does not change the choice, since (a) does not work for 12 of 15 apps.
+- **The cost of (b)** found here is the cookie gap above: site-wide cookies are shared between apps, and with every service, on one tailnet. It is a pending decision (accept with the mitigations listed, or rethink), but on this evidence it does not change the choice, since (a) does not work for 12 of 15 apps.
 - **Hash-based `script-src`** costs nothing for this sample and stops script injected through `innerHTML`. Worth adopting if the packager computes the hashes at upload.
-- **Vendoring** worked with SRI in both setups. The store should vendor from the npm package with the registry's integrity checked, and pin the result; the CDN's `.min.js` file name may not exist in the package.
+- **Vendoring** worked with SRI in both setups (in (a), `typeof Chart` is `function` right after load, though the app then fails on storage). The store should vendor from the npm package with the registry's integrity checked, and pin the result; the CDN's `.min.js` file may not exist in the package, so the allowlist names a package, version and file.
 
 ## Known gaps
 
 - **Chromium only.** No WebKit or iPhone Safari here. Safari partitions storage and applies tracking prevention differently, is known to delete script-writable storage of sites (not home-screen apps) after 7 days without a visit, and may treat same-site frames differently; Q2 has to be repeated on the iPhone, at least by hand on a sample.
 - **How close to a user's Chrome:** as in [Q4](q4-chromium.md#known-gaps): new headless Chromium as root (`--no-sandbox`), an enterprise-managed build, mouse clicks rather than taps. Headless Chromium shows no print dialog, so Print was only pressed, not seen.
-- **The sample:** 15 apps from our own five prompts, with one library; nothing here tests Google Fonts, Tailwind Play, Babel, esm.sh or import maps.
+- **The sample:** 15 apps from our own five prompts, below the plan's 20–30, with one library; nothing here tests Google Fonts, Tailwind Play, Babel, esm.sh or import maps.
+- **Discovery with the network off:** loads that only a first outside load would trigger cannot be seen (see [What was tested](#what-was-tested)); a run with the network on is still to do.
+- **The static scan** is regex-based and has gaps, none of which matter for this sample: ES module `import` specifiers, `import()` and import maps are listed only as "mention", not as loads; an unquoted `src=` is found but not rewritten; URLs with `&amp;` in an attribute are unescaped for the list but must match the raw text to be rewritten; and a `>` inside an attribute value cuts a tag short.
+- **Plan columns not covered:** "`connect-src 'self'` working" (no sample app makes a request to its own origin) and "which service worker controls the frame and its vendored files" are left to Q3. The frame's service worker registers during the first load, after Chart.js has loaded, so it can only cache the library from a later fetch; Q3 should precache vendored files.
 - **The smoke checks** cover each app's main action and persistence, written by us; they do not exercise every feature (month navigation, editing, streak counts and so on).
-- **The vendored Chart.js** is npm's `dist/chart.umd.js`, not jsDelivr's generated `chart.umd.min.js`, because jsDelivr is blocked here.
+- **The vendored Chart.js** is npm's `dist/chart.umd.js`, not jsDelivr's re-minified `chart.umd.min.js`, which is almost certainly different bytes; jsDelivr is blocked here, and the npm source is what the store should use anyway.
 - **Not tested here:** offline and install (Q3), the wrapper's JSON backup with a real app (no sample app uses the bridge), storage other than `localStorage` and cookies.

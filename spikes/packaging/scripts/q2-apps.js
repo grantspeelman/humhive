@@ -1,6 +1,7 @@
 // Per-app smoke checks for question 2, one entry per fixture in
 // testdata/sample-apps. Each entry has:
 //   ready:   a selector that shows the app has rendered;
+//   loaded(t): optional, records something right after the first load;
 //   storage: whether the app keeps data (quizzes do not), so a reload must
 //            show it again;
 //   main(t): the app's main action, run in the app frame;
@@ -61,6 +62,8 @@ function budget({ cat, catA, catB, submit, row, del, total, both, after, chart, 
     ready: '#note',
     warning,
     storage: true,
+    // Did the vendored library load, before any action uses it?
+    loaded: chart ? async (t) => t.note('after load, typeof Chart is ' + await t.frame.evaluate(() => typeof Chart)) : undefined,
     async main(t) {
       await add(t, A, catA);
       await add(t, B, catB);

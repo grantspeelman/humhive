@@ -8,14 +8,14 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | --- | --- |
 | `main.go`, `apps.go` | HTTPS server for every `*.spike.test` host on one port: wrapper pages, app documents, manifest, icons, service workers, vendored libraries, CSP reports |
 | `pack.go` | The throwaway packager, run at serve time: scans each app for outside URLs, rewrites approved libraries to the local copy with `integrity` and `crossorigin`, and hashes inline scripts for the hash-based CSP variant. Fixtures on disk are never changed; packaged copies go to `<logdir>/packaged/` and a `packager` log line per app |
-| `allowlist.json` | Approved libraries (exact URL, npm package, version, pinned sha384 per source). Only Chart.js 4.4.1 so far |
+| `allowlist.json` | Approved libraries: each maps an exact URL to an npm package, version and file (not to the CDN's bytes), with a pinned sha384. Only Chart.js 4.4.1 so far |
 | `attacker.go` | `attacker.test` and `*.attacker.test`, a different site from the apps (HTTPS on the same port, HTTP/1.1 only; plain HTTP on 8080): logs every request. UDP listeners on 3478 (STUN, answers binding requests), 3479 (TURN: answers the first Allocate with 401, then logs the USERNAME) and 8443 (QUIC) log every packet |
 | `dns.go` | Plain DNS resolver (`-dns-addr`) that answers `spike.test` and `attacker.test` names, refuses everything else and logs every query |
 | `certs.go` | Makes a CA (limited to `spike.test`, `attacker.test` and private IPs) and two leaf certificates, one for the apps and one for the attacker, so Chromium cannot reuse an app connection for the attacker. Kept in `.state/`; made again if the names change |
 | `static/` | Wrapper script (service worker registration and backup bridge), service workers, attacker pages |
 | `scripts/harness.js` | Shared by the browser scripts: starts the server, sends Chromium's DNS to our resolver, launches Chromium, reads the logs |
 | `scripts/q4.js` | Question 4: runs the malicious app channel by channel in each setup and writes a results table |
-| `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Tries the exact URL, then the file from the npm tarball (checked against the registry's sha512), then checks the pin |
+| `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Always takes the file from the npm tarball (checked against the registry's sha512), never the CDN, and refuses it without a matching pin. A cached copy is reused only if it still matches the current pins |
 | `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
 
 The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html).
@@ -31,7 +31,7 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 - Add `&harden=webrtc-block`, `&harden=dns-prefetch-off` or both to try two mitigations that are not in the plan: CSP `webrtc 'block'` on the app document, and `X-DNS-Prefetch-Control: off`.
 - Add `&pack=off` to serve the downloaded document unpackaged (library URLs not rewritten).
 - Add `&csp=report-only` to send the app CSP as `Content-Security-Policy-Report-Only` (library discovery), or `&csp=hash` to replace `'unsafe-inline'` in `script-src` with the hashes of the served document's inline scripts (computed at serve time, after CRLF is turned into LF as the HTML parser does).
-- Vendored libraries are served next to the app document: `/app/__vendor/<package>@<version>/<file>` in setup (a), `/__vendor/...` on the frame host in (b), with `Access-Control-Allow-Origin: *` because the `crossorigin` fetch from setup (a)'s opaque origin is cross-origin.
+- Vendored libraries are served next to the app document, only for apps that use them: `/app/__vendor/<package>@<version>/<file>` in setup (a), `/__vendor/...` on the frame host in (b). Content type from the file's extension, `nosniff` and `Cross-Origin-Resource-Policy: same-site`; in (a) also `Access-Control-Allow-Origin: *`, because the `crossorigin` fetch from the opaque origin is cross-origin. An `integrity` the app gave itself is replaced, and noted in the `packager` log (flagged if it does not match the copy).
 - Any other query parameters are passed on to the app document.
 
 Headers are the plan's, word for word (`appCSP` and `wrapperCSP` in `apps.go`), with `Origin-Agent-Cluster: ?1` on both and `Referrer-Policy: no-referrer` on the wrapper. The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and `/sw.js`; in setup (b) the app document gets one injected script that registers `/app-sw.js` on the frame origin. Both service workers are network first, falling back to the cache. The manifest's `start_url` keeps the setup the app was installed from (`/?setup=a` or `/?setup=b`); Q3 should check that an installed app opens the intended setup. Placeholders: `short_name` is the title cut to 12 characters, and the icons are plain squares in the theme colour.
@@ -87,4 +87,4 @@ It writes `results/q2-<time>/results.md` and `results.json`, the logs and the pa
 ## Extending for question 3
 
 - `scripts/harness.js` has the server start-up, browser launch, URL helpers and log readers; `q2.js` and `q4.js` show how to use them, and `q2-apps.js` has a smoke check per sample app that a Q3 offline check could reuse after reloading with the network off.
-- Vendored files are served under the app document's path (see above), so the frame's service worker in (b) caches them when it sees them (network first); its precache list has only `/`.
+- Vendored files are served under the app document's path (see above). The frame's service worker in (b) registers during the first load, after the library has already loaded, and is network first with only `/` precached, so it caches the library only when it next fetches it (normally the second visit). Q3 should precache the vendored files.

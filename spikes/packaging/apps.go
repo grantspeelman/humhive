@@ -11,9 +11,11 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,16 +28,16 @@ import (
 var staticFS embed.FS
 
 type server struct {
-	cfg      config
-	logs     *logs
-	apps     appSet
-	vendored map[string]*vendoredLib // by vendorPath()
+	cfg  config
+	logs *logs
+	apps appSet
 }
 
 type app struct {
-	name       string // host label, from the file name
-	doc        []byte // the downloaded HTML, unchanged
-	packed     []byte // doc after the packager (pack.go): libraries rewritten
+	name       string                  // host label, from the file name
+	doc        []byte                  // the downloaded HTML, unchanged
+	packed     []byte                  // doc after the packager (pack.go): libraries rewritten
+	libs       map[string]*vendoredLib // vendored libraries this app uses, by vendorPath()
 	title      string
 	themeColor string
 	icons      map[int][]byte // PNG by size
@@ -340,7 +342,7 @@ func (s *server) serveWrapperHost(w http.ResponseWriter, r *http.Request, a *app
 	default:
 		// Setup (a): the app's vendored libraries, next to its document.
 		if p, ok := strings.CutPrefix(r.URL.Path, "/app/"); ok {
-			s.serveVendored(w, r, p)
+			s.serveVendored(w, r, a, p, true)
 			return
 		}
 		http.NotFound(w, r)
@@ -359,7 +361,7 @@ func (s *server) serveFrameHost(w http.ResponseWriter, r *http.Request, a *app) 
 	case "/__snug/app-sw-register.js":
 		serveStatic(w, "static/app-sw-register.js", "text/javascript")
 	default:
-		s.serveVendored(w, r, strings.TrimPrefix(r.URL.Path, "/"))
+		s.serveVendored(w, r, a, strings.TrimPrefix(r.URL.Path, "/"), false)
 	}
 }
 
@@ -420,18 +422,28 @@ func injectBeforeHead(doc []byte, snippet string) []byte {
 	return append([]byte(snippet), doc...)
 }
 
-// serveVendored serves a library copy made by the packager. Access-Control-
-// Allow-Origin is needed because the app's <script integrity crossorigin>
-// fetches it in CORS mode, and in setup (a) the frame's opaque origin makes
-// that a cross-origin request. These are public library files.
-func (s *server) serveVendored(w http.ResponseWriter, r *http.Request, p string) {
-	lib := s.vendored[p]
+// serveVendored serves a library copy made by the packager, only for an
+// app that uses it. On the wrapper host (setup (a)) it adds
+// Access-Control-Allow-Origin: the app's <script integrity crossorigin>
+// fetches it in CORS mode, and the frame's opaque origin makes that a
+// cross-origin request. In (b) the fetch is same-origin and needs none.
+// Cross-Origin-Resource-Policy keeps other sites from loading it.
+func (s *server) serveVendored(w http.ResponseWriter, r *http.Request, a *app, p string, wrapperHost bool) {
+	lib := a.libs[p]
 	if lib == nil {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	ct := mime.TypeByExtension(path.Ext(p))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-site")
+	if wrapperHost {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
 	w.Write(lib.body)
 }
 

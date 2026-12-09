@@ -6,7 +6,7 @@
 // between apps, and writes a results table.
 //
 // Usage (as root, from spikes/packaging):
-//   node scripts/q2.js [--runs discover,b,b-hash,a,b-no-tokens] [--apps quiz-grok,todo-list-claude]
+//   node scripts/q2.js [--runs discover,b,b-hash,a,b-forms,b-modals,b-no-tokens] [--apps quiz-grok,todo-list-claude]
 // Writes results/q2-<time>/results.md and results.json.
 'use strict';
 
@@ -198,6 +198,7 @@ async function runApp(context, run, app) {
       frame: await t.frame.evaluate(() => ({ origin: self.origin, originAgentCluster: window.originAgentCluster })),
       wrapper: await page.evaluate(() => ({ origin: self.origin, originAgentCluster: window.originAgentCluster })),
     };
+    if (spec.loaded) await spec.loaded(t);
   });
   if (obs.steps.loads.ok) await step(obs, 'main', () => spec.main(t));
   if (obs.steps.loads.ok && spec.warning) {
@@ -347,7 +348,8 @@ function renderMarkdown(results, runKeys) {
   L.push('', '## Packager (static scan)', '');
   for (const p of results.packager) {
     const urls = (p.outsideURLs || []).map((u) => `${u.url} (${u.kind})`).join(', ') || 'none';
-    L.push(`- **${p.app}**: outside URLs: ${urls}; rewritten: ${(p.rewritten || []).join(', ') || 'none'}; inline scripts: ${p.inlineScripts}`);
+    const sri = (p.appIntegrity || []).length ? '; app integrity: ' + p.appIntegrity.join(', ') : '';
+    L.push(`- **${p.app}**: outside URLs: ${urls}; rewritten: ${(p.rewritten || []).join(', ') || 'none'}${sri}; inline scripts: ${p.inlineScripts}`);
   }
   for (const k of runKeys) {
     const r = results.runs[k];

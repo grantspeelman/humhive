@@ -28,7 +28,7 @@ If time runs short, work in this order: Q4 (the malicious app) in Chrome; Q2 in 
 
 ## Origins and headers
 
-Each app has its own per-app hostname (see the decisions in BRAINSTORM.md), so `'self'` below means that app's origin, not the store's. The spike serves at least two apps on separate origins. Hostnames such as `budget.spike.test` resolve through a DNS resolver we control, which also logs every query. All test hostnames share one registrable domain (`spike.test`), as `<app>.<tailnet>.ts.net` hosts do, because storage partitioning, service worker registration in frames and Safari's tracking prevention differ for cross-site frames. `ts.net` is believed to be on the Public Suffix List, so each tailnet is its own site; this is to be checked.
+Each app has its own per-app hostname (see the decisions in BRAINSTORM.md), so `'self'` below means that app's origin, not the store's. The spike serves at least two apps on separate origins. Hostnames such as `budget.spike.test` resolve through a DNS resolver we control, which also logs every query. All test hostnames share one registrable domain (`spike.test`), as `<app>.<tailnet>.ts.net` hosts do, because storage partitioning, service worker registration in frames and Safari's tracking prevention differ for cross-site frames. `ts.net` is on the Public Suffix List (checked in Q2: private section, Tailscale's entry), so each tailnet is its own site, and every host on one tailnet shares it; that is why cookies are shared between apps ([Q2 results](results/q2-chromium.md#storage-isolation)).
 
 **App document** (the downloaded HTML, with library URLs rewritten):
 

@@ -81,6 +81,7 @@ var (
 	anyURLRe   = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>\x60)\\]+`)
 	tagRe      = regexp.MustCompile(`(?is)<(script|link)\b[^>]*>`)
 	sriAttrRe  = regexp.MustCompile(`(?i)\s(?:integrity|crossorigin)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?`)
+	appSRIRe   = regexp.MustCompile(`(?i)\sintegrity\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 	inlineRe   = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script\s*>`)
 	srcAttrRe  = regexp.MustCompile(`(?i)\ssrc\s*=`)
 )
@@ -114,7 +115,12 @@ type packResult struct {
 	OutsideURLs []foundURL `json:"outsideURLs"`
 	Rewritten   []string   `json:"rewritten"`   // "<url> -> <local path> (<integrity>)"
 	NotVendored []string   `json:"notVendored"` // outside loads left as they are (the CSP blocks them)
-	doc         []byte
+	// AppIntegrity notes any integrity attribute the app itself gave a
+	// rewritten tag, and whether it matches the vendored copy (it is
+	// replaced either way; a mismatch means the app expected other bytes).
+	AppIntegrity []string                `json:"appIntegrity"`
+	libs         map[string]*vendoredLib // the libraries this app uses, by vendorPath()
+	doc          []byte
 }
 
 // packApp rewrites every <script src> or <link href> whose URL is an
@@ -122,7 +128,7 @@ type packResult struct {
 // (needed in setup (a), where the opaque-origin frame fetches the copy
 // cross-origin). Other outside URLs are left alone and listed.
 func packApp(doc []byte, libs map[string]*vendoredLib) packResult {
-	res := packResult{OutsideURLs: scanURLs(doc)}
+	res := packResult{OutsideURLs: scanURLs(doc), libs: map[string]*vendoredLib{}}
 	done := map[string]bool{}
 	res.doc = tagRe.ReplaceAllFunc(doc, func(tag []byte) []byte {
 		for u, lib := range libs {
@@ -131,11 +137,20 @@ func packApp(doc []byte, libs map[string]*vendoredLib) packResult {
 				if !strings.Contains(string(tag), attrVal) {
 					continue
 				}
+				if m := appSRIRe.FindStringSubmatch(string(tag)); m != nil {
+					given := m[1] + m[2] + m[3]
+					verdict := "MISMATCH: the app expected other bytes"
+					if strings.Contains(" "+given+" ", " "+lib.SHA384+" ") {
+						verdict = "matches the vendored copy"
+					}
+					res.AppIntegrity = append(res.AppIntegrity, u+": app gave integrity "+given+"; "+verdict)
+				}
 				t := sriAttrRe.ReplaceAllString(string(tag), "")
 				t = strings.Replace(t, attrVal, `"`+lib.vendorPath()+`"`, 1)
 				end := strings.LastIndex(t, ">")
 				t = t[:end] + ` integrity="` + lib.SHA384 + `" crossorigin="anonymous"` + t[end:]
 				done[u] = true
+				res.libs[lib.vendorPath()] = lib
 				res.Rewritten = append(res.Rewritten, u+" -> "+lib.vendorPath()+" ("+lib.SHA384+")")
 				return []byte(t)
 			}
@@ -171,10 +186,6 @@ func inlineScriptHashes(doc []byte) []string {
 // packAll packages every app, logs what it did and writes the packaged
 // documents to <logdir>/packaged/ for evidence.
 func (s *server) packAll(libs map[string]*vendoredLib) error {
-	s.vendored = map[string]*vendoredLib{}
-	for _, l := range libs {
-		s.vendored[l.vendorPath()] = l
-	}
 	dir := filepath.Join(s.cfg.logDir, "packaged")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -183,8 +194,10 @@ func (s *server) packAll(libs map[string]*vendoredLib) error {
 		a := s.apps[name]
 		res := packApp(a.doc, libs)
 		a.packed = res.doc
+		a.libs = res.libs
 		s.logs.write("packager", map[string]any{
 			"app": name, "outsideURLs": res.OutsideURLs, "rewritten": res.Rewritten, "notVendored": res.NotVendored,
+			"appIntegrity":  res.AppIntegrity,
 			"inlineScripts": len(inlineScriptHashes(a.packed)), "scriptHashes": inlineScriptHashes(a.packed),
 		})
 		if err := os.WriteFile(filepath.Join(dir, name+".html"), a.packed, 0o644); err != nil {
