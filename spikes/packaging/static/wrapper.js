@@ -57,8 +57,10 @@ function check(event) {
   if (typeof msg.json !== 'string') return 'json is not a string';
   // A UTF-8 encoding is never shorter than the string's UTF-16 length, so
   // a string longer than the limit is over it without encoding it.
-  if (msg.json.length > MAX_BACKUP_BYTES) return 'over the size limit';
-  if (new Blob([msg.json]).size > MAX_BACKUP_BYTES) return 'over the size limit';
+  // The two checks log different reasons, so a run can tell which one
+  // refused a message.
+  if (msg.json.length > MAX_BACKUP_BYTES) return 'over the size limit (length)';
+  if (new Blob([msg.json]).size > MAX_BACKUP_BYTES) return 'over the size limit (UTF-8)';
   try { JSON.parse(msg.json); } catch (e) { return 'not JSON'; }
   if (!navigator.userActivation || !navigator.userActivation.isActive) return 'no user activation';
   // In the fallback the limit is one save per tap on the wrapper's button,

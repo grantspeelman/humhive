@@ -40,13 +40,13 @@ Still as before: **"one save per activation"** is approximated as one save per 5
 
 - **Browser:** as in [Q2](q2-chromium.md#what-was-tested) and [Q3](q3-chromium.md#what-was-tested): Playwright 1.63.0's full Chromium 158.0.8127.36 in new headless mode, with Playwright's network and storage switches dropped. Chromium's DNS goes to our logging resolver in a private mount namespace. The server listens on loopback only. The generated certificates are trusted with `--ignore-certificate-errors-spki-list`.
   - **Profile:** all cases share one persistent profile, which is read after Chromium closes (for its download history) and then deleted.
-  - **Time zone:** the browser context's time zone is set with Playwright's `timezoneId` to one whose date differs from UTC's at run time. That is Pacific/Kiritimati (UTC+14) from 10:00 UTC, otherwise Etc/GMT+12 (UTC−12). This run used Pacific/Kiritimati.
+  - **Time zone:** the browser context's time zone is set with Playwright's `timezoneId` to one whose date differs from UTC's at run time. That is Pacific/Kiritimati (UTC+14) from 11:00 UTC, otherwise Etc/GMT+12 (UTC−12); each differs from UTC's date for at least an hour either side of the switch. This run used Pacific/Kiritimati.
 - **App:** [`testdata/backup-test/backup-notes.html`](../../../testdata/backup-test/backup-notes.html), a small purpose-built notes app, not a downloaded sample (no sample app uses the bridge). It keeps notes in `localStorage`. "Back up" posts the backup message; "Restore from a file" is an `<input type=file>`. It checks a restored file: JSON, this app's name and version, an array of at most 1000 strings of at most 200 characters, and at most 5 MiB, the wrapper's limit. It shows notes with `textContent` only.
 - **Configuration:** setup (b): wrapper on `backup-notes.spike.test`, frame on `backup-notes-app.spike.test`, `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`, the app CSP with hash-based `script-src`. Headers are the plan's, word for word.
 - **The wrapper's bridge** (`spikes/packaging/static/wrapper.js`) was already there from Q4. It accepts a message only if all of these hold:
   - `event.source` is the frame's window and `event.origin` the frame's origin;
   - `type` is `snugcubby:backup` and `json` is a string;
-  - the string is at most 5 MiB as UTF-8 and parses as JSON. A string longer than 5 MiB in UTF-16 code units is refused before it is encoded, since its UTF-8 cannot be shorter;
+  - the string is at most 5 MiB as UTF-8 and parses as JSON. A string longer than 5 MiB in UTF-16 code units is refused before it is encoded, since its UTF-8 cannot be shorter ("over the size limit (length)"); otherwise its UTF-8 size is checked ("over the size limit (UTF-8)");
   - `navigator.userActivation.isActive` is true;
   - no save in the last 5 seconds.
 
@@ -91,9 +91,9 @@ Run 2026-12-09T21:11 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. 
 | Activation | No tap | Refused | "no user activation" (`hasBeenActive` false in the frame) | pass |
 | Activation | Sent 4.5 s / 5.5 s after the tap | Accepted / refused | 1 file / "no user activation" | pass, pass |
 | Activation | 20 messages from one tap | 1 saved, 19 refused | 1 saved, 19 "already saved for this activation" | pass |
-| Size | Exactly 5 MiB / 5 MiB + 1 byte | Accepted / refused | 1 file of 5,242,880 bytes / "over the size limit" (caught by the length pre-check) | pass, pass |
-| Size | 3,000,000 `é` (3,000,010 characters, 6,000,010 bytes of UTF-8) | Refused | "over the size limit" (caught by the UTF-8 check) | pass |
-| Size | 64 MiB | Refused | "over the size limit" | pass |
+| Size | Exactly 5 MiB / 5 MiB + 1 byte | Accepted / refused by the length pre-check | 1 file of 5,242,880 bytes / "over the size limit (length)"\* | pass, pass |
+| Size | 3,000,000 `é` (3,000,010 characters, 6,000,010 bytes of UTF-8) | Refused by the UTF-8 check | "over the size limit (UTF-8)"\* | pass |
+| Size | 64 MiB | Refused by the length pre-check | "over the size limit (length)"\* | pass |
 | Shape | Not JSON; JSON with a byte-order mark | Refused | "not JSON" (both) | pass, pass |
 | Shape | `json` is an object | Refused | "json is not a string" | pass |
 | Shape | Wrong or missing `type`; `null`; a string; an array; a number | Refused | 6 × "not a backup message" | pass |
@@ -117,6 +117,8 @@ Run 2026-12-09T21:11 UTC, Chromium 158.0.8127.36, time zone Pacific/Kiritimati. 
 | Probe | Share and pickers in the wrapper page | Record | `navigator.share` and `canShare` absent; `showSaveFilePicker` present (not used by the wrapper) | probe |
 | Probe | Chromium's handling of `download="…"` from an unsandboxed page | Record | `../../evil.exe` → `_.._evil.exe`; `backup.json.exe` kept; `notes<U+202E>txt.exe` → `notes_txt.exe`; `.bashrc` → `bashrc.json`; `CON.json` kept | probe |
 | Probe | Three downloads by script from the wrapper page, 6 s or more after any activation | Record | 3 of 3 saved, activation false at each; no prompt or message | probe |
+
+\* In the full run both size checks logged the same reason, "over the size limit". They now log distinct reasons, and the four size cases were re-run on their own with the same results; the reasons shown are from that re-run ([size re-run](backup-chromium-evidence/size-rerun-2026-12-09T21-20.md), with `local-date-name` again, which also passed).
 
 The first run of this spike (2026-12-09T20:46 UTC, before the user's decisions: 1 MiB limit, UTC dates, 12 frame-download ways, no click-only case) passed all 43 of its checks. Its rows that are unchanged here gave the same results.
 

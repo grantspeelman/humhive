@@ -23,10 +23,12 @@ const APP = 'backup-notes';
 const TOKENS = ['forms', 'modals'];
 const BASE_PARAMS = { csp: 'hash' };
 const LIMIT = 5 * 1024 * 1024; // MAX_BACKUP_BYTES in static/wrapper.js
-// A time zone whose date differs from UTC's right now (UTC+14 from 10:00
-// UTC, UTC-12 before 12:00 UTC), so the file name shows which date the
-// wrapper used. Set for the whole browser context.
-const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
+// A time zone whose date differs from UTC's right now, so the file name
+// shows which date the wrapper used. UTC+14 differs from 10:00 UTC and
+// UTC-12 until 12:00 UTC; splitting at 11:00 leaves at least an hour's
+// margin either way for a run that crosses the switch. Set for the whole
+// browser context.
+const TZ = new Date().getUTCHours() >= 11 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
 const localDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const PAD_OVERHEAD = '{"pad":""}'.length;
 const T = 5000;
@@ -252,15 +254,15 @@ add('Size', 'exactly-5-MiB', 'accepted (limit is 5 MiB of UTF-8)', async (t) => 
   const f = o.downloads.find((d) => d.page === 'wrapper' && d.bytes);
   return { pass: r.pass && f && f.bytes.length === LIMIT, observed: r.observed + (f ? `, ${f.bytes.length} bytes` : '') };
 }, { settle: 2500 });
-add('Size', '5-MiB-plus-1-byte', 'refused: over the size limit', async (t) => {
+add('Size', '5-MiB-plus-1-byte', 'refused by the length pre-check', async (t) => {
   await t.send({ messages: [pad(LIMIT - PAD_OVERHEAD + 1)] });
-}, (o) => refusedAll(o, 'over the size limit'));
-add('Size', 'multibyte-under-limit-in-chars', 'refused (3,000,010 characters, 6,000,010 bytes of UTF-8)', async (t) => {
+}, (o) => refusedAll(o, 'over the size limit (length)'));
+add('Size', 'multibyte-under-limit-in-chars', 'refused by the UTF-8 check (3,000,010 characters, 6,000,010 bytes of UTF-8)', async (t) => {
   await t.send({ messages: [pad(3000000, 'é')] });
-}, (o) => refusedAll(o, 'over the size limit'));
-add('Size', '64-MiB', 'refused: over the size limit', async (t) => {
+}, (o) => refusedAll(o, 'over the size limit (UTF-8)'));
+add('Size', '64-MiB', 'refused by the length pre-check', async (t) => {
   await t.send({ messages: [pad(64 * LIMIT)] });
-}, (o) => refusedAll(o, 'over the size limit'), { settle: 4000 });
+}, (o) => refusedAll(o, 'over the size limit (length)'), { settle: 4000 });
 
 // Shape and content.
 add('Shape', 'not-json', 'refused: not JSON', async (t) => { await t.send({ messages: [backup('not json {')] }); },
