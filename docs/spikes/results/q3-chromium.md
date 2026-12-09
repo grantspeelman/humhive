@@ -4,22 +4,24 @@ Spike result · 9 Dec 2026 · covers question 3 of the [packaging spike](../pack
 
 ## Answer
 
-**Yes, in setup (b), in Chromium, with two caveats.** With the chosen configuration (`allow-forms allow-modals` and the hash-based `script-src`), all 15 sample apps pass: **15 of 15 (100%)**, above the 90% bar. Each one:
+**Yes for the Chromium half, in setup (b), with two caveats.** The plan's Q3 bar is per app, on desktop Chrome *and* iPhone Safari: the app installs with its own name and icon, opens full screen and opens offline after one online visit. This run shows only the Chromium half. With the chosen configuration (`allow-forms allow-modals` and the hash-based `script-src`), all **15 of 15** sample apps meet it in Chromium. Each one:
 
 - has a valid manifest that Chromium picks up, with no installability errors;
 - installs and opens in its own window (`display-mode: standalone`);
-- after one online visit, opens offline with its data, both under Chromium's offline mode and with the server stopped and Chromium restarted;
+- opens offline with the data from its online visit, both under Chromium's offline mode and with the server stopped and Chromium restarted;
 - passes its whole smoke check again while offline.
+
+"After one online visit" needs a qualification. Before going offline, the script loads each app in Chromium four times: the visit itself, the reload in its smoke check, `start_url` in a new page, and the installed app's launch. But both workers' caches were already complete when first read, right after the first load and before any of the others (see [Results](#results)).
 
 - **Manifest:** `name` from `<title>`, `short_name` the title cut to 12 characters, `start_url` and `scope` on the wrapper, `display: standalone`. Both icons decode at 192×192 and 512×512. The page also has `apple-touch-icon` and `theme-color`.
 - **Harness fix (start_url):** before Q3, `start_url` kept only `?setup=b`. An installed app would then have opened without `allow-forms allow-modals`, which breaks the 12 apps that need them (Q2's no-token run). `start_url` now carries the whole query the app was installed from, and `id` is fixed to `/`. The store has no such query, so its `start_url` is simply `/`. Q3 checks that `start_url` opens the same sandbox and frame URL as the page that was visited.
 - **Wrapper service worker:** it controls the wrapper page after the first visit. It caches the wrapper page, its manifest, script, style and both icons. It cannot cache the app document in (b), because that document is on another origin; the frame's own worker does that.
 - **Frame service worker in (b):** the frame origin's own worker (`<app>-app…/app-sw.js`) controls the frame document after the first visit. This was before any reload, through `clients.claim()`. Its cache now holds the app document, its registration script and the vendored files, all precached at install. budget-tracker-grok's Chart.js is therefore cached on the first visit, not the second. The pie chart draws offline.
-- **Offline:** every app renders. The data saved during the online visit is there. A reload works. The whole smoke check passes again from cleared storage (main action, reload, data kept).
+- **Offline:** every app renders and shows the data saved during the online visit. That is checked by the app's own persistence check and by a marker value the script wrote into the frame's `localStorage` online, which no app writes. A reload works. The whole smoke check passes again from cleared storage (main action, reload, data kept). Afterwards the storage found before the check is put back, so the second offline step again checks the online visit's data.
 - **`connect-src 'self'`** (the gap Q2 left): in every app, the frame can `fetch` its own origin (200). A fetch to the wrapper's origin is blocked, with a `connect-src` report.
 - **Setup (a), control** (two apps): as the plan expected. In the opaque-origin frame, `navigator.serviceWorker` throws `SecurityError`. The wrapper's worker never sees the frame's navigation, even with the app document in its cache. Offline, the frame shows Chromium's error page.
 
-**Caveat 1: a host that does not answer.** The service workers are network first: they use the cache only once a fetch *fails*. A stopped server fails at once. A host that accepts connections and never answers (a stand-in for a laptop that is asleep) holds each request until Chromium gives up, about 30 seconds per request. budget-tracker-grok then took **90 seconds** to render: wrapper page, then app document, then Chart.js. With a 3-second network timeout in both workers, it took **9 seconds**. Real hosts were not tested, so the figures for a sleeping Tailscale host may differ. The design should not use plain network first; see [What it means](#what-it-means-for-the-design).
+**Caveat 1: a host that does not answer.** The service workers are network first: they use the cache only once a fetch *fails* or answers with an error. A stopped server fails at once. A host that accepts connections and never answers (a stand-in for a laptop that is asleep) holds each request until Chromium gives up, about 30 seconds per request. budget-tracker-grok then took **90 seconds** to render: wrapper page, then app document, then Chart.js. With a 3-second network timeout in both workers, it took **9 seconds**. This hang case, not the stopped server, is the realistic one for a sleeping laptop: on a tailnet, MagicDNS still resolves an offline peer's name, so requests do not fail at once as they do here with the resolver stopped. Real hosts were not tested, so the figures for a sleeping Tailscale host may differ. The design should not use plain network first; see [What it means](#what-it-means-for-the-design).
 
 **Caveat 2: install itself is not seen as a user sees it.** Headless Chromium shows no install prompt, app window, home-screen icon or splash screen. Install was driven through CDP (`PWA.install`, `PWA.launch`), and "standalone" means the launched page matches `display-mode: standalone`. A person still has to check the real prompt, icon and window. On the iPhone, the plan's pass bar ("installs with its own name and icon, opens full screen and opens offline") is still entirely to do.
 
@@ -30,7 +32,8 @@ Spike result · 9 Dec 2026 · covers question 3 of the [packaging spike](../pack
 - **Configuration (run `b`):** setup (b), `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`, the app CSP with `script-src 'self' 'sha256-…'`. The control (run `a`) uses setup (a) with the same tokens and CSP, on quiz-claude (stores nothing) and budget-tracker-grok (vendored library).
 - **Service workers** (`spikes/packaging/static/sw.js`, `app-sw.js`), changed for Q3:
   - **Precache lists:** the server fills in each worker's list (`precacheList` in `apps.go`), as the store would at upload. The wrapper's worker gets the wrapper page, manifest, `wrapper.js`, `wrapper.css` and both icons. In (a) it also gets the app document and its vendored files, which sit on the wrapper's host. The frame's worker gets the app document, `app-sw-register.js` and the app's vendored files.
-  - **Registration query:** each page registers its worker with its own query, so the cached URLs are exactly the ones this configuration opens. The fallback now tries the exact URL before ignoring the query. Before, a precached `/` (default setup, no tokens) could have been returned for `/?setup=b&tokens=…`, because `ignoreSearch` returns the first match.
+  - **Registration query:** each page registers its worker with its own query, so the cached URLs are exactly the ones this configuration opens. Cache lookups are by exact URL. Before, the fallback used `ignoreSearch`, which returns the first match, so a precached `/` (default setup, no tokens) could have been returned for `/?setup=b&tokens=…`.
+  - **Failed answers:** a response that is not ok (a 502 from a proxy, say) is replaced by the cached copy when there is one, and a 206 is never cached.
   - **`sw-timeout=<ms>`:** an option that makes both workers answer from the cache when the network is slower than that. It was tried only in the hang run.
 - **Per app, in one browser profile:**
   1. **Online, one visit.** Open the wrapper URL. Wait (up to 15 s) for each worker to control its document. Read the manifest and installability errors through CDP (`Page.getAppManifest`, `Page.getInstallabilityErrors`). Decode both icons. Check that `start_url` opens the same sandbox and frame URL as the visited page. Separately, fetch the old `/?setup=b` start URL outside Chromium to record what it would have opened. List both workers' caches. From the frame, fetch its own URL and the wrapper's icon. Run the smoke check from `q2-apps.js` and reload. Install with CDP `PWA.install`. Set the app to open in its own window with `PWA.changeAppUserSettings`; installed through CDP it opens in a tab otherwise, which a real install does not. Launch it with `PWA.launch`, then check `display-mode: standalone`, the title and that the app renders.
@@ -39,10 +42,12 @@ Spike result · 9 Dec 2026 · covers question 3 of the [packaging spike](../pack
 
   Steps 2 and 3 check the same things:
   - **opens:** the wrapper and the app render;
-  - **survives:** the data saved online is still there (the smoke check's persistence half; for budget-tracker-grok this includes the pie);
+  - **survives:** the marker written into the frame's `localStorage` during the online visit is there, and the app shows the data saved online (the smoke check's persistence half; for budget-tracker-grok this includes the pie);
   - **reload:** the page reloads and the app renders;
-  - **smoke:** with `localStorage` cleared, the whole smoke check runs again: main action, reload, data kept.
-- **Why both offline modes:** `setOffline` is Chromium's network emulation. Pages see `navigator.onLine === false`, but Chromium's own service worker update checks are not covered: a request for `/sw.js` and `/app-sw.js` per app reached the server while "offline", listed in the evidence. The pages' and workers' own fetches did not. Stopping the server leaves nothing to answer, so it is the decisive test. Restarting Chromium also proves that the workers and caches survive on disk, not just in memory. Here `navigator.onLine` stays `true`, as on a phone with Wi-Fi but no host. Neither mode is a phone in flight mode.
+  - **smoke:** with `localStorage` cleared, the whole smoke check runs again: main action, reload, data kept. The storage found before it is then put back.
+
+  An app passes only if every one of these passes in both steps, the frame is controlled by its own worker in both, and the host-gone step opened the installed app with `PWA.launch` in standalone mode.
+- **Why both offline modes:** `setOffline` is Chromium's network emulation. Pages see `navigator.onLine === false`, but Chromium's own service worker update checks are not covered: a request for `/sw.js` and `/app-sw.js` per app reached the server while "offline", listed in the evidence. The pages' and workers' own fetches did not. Stopping the server leaves nothing to answer, and restarting Chromium shows that the workers and caches persist on disk, not just in memory. Here `navigator.onLine` stays `true`, as on a phone with Wi-Fi but no host. Requests fail at once, though (the name no longer resolves), which a sleeping host on a tailnet would not do; the hang run below covers that case. Neither mode is a phone in flight mode.
 - **Hang:** after the online visit and install, the server is stopped. A listener on its port accepts TCP and never answers, and Chromium is sent there with `--host-resolver-rules`. The run times how long the wrapper page and the app take to appear, with the workers as they are (`hang`) and with `sw-timeout=3000` (`hang-timeout`). This is one app, budget-tracker-grok, the only one with a vendored file.
 
 ## How to rerun
@@ -51,11 +56,11 @@ As root, with Go, Node and Playwright 1.63 with its Chromium installed:
 
 ```sh
 cd spikes/packaging
-node scripts/q3.js                                   # b (15 apps), a (2), hang and hang-timeout (1 each), about 12 minutes
+node scripts/q3.js                                   # b (15 apps), a (2), hang and hang-timeout (1 each), about 3 minutes
 node scripts/q3.js --runs b --apps quiz-grok,budget-tracker-grok
 ```
 
-It writes `results/q3-<time>/results.md`, `results.json` and one log directory per run; `results/` is not committed. The run quoted here is kept, trimmed, in [`q3-chromium-evidence/`](q3-chromium-evidence/) ([the full run](q3-chromium-evidence/full-run-2026-12-09T16-26.md), `results/q3-2026-12-09T16-26-03-778Z`). See also the [spike code README](../../../spikes/packaging/README.md#run-question-3).
+It writes `results/q3-<time>/results.md`, `results.json` and one log directory per run; `results/` is not committed. The run quoted here is kept, trimmed, in [`q3-chromium-evidence/`](q3-chromium-evidence/) ([the full run](q3-chromium-evidence/full-run-2026-12-09T16-39.md), `results/q3-2026-12-09T16-39-53-936Z`). See also the [spike code README](../../../spikes/packaging/README.md#run-question-3).
 
 ## Results
 
@@ -63,8 +68,8 @@ Setup (b), chosen tokens and hash-based `script-src`. Column notes:
 
 - **Installs:** no installability errors, installed through CDP, launched standalone, renders.
 - **Wrapper SW / frame SW:** which worker controls each document after the one online visit.
-- **Frame SW cache:** what the frame's worker cached at install. "doc" is the app document and "reg" its registration script.
-- **Emulated** and **host gone:** "opens, survives, reload, smoke", as defined above. "–" means not applicable: quizzes store nothing.
+- **Frame SW cache:** what the frame's worker had cached when first read, right after the first load (so at install). "doc" is the app document and "reg" its registration script.
+- **Emulated** and **host gone:** "opens, survives, reload, smoke", as defined above. For the quizzes, which store nothing, "survives" is the marker alone. The online marker was found in both steps for every app.
 
 | App | Online smoke check | Installs | Wrapper SW | Frame SW | Frame SW cache | `connect-src` self / wrapper | Emulated offline | Host gone (launched) | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -77,9 +82,9 @@ Setup (b), chosen tokens and hash-based `script-src`. Column notes:
 | habit-tracker-chatgpt | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
 | habit-tracker-claude | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
 | habit-tracker-grok | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
-| quiz-chatgpt | yes | yes | own | own | doc, reg | 200 / blocked | yes, –, yes, yes | yes, –, yes, yes | pass |
-| quiz-claude | yes | yes | own | own | doc, reg | 200 / blocked | yes, –, yes, yes | yes, –, yes, yes | pass |
-| quiz-grok | yes | yes | own | own | doc, reg | 200 / blocked | yes, –, yes, yes | yes, –, yes, yes | pass |
+| quiz-chatgpt | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
+| quiz-claude | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
+| quiz-grok | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
 | recipe-book-chatgpt | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
 | recipe-book-claude | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
 | recipe-book-grok | yes | yes | own | own | doc, reg | 200 / blocked | yes, yes, yes, yes | yes, yes, yes, yes | pass |
@@ -113,10 +118,10 @@ The wrapper's worker in (a) had the app document (`/app/?…`) and Chart.js in i
 
 **Hang** (budget-tracker-grok, host accepts TCP and never answers):
 
-| Workers | Wrapper page shown after | App rendered after | Connections the host accepted |
+| Workers | Wrapper page committed after | App rendered after | Connections the host accepted |
 | --- | --- | --- | --- |
 | Network first, cache on failure (as built) | 30.0 s | 90.1 s | 9 |
-| Same, cache after 3 s without an answer (`sw-timeout=3000`) | 3.0 s | 9.1 s | 8 |
+| Same, cache after 3 s without an answer (`sw-timeout=3000`) | 3.0 s | 9.2 s | 8 |
 
 The 30 seconds per stage are consistent with Chromium giving up on a connection after 30 seconds without a TLS answer; the reason was not traced further. There are three stages one after another: the wrapper page, the frame document and Chart.js. With the timeout, each stage costs 3 seconds instead. The app works the same once it renders.
 
@@ -140,7 +145,13 @@ Offline, the only errors were the failed network attempts the workers make befor
   - stale-while-revalidate, cache first then update in the background, for the app document and wrapper. This shows the last copy immediately; an app update then appears on the next open.
 
   The timeout alone still costs 3 seconds per stage. Stale-while-revalidate for documents and cache first for libraries gives an instant start. It also fits "Friendly offline screens": the wrapper can tell the host is asleep without making the user wait. Not tested here.
-- **start_url and id:** the store's manifest should set `start_url: "/"` and `id: "/"`, with the sandbox tokens and CSP fixed by the server, not by a query. In the spike they came from a query, and losing it on install would have silently broken 12 apps.
+- **start_url and id:** the store's manifest should set `start_url: "/"` and `id: "/"`, with the sandbox tokens and CSP fixed by the server, not by a query. In the spike they came from a query, and losing it on install would have silently broken 12 apps. If the product ever does put a query in `start_url`, the wrapper's precache list must name that exact URL, query included, since the workers look up the cache by exact URL.
+- **Rules for the product's service workers**, from what the spike's needed:
+  - precache at install every file the page needs, as the server generates the list at upload: for the frame, the app document, the injected registration script and every vendored file; for the wrapper, the wrapper page, manifest, script, style and icons;
+  - look up the cache by exact URL, and keep precached URLs identical to the URLs pages request;
+  - cache only complete good answers: a 200-range response other than 206;
+  - when the network answers with an error (a 502 from a proxy, say), serve the cached copy if there is one;
+  - do not wait on the network without a limit (above).
 - **(a) cannot open offline** in Chromium, as the plan predicted; one more reason it was dropped.
 
 ## Known gaps

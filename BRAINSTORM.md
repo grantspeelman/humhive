@@ -161,9 +161,9 @@ Sharing the host is the default: it is the narrowest access and needs no rules t
 
 Many users will run the store on a laptop that sleeps. The design handles that rather than requiring an always-on machine.
 
-- **Static apps keep working offline.** The store adds a service worker to each app, so once it is on the phone's home screen it opens even while the laptop is asleep. The laptop is only needed to add or update apps.
+- **Static apps keep working offline.** The store adds a service worker to each app, so once it is on the phone's home screen it opens even while the laptop is asleep. The laptop is only needed to add or update apps. Confirmed in Chromium for all 15 sample apps ([Q3 results](docs/spikes/results/q3-chromium.md)); iPhone Safari is still to check. Caveat: the service worker must not wait on the network for an asleep host, which may accept connections and never answer. Plain network first took 90 seconds to open an app; the fix is cache first or a short timeout (pending decision). The `short_name` rule and real icons are still open.
 - **Data stays on each device.** An offline app saves to that phone's browser storage, so a budget on the phone and on the laptop are separate copies until a sync design exists. An app can offer a JSON backup, saved through the store's wrapper, and restore it from the file.
-- **Friendly offline screens.** Backend apps need the host awake. If it is not, the cached app shows "Budget's computer is asleep" instead of a browser error. If Tailscale itself is off, it says how to turn it back on.
+- **Friendly offline screens.** Backend apps need the host awake. If it is not, the cached app shows "Budget's computer is asleep" instead of a browser error. If Tailscale itself is off, it says how to turn it back on. Q3 (Chromium) showed that an asleep host can hold a request about 30 seconds before it fails, so the screen should not wait for a request to fail; a short timeout or cache-first start is needed to show it promptly ([Q3 results](docs/spikes/results/q3-chromium.md)).
 - **Keep awake while plugged in.** The laptop installer offers this as one setting.
 - **Moving to an always-on box later.** A "Move my store" option copies apps to a new host and keeps their links.
 

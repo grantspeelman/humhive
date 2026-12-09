@@ -110,4 +110,4 @@ recipe-book-claude's unasked backup prompted a decision: apps may offer backup a
 - Whether `localStorage` really throws in setup (a), and how each app looks when it does.
 - That the submit event, `confirm`, `print`, `beforeunload` and file inputs behave as predicted with and without each token, and that the wrapper's JSON backup save works (directly after the message, or by its own button or the share sheet), in Chrome and iPhone Safari (print and saving files from a home-screen app are the least certain).
 - Whether Chart.js 4.4.1 runs under the CSP without `'unsafe-eval'`, and whether a hash-based `script-src` works.
-- Rendering, smoke checks, service worker control and offline opening.
+- Rendering, smoke checks, service worker control and offline opening. Rendering and smoke checks are in the [Q2 results](results/q2-chromium.md); service worker control and offline opening, in Chromium, in the [Q3 results](results/q3-chromium.md).

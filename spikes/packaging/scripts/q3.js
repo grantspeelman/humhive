@@ -127,7 +127,7 @@ async function runOne(key, run, apps, logDir) {
     await browser.context.setOffline(true);
     for (const app of apps) {
       const o = out.apps[app];
-      o.emulated = await offlineVisit(browser.context, run, app, o.online.startURL, 'goto');
+      o.emulated = await offlineVisit(browser.context, run, app, o.online.startURL, 'goto', o.online.marker);
       console.log(`  emulated ${app}: ${summary(o.emulated)}`);
     }
     await browser.context.setOffline(false);
@@ -147,7 +147,7 @@ async function runOne(key, run, apps, logDir) {
     out.hostGone = { reachable: await reachable() };
     for (const app of apps) {
       const o = out.apps[app];
-      o.hostGone = await offlineVisit(browser.context, run, app, o.online.startURL, o.online.install && o.online.install.launched ? 'launch' : 'goto');
+      o.hostGone = await offlineVisit(browser.context, run, app, o.online.startURL, o.online.install && o.online.install.launched ? 'launch' : 'goto', o.online.marker);
       console.log(`  host gone ${app}: ${summary(o.hostGone)}`);
     }
   } finally {
@@ -308,6 +308,14 @@ async function onlineVisit(context, run, app) {
   }
   // The frame's worker may have cached more by now (network first).
   obs.frameSWAfter = obs.steps.loads.ok && t.frame ? await swState(t.frame, false) : null;
+  // A value no app writes, so each offline step can tell the data from
+  // this online visit from data its own smoke check saved.
+  if (obs.steps.loads.ok && t.frame) {
+    const marker = `online-${app}-${Date.now()}`;
+    obs.marker = await t.frame.evaluate((m) => {
+      try { localStorage.setItem('q3-marker', m); return m; } catch (e) { return null; }
+    }, marker).catch(() => null);
+  }
   obs.install = await install(context, page, obs.manifest, spec);
   await page.waitForTimeout(500);
   unwatch();
@@ -447,6 +455,7 @@ async function launch(context, page, id, spec) {
   const cdp = await context.newCDPSession(page);
   try {
     const opened = context.waitForEvent('page', { timeout: 15000 });
+    opened.catch(() => {}); // awaited below only if PWA.launch succeeds
     await cdp.send('PWA.launch', { manifestId: id });
     const p = await opened;
     await p.waitForLoadState('load', { timeout: 15000 });
@@ -472,11 +481,15 @@ async function launch(context, page, id, spec) {
 // offlineVisit opens the app with no server to answer, by start_url in a
 // new page ("goto") or by launching the installed app ("launch"), then:
 //   opens:    the wrapper and the app render;
-//   survives: the data saved online is still there (spec.persist);
+//   survives: the marker written during the online visit is still in the
+//             frame's localStorage, and the app shows the data saved
+//             online (spec.persist);
 //   reload:   the page reloads and the app renders again;
 //   smoke:    the whole smoke check, from cleared storage: the main
-//             action, a reload, and the data is still there.
-async function offlineVisit(context, run, app, startURL, how) {
+//             action, a reload, and the data is still there. The storage
+//             found before it is then put back, so the next offline step
+//             again checks the online visit's data, not this step's.
+async function offlineVisit(context, run, app, startURL, how, marker) {
   const spec = APPS[app];
   const obs = { how, steps: {}, notes: [] };
   let page;
@@ -484,6 +497,7 @@ async function offlineVisit(context, run, app, startURL, how) {
     const blank = await context.newPage();
     const cdp = await context.newCDPSession(blank);
     const opened = context.waitForEvent('page', { timeout: 15000 });
+    opened.catch(() => {}); // awaited below only if PWA.launch succeeds
     try {
       await cdp.send('PWA.launch', { manifestId: new URL('/', startURL).href });
       page = await opened;
@@ -512,19 +526,34 @@ async function offlineVisit(context, run, app, startURL, how) {
   if (obs.steps.opens.ok) {
     obs.frameSW = await swState(t.frame, false);
     if (spec.loaded) await spec.loaded(t).catch(() => {});
-    if (spec.storage) await step(obs, 'survives', () => spec.persist(t));
+    // The online visit's marker must be there, and (for apps that store
+    // data) the app must show what the online smoke check saved.
+    await step(obs, 'survives', async () => {
+      obs.markerFound = await t.frame.evaluate(() => localStorage.getItem('q3-marker'));
+      if (!marker || obs.markerFound !== marker) throw new Error(`marker from the online visit not found (got ${obs.markerFound})`);
+      if (spec.storage) await spec.persist(t);
+    });
     await step(obs, 'reload', () => open(() => page.reload({ waitUntil: 'load', timeout: 15000 })));
+    let saved = null;
     await step(obs, 'smoke', async () => {
-      if (spec.storage) {
-        await t.frame.evaluate(() => localStorage.clear());
-        await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
-      }
+      // Kept, and put back after the smoke check, so the next offline step
+      // still sees the online visit's data (and marker), not this one's.
+      saved = await t.frame.evaluate(() => Object.entries(localStorage));
+      await t.frame.evaluate(() => localStorage.clear());
+      await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
       await spec.main(t);
       if (spec.storage) {
         await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
         await spec.persist(t);
       }
     });
+    if (saved) {
+      obs.restored = await t.frame.evaluate((entries) => {
+        localStorage.clear();
+        for (const [k, v] of entries) localStorage.setItem(k, v);
+        return localStorage.length;
+      }, saved).catch((e) => 'failed: ' + String(e.message || e).split('\n')[0]);
+    }
   } else {
     // What the frame shows instead.
     obs.frameText = await page.evaluate(() => document.getElementById('app') ? 'frame present' : 'no frame').catch(() => '?');
@@ -591,9 +620,12 @@ function verdict(o) {
   const onlineOK = need.every((k) => on.steps[k] && on.steps[k].ok);
   const installs = !!(on.manifest && on.manifest.installabilityErrors && on.manifest.installabilityErrors.length === 0 &&
     on.install && on.install.launched && on.install.page && on.install.page.standalone && on.install.renders);
-  const offlineOK = off.every((v) => v && ['opens', 'reload', 'smoke'].concat(APPS[o.app].storage ? ['survives'] : [])
-    .every((k) => v.steps[k] && v.steps[k].ok));
-  return { onlineOK, installs, offlineOK, pass: onlineOK && installs && offlineOK };
+  const offlineOK = off.every((v) => v && ['opens', 'survives', 'reload', 'smoke'].every((k) => v.steps[k] && v.steps[k].ok) &&
+    v.frameSW && !!v.frameSW.controller);
+  // The host-gone step must have opened the installed app, in its window.
+  const g = o.hostGone;
+  const launchedOffline = !!(g && g.launchedBy === 'PWA.launch' && g.display && g.display.standalone);
+  return { onlineOK, installs, offlineOK, launchedOffline, pass: onlineOK && installs && offlineOK && launchedOffline };
 }
 
 function esc(s) {
@@ -628,21 +660,21 @@ function renderMarkdown(results) {
       continue;
     }
     const n = apps.filter((o) => o.verdict.pass).length;
-    L.push(`**${n} of ${apps.length} pass** (online smoke check, installable and launched standalone, and the whole check offline both ways).`, '');
+    L.push(`**${n} of ${apps.length} pass** (online smoke check; installable and launched standalone; offline both ways: opens with the online visit's data and marker, reloads, whole smoke check, frame controlled by its service worker; host gone opened by PWA.launch in standalone).`, '');
     if (r.offlineEmulated) {
       const sr = r.offlineEmulated.serverRequests;
-      L.push(`Requests that reached the server while Chromium was emulating offline: ${sr.length ? esc([...new Set(sr)].slice(0, 20).join(', ')) : 'none'}.`, '');
+      L.push(`Requests that reached the server while Chromium was emulating offline: ${sr.length ? esc([...new Set(sr)].join(', ')) : 'none'}.`, '');
     }
     if (r.hostGone) L.push(`Server port answering after the server was stopped: ${r.hostGone.reachable ? '**yes**' : 'no'}.`, '');
     L.push('### Online visit', '');
-    L.push('| App | Loads, main, persists | Installability errors | name / short_name | Icons | start_url keeps the setup | Wrapper SW | Frame SW | Frame SW cache | connect-src self / wrapper | Installed, launched standalone, renders |');
+    L.push('| App | Loads, main, persists | Installability errors | name / short_name | Icons | start_url keeps the setup | Wrapper SW | Frame SW | Frame SW cache (first visit) | connect-src self / wrapper | Installed, launched standalone, renders |');
     L.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const o of apps) {
       const on = o.online;
       const m = on.manifest || {};
       const raw = m.raw || {};
       const icons = (m.icons || []).map((i) => i.actual ? `${i.sizes}=${i.actual}` : `${i.sizes} ${i.error}`).join(', ');
-      const cache = on.frameSWAfter && on.frameSWAfter.caches ? Object.values(on.frameSWAfter.caches).flat().map((u) => u.replace(/\?.*$/, '?…')).join(' ') : '–';
+      const cache = on.frameSW && on.frameSW.caches ? Object.values(on.frameSW.caches).flat().map((u) => u.replace(/\?.*$/, '?…')).join(' ') : '–';
       const inst = on.install || {};
       const instText = inst.error ? '**' + inst.error.slice(0, 80) + '**' :
         `${inst.installed ? 'yes' : 'no'}, ${inst.page && inst.page.standalone ? 'standalone' : '**not standalone**'}, ${inst.renders ? 'renders' : '**does not render**'}`;
@@ -650,13 +682,14 @@ function renderMarkdown(results) {
       L.push(`| ${o.app} | ${cell(on.steps.loads)}, ${cell(on.steps.main)}, ${cell(on.steps.persists)} | ${m.installabilityErrors ? (m.installabilityErrors.join(', ') || 'none') : esc(m.error || '?')} | ${esc(raw.name)} / ${esc(raw.short_name)} | ${icons} | ${m.startURLSame ? 'yes' : '**no**'} | ${swCell(on.wrapperSW)} | ${swCell(on.frameSW)} | ${esc(cache)} | ${esc(conn)} | ${esc(instText)} |`);
     }
     L.push('', '### Offline', '');
-    L.push('| App | Emulated: opens, survives, reload, smoke | Emulated: frame SW | Host gone: how | Host gone: opens, survives, reload, smoke | Host gone: frame SW | Standalone | Verdict |');
-    L.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+    L.push('| App | Emulated: opens, survives, reload, smoke | Emulated: frame SW | Host gone: how | Host gone: opens, survives, reload, smoke | Host gone: frame SW | Standalone | Online marker found (emulated / host gone) | Verdict |');
+    L.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const o of apps) {
       const e = o.emulated;
       const g = o.hostGone;
       const s = (v) => ['opens', 'survives', 'reload', 'smoke'].map((k) => cell(v.steps[k])).join(', ');
-      L.push(`| ${o.app} | ${s(e)} | ${swCell(e.frameSW)} | ${g.launchedBy || 'start_url'} | ${s(g)} | ${swCell(g.frameSW)} | ${g.display && g.display.standalone ? 'yes' : 'no'} | ${o.verdict.pass ? 'pass' : '**fail**'} |`);
+      const mk = (v) => (o.online.marker && v.markerFound === o.online.marker ? 'yes' : '**no**');
+      L.push(`| ${o.app} | ${s(e)} | ${swCell(e.frameSW)} | ${g.launchedBy || 'start_url'} | ${s(g)} | ${swCell(g.frameSW)} | ${g.display && g.display.standalone ? 'yes' : 'no'} | ${mk(e)} / ${mk(g)} | ${o.verdict.pass ? 'pass' : '**fail**'} |`);
     }
     L.push('', '### Details', '');
     for (const o of apps) {
@@ -682,6 +715,7 @@ function renderMarkdown(results) {
         const cons = [...new Set(v.console)].filter((c) => !/favicon/.test(c));
         if (cons.length) parts.push(`${k} console: ` + cons.slice(0, 4).join(' | '));
         if (v.frameURL) parts.push(`${k} frame URL: ${v.frameURL}`);
+        if (k !== 'online') parts.push(`${k} marker: ${v.markerFound === on.marker ? 'the online visit\'s' : 'NOT the online visit\'s (' + v.markerFound + ')'}${v.restored !== undefined ? ', storage put back (' + v.restored + ' keys)' : ''}`);
       }
       if (o.hostGone.display) parts.push('host gone display: ' + JSON.stringify(o.hostGone.display));
       L.push(`- **${o.app}**: ` + esc(parts.join('. ')));

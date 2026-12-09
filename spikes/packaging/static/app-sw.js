@@ -22,33 +22,34 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-// fromCache prefers the exact URL, then the same path with any query: the
-// query selects the spike's setup, so an exact match is the right copy.
-function fromCache(req) {
-  return caches.match(req).then((r) => r || caches.match(req, { ignoreSearch: true }));
-}
-
-// network fetches req and caches a good answer. With NETWORK_TIMEOUT_MS
-// set (query sw-timeout=<ms>, a variant tried in Q3), a cached copy is
-// used if the network has not answered by then, so a host that does not
-// answer at all (asleep) does not hold the page up; the fetch carries on
-// and still refreshes the cache. Without it, the cache is used only when
-// the fetch fails.
+// network fetches req and caches a good answer: a 200-range response
+// other than 206 (a partial body must not stand in for the whole file).
+// A failed answer (a 502 from a proxy, say) is replaced by the cached copy
+// if there is one. A fetch that fails outright falls back to the cache.
+// Cache lookups are by exact URL: each page registers its worker with its
+// own query, so the precached URLs are exactly the ones it requests.
+//
+// With NETWORK_TIMEOUT_MS set (query sw-timeout=<ms>, a variant tried in
+// Q3), a cached copy is used if the network has not answered by then, so a
+// host that does not answer at all (asleep) does not hold the page up; the
+// fetch carries on and still refreshes the cache. Without it, the cache is
+// used only when the fetch fails or answers with an error.
 function network(req) {
   const fetched = fetch(req).then((resp) => {
-    if (resp.ok) {
+    if (resp.ok && resp.status !== 206) {
       const copy = resp.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
+      return resp;
     }
-    return resp;
+    return caches.match(req).then((c) => c || resp);
   });
-  if (!NETWORK_TIMEOUT_MS) return fetched.catch(() => fromCache(req));
+  if (!NETWORK_TIMEOUT_MS) return fetched.catch(() => caches.match(req));
   return new Promise((resolve) => {
     let done = false;
     const finish = (r) => { if (!done) { done = true; resolve(r); } };
-    const timer = setTimeout(() => fromCache(req).then((c) => { if (c) finish(c); }), NETWORK_TIMEOUT_MS);
+    const timer = setTimeout(() => caches.match(req).then((c) => { if (c) finish(c); }), NETWORK_TIMEOUT_MS);
     fetched.then((r) => { clearTimeout(timer); finish(r); },
-      () => { clearTimeout(timer); fromCache(req).then(finish); });
+      () => { clearTimeout(timer); caches.match(req).then(finish); });
   });
 }
 
