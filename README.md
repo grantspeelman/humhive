@@ -89,7 +89,8 @@ so strangers can't even find them, let alone attack them.
   store flags apps that openly use them.
 - **Apps can't snoop on each other.** Each app gets its own private address, so its saved
   data is walled off from the others. Cookies are the exception: an app can set cookies
-  that every app on your tailnet can read, so apps are built to save data without them.
+  that every app, the store and other services on your tailnet receive, so Snugcubby
+  tells the AI to build apps that save data without them.
 - **No surprise dependencies.** Libraries from the internet come only from an approved
   list, and are pinned and stored locally.
 - **Simple for users, more work for us.** When a choice trades our effort against the

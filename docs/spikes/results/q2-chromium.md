@@ -111,7 +111,7 @@ todo-list-chatgpt (the first app in the run) wrote the canaries; every app's fra
 | `Domain=spike.test` cookie from app 1's frame | **Every app's frame and every wrapper page** | Cannot be written |
 | `Domain=spike.test` cookie from app 1's wrapper | **Every app's frame** and every wrapper page | Every wrapper page; no frame can read cookies |
 
-So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies can be scoped to the whole site, not just the host: any app can set a cookie for the whole site (`Domain=`) and any other app can read it. Host-only cookies stay with their host. Neither the CSP nor the sandbox can stop it while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
+So in (b) each app's `localStorage` is its own, and the wrapper and frame do not share it, but cookies can be scoped to the whole site, not just the host: any app can set a cookie for the whole site (`Domain=`) and any other app can read it. Host-only cookies stay with their host. (Corrected on 9 Dec 2026: this used to say cookies are always scoped to the site.) Neither the CSP nor the sandbox can stop the tailnet-wide sharing while `allow-same-origin` is set; a script injected by the store could hide `document.cookie`, but the app can still reach the original through `Document.prototype` (not tested).
 
 In real use it is wider than in the spike:
 
@@ -127,17 +127,17 @@ What it opens: app A can hand data to app B, or read cookies that B (or another 
 - The build skill says "no cookies; use `localStorage`" (costs nothing in this sample), and the upload check flags `document.cookie` and `cookieStore`. That only catches apps that use cookies openly; it protects nothing, since a deliberate app can easily hide either.
 - A different site per app would close it, but that needs a registrable domain per app, which per-app hosts under one `ts.net` tailnet name are not.
 
-**Conclusion:** host-only cookies (best as `__Host-`) keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service.
+**Conclusion:** `__Host-` cookies keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service.
 
-**Decision (9 Dec 2026):** the user accepts the shared cookie jar, with these mitigations:
+**Decision (9 Dec 2026):** the user accepts that cookies set for the whole tailnet are shared, with these mitigations:
 
-- The store's cookies are host-only, preferably `__Host-`, so apps cannot read or overwrite them.
-- The store does not depend on cookies for sign-in or sessions, so evicting them does no harm.
-- The store tolerates or rejects oversized `Cookie` headers gracefully, rather than failing.
+- The store's cookies must be `__Host-` cookies, so apps cannot read or overwrite them. A plain host-only cookie is not enough: an app can shadow it with a same-named `Domain=` cookie (cookie tossing), which `__Host-` rules out. Neither stops eviction.
+- The store does not depend on cookies for sign-in or sessions, so evicting them doesn't sign anyone out.
+- The store tolerates oversized `Cookie` headers, rather than failing.
 - The build skill tells apps not to use cookies and to use `localStorage`, which is per origin ([draft rule 12](../sample-apps-findings.md#draft-rules-for-the-build-skill)).
-- The upload check may flag open `document.cookie` writes, but only as advice.
+- The upload check flags `document.cookie` and `cookieStore` use (advisory only).
 
-Still accepted risk: apps exchanging data through tailnet-wide cookies; an app planting tailnet-wide cookies that other tailnet services receive; and jar flooding that breaks requests to other tailnet services.
+Still accepted risk: apps exchanging data through tailnet-wide cookies; an app planting tailnet-wide cookies that other tailnet services receive; and jar flooding that breaks requests to other apps on the tailnet and to other tailnet services, whose frames and servers may not tolerate oversized `Cookie` headers as the store does.
 
 Not checked: IndexedDB, the Cache API, service workers and `BroadcastChannel`, which are per origin like `localStorage` (and per partition), so expected to be isolated the same way.
 
