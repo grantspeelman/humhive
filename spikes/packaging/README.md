@@ -87,7 +87,7 @@ node scripts/iphone-report.js results/iphone > results/iphone/report.md
 Notes on `-lan`:
 
 - **Which addresses:** only private (10/8, 172.16/12, 192.168/16) and tailnet (100.64/10) ones, so the resolver, TURN and the attacker are never put on the internet by mistake. `-lan-allow-public` overrides this.
-- **`auto` and `tailscale`:** `-lan auto` picks the machine's only private or tailnet address. `-lan tailscale` picks its only tailnet one. Both skip loopback interfaces.
+- **`auto` and `tailscale`:** `-lan auto` picks the machine's only private or tailnet address. `-lan tailscale` takes the address from `tailscale ip -4`, or else the only 100.64/10 address on a `tailscale*` or `utun*` interface. It refuses to guess one on any other interface, which could be a carrier-grade NAT address. Both skip loopback interfaces.
 - **One address:** binding to the one address, not all of them, keeps clear of a local resolver on `127.0.0.53:53`.
 - **Without `-lan`** nothing changes: loopback only, no setup page.
 - **The terminal line** starting `phone:` gives the setup page, the DNS set-up (split DNS for a tailnet address, Wi-Fi DNS otherwise) and the CA's SHA-256 fingerprint. Compare that fingerprint on the phone, not the one from the plain HTTP page.

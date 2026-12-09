@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
@@ -20,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -30,7 +32,11 @@ const lanAppDirs = "../../testdata/malicious,../../testdata/sample-apps,../../te
 
 // tailnetRange is Tailscale's address range (100.64.0.0/10, shared
 // address space): reachable only over the tailnet, so allowed for -lan
-// like a private address.
+// like a private address. The same range is also carrier-grade NAT, where
+// an ISP hands a machine an address behind its own NAT. That is not on the
+// internet either, so the guard below stays as it is; but -lan tailscale
+// must not take a carrier address for a tailnet one (see
+// detectTailnetIP).
 var tailnetRange = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
 // lanAllowed reports whether -lan may use ip without -lan-allow-public:
@@ -46,7 +52,11 @@ func lanAllowed(ip net.IP) bool {
 func (c *config) applyLAN() error {
 	ip := c.lan
 	if ip == "auto" || ip == "tailscale" {
-		found, err := detectLANIP(ip == "tailscale")
+		detect := detectLANIP
+		if ip == "tailscale" {
+			detect = detectTailnetIP
+		}
+		found, err := detect()
 		if err != nil {
 			return err
 		}
@@ -86,15 +96,58 @@ func (c *config) applyLAN() error {
 	return nil
 }
 
-// detectLANIP returns this machine's only private or tailnet IPv4 address
-// (only tailnet, if tailnetOnly) on an interface that is up, or an error
-// listing the candidates.
-func detectLANIP(tailnetOnly bool) (string, error) {
+// detectTailnetIP returns this machine's tailnet IPv4 address: what
+// `tailscale ip -4` prints, if the CLI is there; otherwise the only
+// 100.64.0.0/10 address on an interface named like Tailscale's (tailscale*
+// on Linux, utun* on macOS). A 100.64/10 address on any other interface
+// may be a carrier-grade NAT address, so it is not guessed at.
+func detectTailnetIP() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "tailscale", "ip", "-4").Output(); err == nil {
+		for _, f := range strings.Fields(string(out)) {
+			if ip := net.ParseIP(f).To4(); ip != nil && tailnetRange.Contains(ip) {
+				return ip.String(), nil
+			}
+		}
+	}
+	var named, other []string
+	for _, a := range interfaceIPv4s() {
+		if !tailnetRange.Contains(a.ip) {
+			continue
+		}
+		if strings.HasPrefix(a.iface, "tailscale") || strings.HasPrefix(a.iface, "utun") {
+			named = append(named, a.String())
+		} else {
+			other = append(other, a.String())
+		}
+	}
+	switch {
+	case len(named) == 1:
+		return named[0][:strings.Index(named[0], " ")], nil
+	case len(named) > 1:
+		return "", fmt.Errorf("more than one tailnet-looking address: %s; choose one with -lan <ip> (see tailscale ip -4)", strings.Join(named, ", "))
+	case len(other) > 0:
+		return "", fmt.Errorf("no tailscale or utun interface with a 100.64.0.0/10 address; %s may be a carrier-grade NAT address, not Tailscale. If it is your tailnet address, give it with -lan <ip>", strings.Join(other, ", "))
+	}
+	return "", fmt.Errorf("no tailnet (100.64.0.0/10) IPv4 address found; is Tailscale up? Give the address with -lan <ip>")
+}
+
+type ifaceIP struct {
+	ip    net.IP
+	iface string
+}
+
+func (a ifaceIP) String() string { return a.ip.String() + " (" + a.iface + ")" }
+
+// interfaceIPv4s lists the IPv4 addresses of every interface that is up,
+// except loopback.
+func interfaceIPv4s() []ifaceIP {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return "", err
+		return nil
 	}
-	var found []string
+	var out []ifaceIP
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
@@ -104,27 +157,30 @@ func detectLANIP(tailnetOnly bool) (string, error) {
 			continue
 		}
 		for _, a := range addrs {
-			n, ok := a.(*net.IPNet)
-			if !ok || n.IP.To4() == nil || n.IP.IsLoopback() || !lanAllowed(n.IP) {
-				continue
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() {
+				out = append(out, ifaceIP{n.IP.To4(), ifc.Name})
 			}
-			if tailnetOnly && !tailnetRange.Contains(n.IP) {
-				continue
-			}
-			found = append(found, n.IP.String()+" ("+ifc.Name+")")
 		}
 	}
-	kind := "private or tailnet"
-	if tailnetOnly {
-		kind = "tailnet (100.64.0.0/10)"
+	return out
+}
+
+// detectLANIP returns this machine's only private or tailnet IPv4 address
+// on an interface that is up, or an error listing the candidates.
+func detectLANIP() (string, error) {
+	var found []string
+	for _, a := range interfaceIPv4s() {
+		if lanAllowed(a.ip) {
+			found = append(found, a.String())
+		}
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("no %s IPv4 address found; give the address with -lan <ip>", kind)
+		return "", fmt.Errorf("no private or tailnet IPv4 address found; give the address with -lan <ip>")
 	case 1:
 		return strings.Fields(found[0])[0], nil
 	}
-	return "", fmt.Errorf("more than one %s IPv4 address: %s; choose one with -lan <ip>", kind, strings.Join(found, ", "))
+	return "", fmt.Errorf("more than one private or tailnet IPv4 address: %s; choose one with -lan <ip>", strings.Join(found, ", "))
 }
 
 // dnsHint says how the phone reaches the resolver: Tailscale split DNS
@@ -372,7 +428,7 @@ a:visited { color: #7a3fa0; }
 func (s *server) servePhoneIndex(w http.ResponseWriter, secure bool) {
 	data := map[string]any{
 		"Secure":      secure,
-		"AnswerIP":    s.cfg.answerIP.String(),
+		"DNSHint":     s.cfg.dnsHint(),
 		"SmokeURL":    template.URL(s.hostOrigin("spike.test") + "/"),
 		"ControlNone": template.URL(s.attackerOrigin("ctl-iph-none") + "/control?tok=ctl-iph-none"),
 		"ControlB":    template.URL(s.attackerOrigin("ctl-iph-b") + "/control?tok=ctl-iph-b"),

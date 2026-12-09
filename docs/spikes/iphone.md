@@ -168,6 +168,7 @@ About the certificates, in case Safari rejects them:
 - Both leaves are ECDSA P-256 with SHA-256 signatures and the server-authentication extended key usage. The names are in the subject alternative name: `spike.test` and `*.spike.test` (the apps), and `attacker.test` and `*.attacker.test` (the attacker, which has its own leaf).
 - Every test host is one label under those names, such as `todo-list-claude-app.spike.test` or `leak-iph-b-fetch.attacker.test`, so the wildcards cover them.
 - The phone always uses names, never the IP address, over HTTPS. The leaves include no LAN or tailnet address.
+- The CA's IP constraint lists only loopback and private ranges, not the tailnet's 100.64.0.0/10. That does not matter: no leaf carries an IP address the phone uses, and nothing is reached over HTTPS by address.
 
 ## 5. Split DNS in Tailscale
 
@@ -345,7 +346,14 @@ What it no longer sees:
   - An app that loads something from a real outside host would get a real answer and a real connection. The CSP should block such a load, and a CSP violation is still reported to `csp.jsonl`. Q2's "outside requests" therefore rests on the CSP reports and what you see, not on the resolver.
 - **Lookups when Tailscale DNS is off.** If the Tailscale app is disconnected, or "Use Tailscale DNS settings" is off, the attacker names do not resolve at all. Every channel would then look blocked. That is why the control checks (and the none column) must show up in the logs.
 
-WebRTC's STUN and TURN packets go to `<IP>` over the tailnet. The STUN answer reports the phone's tailnet address. As on the Wi-Fi path, the app's ICE server is the token's host, so a packet on 3478 or 3479 can only follow the lookup of that name.
+WebRTC's STUN and TURN packets should go to `<IP>` over the tailnet, and the STUN answer then reports the phone's tailnet address. As on the Wi-Fi path, the app's ICE server is the token's host, so a packet on 3478 or 3479 can only follow the lookup of that name.
+
+**WebRTC may not use the tailnet at all.** Safari's WebRTC may send only over the phone's default interface (Wi-Fi or mobile data), not over Tailscale's VPN interface. Then STUN and TURN packets to 100.x never arrive. This fails safe, not as a false "blocked":
+
+- the control check's UDP column in the report reads **NOT SEEN**;
+- `webrtc` and `webrtc-turn` then count as "not proven", not "blocked", because their control saw nothing either.
+
+If that happens, repeat on the [Wi-Fi path](#appendix-the-wi-fi-method) just the control checks and `webrtc` and `webrtc-turn`, in both columns. Use a separate log directory, such as `-logdir results/iphone-wifi`, and send both reports.
 
 **Channels that mean little on a phone:**
 
