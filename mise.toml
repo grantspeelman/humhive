@@ -1,4 +1,4 @@
-# Toolchain for Snugcubby, installed with `mise install`.
+# Toolchain for Humhive, installed with `mise install`.
 # Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
 [tools]
 go = "1.27.4"

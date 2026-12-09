@@ -1,10 +1,10 @@
-# Snugcubby — how it works
+# Humhive — how it works
 
 Brainstorm notes · 3 Dec 2026 · idea phase, nothing here is final
 
 ## Overview
 
-Snugcubby is a private, safe home for the apps you build with AI. Drop in an app, open it on your phone, and only your devices can reach it.
+Humhive is a private, safe home for the apps you build with AI. Drop in an app, open it on your phone, and only your devices can reach it.
 
 Building your own software is now cheap; a personal tool takes an afternoon with an agent. What still puts people off is hosting it safely. Putting apps on a private network (a Tailscale tailnet) instead of the public internet removes the largest class of risk: drive-by scanning and attacks from strangers.
 
@@ -18,8 +18,8 @@ Building your own software is now cheap; a personal tool takes an afternoon with
 
 A user goes from an idea to an app icon on their phone in five steps, with no accounts beyond Tailscale. The screens were mocked up during the brainstorm (home, checking, ready, replace).
 
-1. **Build.** The user builds an app on claude.ai, or another assistant such as ChatGPT or Grok, and downloads it as an `.html` file. If the user has added the Snugcubby build skill (see Supply chain), it helps the agent build the app to the store's rules from the start.
-2. **Drop.** They open their Snugcubby page (only reachable on their tailnet) and drop the file onto "Drop an app here" (screen 1).
+1. **Build.** The user builds an app on claude.ai, or another assistant such as ChatGPT or Grok, and downloads it as an `.html` file. If the user has added the Humhive build skill (see Supply chain), it helps the agent build the app to the store's rules from the start.
+2. **Drop.** They open their Humhive page (only reachable on their tailnet) and drop the file onto "Drop an app here" (screen 1).
 3. **Check.** The store reads the file, names it from its `<title>`, makes an icon, and checks what it connects to. Anything it can fix safely is fixed automatically; at most one plain-English question is asked, such as keeping a safe copy of a chart library (screen 2).
 4. **Ready.** The app gets its own private link, a QR code, and a "Who can open it? Just me / Family" toggle (screen 3).
 5. **Install.** On the phone: scan the QR code, then Share → Add to Home Screen. The app opens full screen like any other app.
@@ -37,7 +37,7 @@ One always-on host runs the whole store, and the only way to reach it is over th
  │                                                                         │
  │  ┌─ Your devices ──┐                ┌─ Store host (always-on) ────────┐ │
  │  │                 │                │                                 │ │
- │  │  Phone          │                │  Snugcubby page                 │ │
+ │  │  Phone          │                │  Humhive page                   │ │
  │  │  opens apps     │                │  upload, naming, icon, checks   │ │
  │  │                 │ tailnet HTTPS  │                                 │ │
  │  │  Laptop         │ ─────────────▶ │  Static apps                    │ │
@@ -66,7 +66,7 @@ Every way into the store is a pull or happens inside the tailnet, so the store n
 
 | Path | Who uses it | How it reaches the store | Public exposure |
 | --- | --- | --- | --- |
-| Drag-and-drop page | Non-technical users | Browser on a tailnet device uploads to the Snugcubby page | None |
+| Drag-and-drop page | Non-technical users | Browser on a tailnet device uploads to the Humhive page | None |
 | Git pull | Agents (claude.ai, Claude Code) and technical users | Agent pushes to a repo; the store host watches it and pulls (poller or self-hosted runner, outbound only) | None |
 | Local MCP via the Claude desktop app | Users chatting with Claude | A deploy MCP server on a tailnet laptop, reached through the desktop app's outbound link | None, but the laptop must be on |
 | Public deploy endpoint | Not planned | An authenticated endpoint exposed with Tailscale Funnel | Yes: deferred |
@@ -103,7 +103,7 @@ The agent never picks dependencies freely: it builds from a small set of approve
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
 
-**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only, with backup only through the store's wrapper; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
+**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Humhive's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only, with backup only through the store's wrapper; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
 
 ## UX principles
 
@@ -121,10 +121,10 @@ The UX decides whether anyone uses the store, because the security work is invis
 
 Setup is the hardest part of the experience, so the target is one install command plus one QR code.
 
-1. **A host.** Any always-on machine: a mini PC, an old laptop or a small server. It runs Snugcubby, the static app server and, for backend apps, Docker Sandboxes.
+1. **A host.** Any always-on machine: a mini PC, an old laptop or a small server. It runs Humhive, the static app server and, for backend apps, Docker Sandboxes.
 2. **Tailscale on the host.** The installer joins the host to the user's tailnet and tags it, so it can serve apps but not start connections to other devices.
 3. **The phone joins.** The store shows a "scan this to add your phone" QR code that leads to the Tailscale app and sign-in.
-4. **Done.** Snugcubby opens at its tailnet address and shows the empty home screen with the drop area.
+4. **Done.** Humhive opens at its tailnet address and shows the empty home screen with the drop area.
 
 **Platform notes for Docker Sandboxes:** `sbx` installs on macOS, Windows and Ubuntu. Long-running apps are supported with `sbx run --detach`, and published ports bind to the host's loopback, so `tailscale serve` is the only way in. Building custom sbx templates needs Docker Desktop, which is awkward on a headless Linux host; templates could be built elsewhere and pulled from a registry.
 
@@ -218,7 +218,7 @@ The first build is one loop of seven steps, from installing the store to opening
  ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
  │ 4. Drop an app                       │     │ Store page in the    │   │ Also drag onto the tray  │
  │ Drag the .html from Downloads onto   │     │ browser              │   │ icon, or right-click a   │
- │ the store page                       │     │                      │   │ file › Add to Snugcubby  │
+ │ the store page                       │     │                      │   │ file › Add to Humhive    │
  └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
  ┌──────────────────▼───────────────────┐
  │ 5. Check and package             [!] │       same on both               same on both
@@ -251,7 +251,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 ### What differs on Windows
 
 - **Install:** a signed installer and a tray app that starts with Windows, instead of a script and a systemd user service.
-- **Adding apps:** the same store page, plus dropping a file on the tray icon or right-click › Add to Snugcubby, since that is how Windows users expect to send a file somewhere.
+- **Adding apps:** the same store page, plus dropping a file on the tray icon or right-click › Add to Humhive, since that is how Windows users expect to send a file somewhere.
 - **Sleep:** an offer to keep the laptop awake while plugged in. On both platforms, apps saved to the phone still open while the host sleeps.
 - **Everything else**, including the phone, packaging and addresses, is identical, because the store and its built-in Tailscale are the same program on both.
 
@@ -299,7 +299,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | Cucumber (godog) | Every business scenario, through the GraphQL API | Real core, in-memory SQLite, fakes | Counts toward the 100% |
 | Flutter widget tests | Every screen | A fake GraphQL client generated from the schema | 100% lines |
 | End-to-end (Playwright) | 5–8 core workflows across UI, backend and served apps in a real browser | Flutter web build, real backend, mock services | Workflows, not coverage |
-| Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Snugcubby | Desktop build | The shell-only features |
+| Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Humhive | Desktop build | The shell-only features |
 | Mock services (Go) | The mocks behave as their control API promises | Unit tests | 100% statements and branches |
 
 The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing its attempt to send data out is blocked.
@@ -315,7 +315,7 @@ Feature files describe behaviour in the store's own language, one behaviour per 
 ```gherkin
 Feature: Add an app
   So that I can use apps I built with Claude on my phone,
-  I want to add them to my Snugcubby.
+  I want to add them to my Humhive.
 
   Background:
     Given I am signed in as "Gman"
