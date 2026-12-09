@@ -23,11 +23,21 @@ const APP = 'backup-notes';
 const TOKENS = ['forms', 'modals'];
 const BASE_PARAMS = { csp: 'hash' };
 const LIMIT = 5 * 1024 * 1024; // MAX_BACKUP_BYTES in static/wrapper.js
-// A time zone whose date differs from UTC's right now, so the file name
-// shows which date the wrapper used. UTC+14 differs from 10:00 UTC and
-// UTC-12 until 12:00 UTC; splitting at 11:00 leaves at least an hour's
-// margin either way for a run that crosses the switch. Set for the whole
-// browser context.
+// A time zone whose date differs from UTC's, so the file name shows which
+// date the wrapper used. Set for the whole browser context, once, at start.
+// UTC+14 (Pacific/Kiritimati) differs from UTC's date from 10:00 to 24:00
+// UTC; UTC-12 (Etc/GMT+12) from 00:00 to 12:00 UTC. The edges:
+//   - 11:00: the split. A run started on either side keeps at least an
+//     hour's margin there (Kiritimati is good from 10:00, Etc/GMT+12 until
+//     12:00).
+//   - midnight UTC: no zone works on both sides of it (Kiritimati's date
+//     equals UTC's again from 00:00; Etc/GMT+12's equals it until 00:00),
+//     so a run started at 23:xx uses Kiritimati and has less than an hour.
+//     The run takes about 3 minutes and local-date-name is its third case,
+//     so only a start in the last minute before midnight is at risk. The
+//     checks compare names with the date at each download's own time, so a
+//     run that crosses midnight fails with "same date" rather than passing
+//     wrongly.
 const TZ = new Date().getUTCHours() >= 11 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
 const localDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const PAD_OVERHEAD = '{"pad":""}'.length;
@@ -141,7 +151,8 @@ const NO_TAP_SCRIPT = `(() => {
 const backup = (json, extra) => ({ kind: 'backup', json, extra });
 const raw = (value) => ({ kind: 'raw', value });
 const pad = (chars, char = 'x') => ({ kind: 'pad', chars, char });
-const todayName = () => `${APP}-backup-${localDate()}.json`;
+// The wrapper's file name for a save at time `at` (default: now).
+const todayName = (at) => `${APP}-backup-${localDate(at === undefined ? new Date() : new Date(at))}.json`;
 
 const CASES = [];
 const add = (group, name, expected, run, check, extra) => CASES.push(Object.assign({ group, name, expected, run, check }, extra));
@@ -171,9 +182,13 @@ add('Save', 'local-date-name', `the name has the local date in ${TZ}, which diff
 }, (o) => {
   const r = savedCount(o, 1);
   const f = wrapperFiles(o)[0];
-  const utcName = `${APP}-backup-${new Date(o.t0).toISOString().slice(0, 10)}.json`;
-  const ok = r.pass && f && f.file === todayName() && todayName() !== utcName && o.dates.zone === TZ;
-  return { pass: ok, observed: `wrapper's zone ${o.dates.zone}, local time ${o.dates.local}, UTC ${o.dates.utc}; file ${f ? f.file : 'none'} (the UTC date would give ${utcName})` };
+  // Both names are for the download's own time.
+  const at = f ? f.at : o.t0;
+  const utcName = `${APP}-backup-${new Date(at).toISOString().slice(0, 10)}.json`;
+  const same = todayName(at) === utcName;
+  const ok = r.pass && f && f.file === todayName(at) && !same && o.dates.zone === TZ;
+  return { pass: ok, observed: `wrapper's zone ${o.dates.zone}, local time ${o.dates.local}, UTC ${o.dates.utc}; file ${f ? f.file : 'none'} (the UTC date would give ${utcName})` +
+    (same ? `; local and UTC dates were the same at the save (did the run cross midnight UTC?), so this run cannot show the difference: re-run` : '') };
 });
 
 add('Save', 'direct-second-tap-after-6s', 'two taps 6 s apart: two files', async (t) => {
@@ -293,7 +308,7 @@ add('Shape', 'own-name-and-type', 'saved under the wrapper\'s name and type; the
   const r = savedCount(o, 1);
   const f = o.downloads.find((d) => d.page === 'wrapper' && !d.failure);
   const name = f ? f.file : '';
-  return { pass: r.pass && name === todayName(), observed: r.observed + `; file name ${name}; wrapper's type ${o.wrapper.map((e) => e.savedType).filter(Boolean).join(', ')}` };
+  return { pass: r.pass && f && name === todayName(f.at), observed: r.observed + `; file name ${name}; wrapper's type ${o.wrapper.map((e) => e.savedType).filter(Boolean).join(', ')}` };
 });
 
 // Source and origin.
@@ -478,7 +493,7 @@ function savedExactly(o, n) {
   const problems = [];
   if (files.length !== n) problems.push(`${files.length} file(s), not ${n}`);
   for (const f of files) {
-    if (f.file !== todayName()) problems.push('name ' + f.file);
+    if (f.file !== todayName(f.at)) problems.push('name ' + f.file);
     if (!f.bytes || !f.bytes.equals(want)) problems.push('bytes differ');
     if (f.mime && f.mime !== 'application/json') problems.push('type ' + f.mime);
     if (!f.mime) problems.push('type not found in History');
@@ -610,7 +625,7 @@ async function runCase(context, c, state, logDir) {
       // on the wrapper's origin.
       const url = d.url();
       const fromWrapper = url.startsWith(`blob:https://${APP}.spike.test:`);
-      const rec = { page: fromWrapper ? 'wrapper' : label + ' (not the wrapper)', file: d.suggestedFilename(), url: url.slice(0, 120), fullURL: url };
+      const rec = { page: fromWrapper ? 'wrapper' : label + ' (not the wrapper)', file: d.suggestedFilename(), url: url.slice(0, 120), fullURL: url, at: Date.now() };
       obs.downloads.push(rec);
       pending.push((async () => {
         rec.failure = await d.failure();
