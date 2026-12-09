@@ -127,7 +127,7 @@ What it opens: app A can hand data to app B, or read cookies that B (or another 
 - The build skill says "no cookies; use `localStorage`" (costs nothing in this sample), and the upload check flags `document.cookie` and `cookieStore`. That only catches apps that use cookies openly; it protects nothing, since a deliberate app can easily hide either.
 - A different site per app would close it, but that needs a registrable domain per app, which per-app hosts under one `ts.net` tailnet name are not.
 
-**Conclusion:** `__Host-` cookies keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service.
+**Conclusion:** host-only cookies (best as `__Host-`) keep the store's own cookies from being read by apps and from being overwritten by them; the upload check adds nothing to that. Neither closes app-to-app exchange, jar eviction or the header-size denial of service.
 
 **Decision (9 Dec 2026):** the user accepts that cookies set for the whole tailnet are shared, with these mitigations:
 
@@ -137,7 +137,7 @@ What it opens: app A can hand data to app B, or read cookies that B (or another 
 - The build skill tells apps not to use cookies and to use `localStorage`, which is per origin ([draft rule 12](../sample-apps-findings.md#draft-rules-for-the-build-skill)).
 - The upload check flags `document.cookie` and `cookieStore` use (advisory only).
 
-Still accepted risk: apps exchanging data through tailnet-wide cookies; an app planting tailnet-wide cookies that other tailnet services receive; and jar flooding that breaks requests to other apps on the tailnet and to other tailnet services, whose frames and servers may not tolerate oversized `Cookie` headers as the store does.
+Still accepted risk: apps exchanging data through tailnet-wide cookies; an app planting tailnet-wide cookies that other tailnet services receive; and jar flooding that breaks requests to other tailnet services that do not tolerate oversized `Cookie` headers. Snugcubby's own server, which serves the store and every app's wrapper and frame hosts, tolerates them; that should be tested up to the browser's full jar size when the drop page is built.
 
 Not checked: IndexedDB, the Cache API, service workers and `BroadcastChannel`, which are per origin like `localStorage` (and per partition), so expected to be isolated the same way.
 
