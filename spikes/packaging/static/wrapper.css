@@ -1,0 +1,5 @@
+html, body { margin: 0; height: 100%; }
+#app { display: block; width: 100%; height: 100%; border: 0; }
+#snug-backup { position: fixed; right: 12px; bottom: 12px; max-width: 280px; padding: 8px 12px;
+  background: #fff; border: 1px solid #888; border-radius: 6px; font: 14px system-ui, sans-serif; }
+#snug-backup p { margin: 0 0 6px; }

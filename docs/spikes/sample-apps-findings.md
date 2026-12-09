@@ -92,16 +92,17 @@ Storage "if blocked" is what the code does when `localStorage` throws, as expect
 3. **Forms call `preventDefault`** and have no `action` (all 10 already do).
 4. **`confirm`, `alert` and `print` only if `allow-modals` is granted;** otherwise use on-page confirmation or undo. Keep the print button with `@media print` CSS (all 3 recipe books have it).
 5. **No pop-ups, `target=_blank`, top navigation or network APIs** (none observed, so this costs nothing).
-6. **Attach handlers in code, not `on*=` attributes** (all 15 already do), so a hash-based CSP can be used.
+6. **Attach handlers in code, not `on*=` attributes** (all 15 already do), so the hash-based `script-src` adopted after Q2 works.
 7. **Put user text in with `textContent`**, not `innerHTML`.
 8. **A short, plain `<title>`** (all have one); it becomes the app name.
 9. **No manifest, service worker or icons**; the store injects them (none observed). A `theme-color` is welcome and could feed the manifest.
 10. **Don't disable zoom.**
-11. **Backup and restore only through the store's wrapper** (API to come from the spike), never a direct download. Validate restored JSON and show it with `textContent`.
+11. **Backup through the store's wrapper; restore through a file picker in the app, validating the JSON and using `textContent`.** Never a direct download. Decided 9 Dec 2026 after the [backup spike](results/backup-chromium.md). Backup API: post `{ type: 'snugcubby:backup', json: <JSON string, at most 5 MiB> }` to `parent` from a tap handler.
+12. **No cookies; use `localStorage`**, which is per app. Every host on a tailnet is one site, so cookies set for the whole tailnet are shared with other apps, the store and other tailnet services ([Q2 results](results/q2-chromium.md#storage-isolation)). No sample app uses cookies, so this costs nothing.
 
 ## Backup
 
-recipe-book-claude's unasked backup prompted a decision: apps may offer backup and restore, but never get `allow-downloads`. It is recorded in [BRAINSTORM.md](../../BRAINSTORM.md#decisions-and-next-steps) (App data), with the wrapper's rules in [packaging.md](packaging.md#origins-and-headers).
+recipe-book-claude's unasked backup prompted a decision: apps may offer backup and restore, but never get `allow-downloads`. It is recorded in [BRAINSTORM.md](../../BRAINSTORM.md#decisions-and-next-steps) (App data, and Backup and restore), with the wrapper's rules in [packaging.md](packaging.md#origins-and-headers). The [backup spike](results/backup-chromium.md) tested them in desktop Chromium and led to rule 11's wording (9 Dec 2026).
 
 ## What only the run-time tests can settle
 
@@ -109,4 +110,4 @@ recipe-book-claude's unasked backup prompted a decision: apps may offer backup a
 - Whether `localStorage` really throws in setup (a), and how each app looks when it does.
 - That the submit event, `confirm`, `print`, `beforeunload` and file inputs behave as predicted with and without each token, and that the wrapper's JSON backup save works (directly after the message, or by its own button or the share sheet), in Chrome and iPhone Safari (print and saving files from a home-screen app are the least certain).
 - Whether Chart.js 4.4.1 runs under the CSP without `'unsafe-eval'`, and whether a hash-based `script-src` works.
-- Rendering, smoke checks, service worker control and offline opening.
+- Rendering, smoke checks, service worker control and offline opening. Rendering and smoke checks are in the [Q2 results](results/q2-chromium.md); service worker control and offline opening, in Chromium, in the [Q3 results](results/q3-chromium.md).

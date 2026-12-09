@@ -1,0 +1,16 @@
+{
+  "comment": "Approved libraries for the packaging spike (question 2). Each entry maps one exact outside URL to an npm package@version and a file in it, not to the CDN's exact bytes. scripts/vendor.js always takes the file from the npm package tarball (checked against the registry's sha512 integrity), never from the CDN, into .vendor/ (git-ignored), and refuses it unless it matches its sha384 pin in pins. The packager rewrites the URL to that copy with SRI. npmFile is the file used when the CDN's file is not in the package: jsDelivr's chart.umd.min.js is its own re-minification of dist/chart.umd.js, not in the package and almost certainly not byte-identical.",
+  "libraries": [
+    {
+      "url": "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+      "package": "chart.js",
+      "version": "4.4.1",
+      "file": "dist/chart.umd.min.js",
+      "npmFile": "dist/chart.umd.js",
+      "licence": "MIT",
+      "pins": {
+        "npm:dist/chart.umd.js": "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG"
+      }
+    }
+  ]
+}
