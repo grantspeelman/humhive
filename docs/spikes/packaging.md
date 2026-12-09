@@ -69,6 +69,11 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - The wrapper chooses the file name, the `.json` extension and the `application/json` type, never the app.
   - One save per user action, so an app cannot flood the device: the wrapper requires `navigator.userActivation.isActive` (a tap in the frame passes activation up to the wrapper) and allows one save per activation. In the fallback, one save per tap on the wrapper's own button.
   - The save runs in the wrapper after the message, so the browser may block it without recent user activation in the top page. A tap in the frame passes activation up only briefly (about 5 seconds in Chrome, less in Safari). In an iPhone home-screen app an `<a download>` blob may not save at all; `navigator.share({ files })` is the usual alternative. Two ways are tested: (i) the wrapper saves directly on the message, and (ii) a fallback where the wrapper shows its own "Save backup" button or opens the share sheet.
+  - **Outcome (backup save, Chromium, 9 Dec 2026):** both ways work in desktop Chromium. The file has the wrapper's name, exactly the app's JSON, and type `application/json`. Every rule-breaking message was refused, and the frame could not download by itself in 12 ways. Restore from a file picker in the app worked with no extra token ([backup results](results/backup-chromium.md)). Still open:
+    - the size limit has no number here (the spike used 1 MiB of UTF-8);
+    - whether the fallback's message needs activation (the spike requires it);
+    - this plan's "restore uses a file picker in the app" conflicts with [build-skill rule 11](sample-apps-findings.md) ("backup and restore only through the store's wrapper");
+    - the share sheet, which desktop Chromium on Linux lacks, and the iPhone.
 - **Why and trade-offs:**
   - A download cannot reach the internet, but `allow-downloads` would let a bad app drop any file on the device (for example a fake installer). So only the wrapper saves, and only checked JSON.
   - The backup is an unencrypted copy that may sync to iCloud Drive or Google Drive, so the help text says "Your backup file isn't protected; keep it somewhere private."

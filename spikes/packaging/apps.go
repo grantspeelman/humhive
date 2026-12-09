@@ -367,6 +367,15 @@ func (s *server) serveFrameHost(w http.ResponseWriter, r *http.Request, a *app) 
 		s.serveServiceWorker(w, r, a, "static/app-sw.js", false)
 	case "/__snug/app-sw-register.js":
 		serveStatic(w, "static/app-sw-register.js", "text/javascript")
+	case "/__test/attachment":
+		// A same-origin response that asks to be saved, for the backup
+		// run's "the frame cannot download" checks: the wrapper's
+		// frame-src allows navigating the frame here, so only the sandbox
+		// stands between it and a download. It stands in for any
+		// same-origin response an app could get served as an attachment.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="evil.exe"`)
+		io.WriteString(w, "MZ not really a program\n")
 	default:
 		s.serveVendored(w, r, a, strings.TrimPrefix(r.URL.Path, "/"), false)
 	}

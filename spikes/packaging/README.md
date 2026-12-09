@@ -12,14 +12,15 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | `attacker.go` | `attacker.test` and `*.attacker.test`, a different site from the apps (HTTPS on the same port, HTTP/1.1 only; plain HTTP on 8080): logs every request. UDP listeners on 3478 (STUN, answers binding requests), 3479 (TURN: answers the first Allocate with 401, then logs the USERNAME) and 8443 (QUIC) log every packet |
 | `dns.go` | Plain DNS resolver (`-dns-addr`) that answers `spike.test` and `attacker.test` names, refuses everything else and logs every query |
 | `certs.go` | Makes a CA (limited to `spike.test`, `attacker.test` and private IPs) and two leaf certificates, one for the apps and one for the attacker, so Chromium cannot reuse an app connection for the attacker. Kept in `.state/`; made again if the names change |
-| `static/` | Wrapper script (service worker registration and backup bridge), service workers, attacker pages |
+| `static/` | Wrapper script (service worker registration and backup bridge: direct save, or the fallback button with `backup=fallback`), service workers, attacker pages |
 | `scripts/harness.js` | Shared by the browser scripts: starts the server, sends Chromium's DNS to our resolver, launches Chromium, reads the logs |
 | `scripts/q4.js` | Question 4: runs the malicious app channel by channel in each setup and writes a results table |
 | `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Always takes the file from the npm tarball (checked against the registry's sha512), never the CDN, and refuses it without a matching pin. A cached copy is reused only if it still matches the current pins |
 | `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
 | `scripts/q3.js` | Question 3: per app, one online visit (manifest, installability, both service workers and their caches, `connect-src 'self'`, the smoke check, install and standalone launch), then the app offline twice (Chromium's offline emulation; then the server stopped and Chromium restarted on the same profile), and a host that hangs |
+| `scripts/backup.js` | The backup save: the wrapper's direct save and fallback (file name, bytes, Chromium's recorded type), backup messages that break each wrapper rule, the app frame trying to download by itself, and restore from a file picker in the app |
 
-The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html).
+The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html). The backup run uses a small purpose-built app, [`testdata/backup-test/backup-notes.html`](../../testdata/backup-test/backup-notes.html), not a downloaded sample.
 
 ## Hosts and URLs
 
@@ -31,6 +32,8 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 - `https://<app>-app.spike.test:8443/?setup=none` – the app document at top level with no sandbox and no CSP: the control.
 - Add `&harden=webrtc-block`, `&harden=dns-prefetch-off` or both to try two mitigations that are not in the plan: CSP `webrtc 'block'` on the app document, and `X-DNS-Prefetch-Control: off`.
 - Add `&sw-timeout=<ms>` (0 to 60000) to make both service workers fall back to the cache when the network has not answered by then, instead of only when the fetch fails (tried in Q3 for a host that does not answer).
+- Add `&backup=fallback` to make the wrapper's backup bridge keep a checked backup and show its own "Save backup" button (one save per tap on it) instead of saving on the message.
+- `https://<app>-app.spike.test:8443/__test/attachment` answers with `Content-Disposition: attachment` (`evil.exe`): a same-origin download for the backup run's "the frame cannot download" checks.
 - Add `&pack=off` to serve the downloaded document unpackaged (library URLs not rewritten).
 - Add `&csp=report-only` to send the app CSP as `Content-Security-Policy-Report-Only` (library discovery), or `&csp=hash` to replace `'unsafe-inline'` in `script-src` with the hashes of the served document's inline scripts (computed at serve time, after CRLF is turned into LF as the HTML parser does).
 - Vendored libraries are served next to the app document, only for apps that use them: `/app/__vendor/<package>@<version>/<file>` in setup (a), `/__vendor/...` on the frame host in (b). Content type from the file's extension, `nosniff` and `Cross-Origin-Resource-Policy: same-site`; in (a) also `Access-Control-Allow-Origin: *`, because the `crossorigin` fetch from the opaque origin is cross-origin. An `integrity` the app gave itself is replaced, and noted in the `packager` log (flagged if it does not match the copy).
@@ -104,3 +107,17 @@ Runs: `b` ((b) with `allow-forms allow-modals` and the hash-based `script-src`: 
 4. **Hang** (`hang` and `hang-timeout` runs only): after the online visit, the server is stopped and a listener on its port accepts connections and never answers; Chromium is sent there by `--host-resolver-rules`. Times how long the wrapper page and the app take to open, up to 180 seconds each.
 
 It writes `results/q3-<time>/results.md` and `results.json` and one log directory per run.
+
+## Run the backup save
+
+As root, like question 2 (it needs no vendored libraries), with Node 22 or later (it reads Chromium's download history with `node:sqlite`, which prints an experimental-feature warning):
+
+```sh
+cd spikes/packaging
+node scripts/backup.js                                  # all 50 cases, about 3 minutes
+node scripts/backup.js --cases direct-save,fallback-save,no-tap
+```
+
+It serves only `testdata/backup-test` in setup (b) with `allow-forms allow-modals` and the hash-based `script-src`, and runs each case in a fresh page of one persistent profile. Groups: `Save` (direct and fallback), `Activation`, `Size`, `Shape`, `Source`, `Frame download`, `Restore` and `Probe` (records what Chromium does; no verdict). A tap is a real mouse click on the app's heading after `frame.evaluate` has added the case's click handler; "no tap" cases post from an init script with no Playwright call into the page first, because Playwright's `evaluate` and `waitForSelector` run with a user gesture, which Chromium counts as activation. Every download's bytes are read back, and after Chromium closes its type is read from the profile's `History` database. `restore-round-trip` restores the file `direct-save` saved, so run them together.
+
+It writes `results/backup-<time>/results.md` and `results.json`, the logs, and the small files saved or restored (`files/`), then deletes the profile.

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backup Notes</title>
+<!--
+  A purpose-built test app for the packaging spike's backup run, not a
+  downloaded sample: a list of notes in localStorage with backup through the
+  wrapper (postMessage) and restore from a file picker in the app, written
+  the way the build skill's rule 11 asks (validate the restored JSON, show
+  it with textContent). See docs/spikes/results/backup-chromium.md.
+-->
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 16px; max-width: 480px; }
+  li { margin: 4px 0; }
+  #status { min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1>Notes</h1>
+<p>
+  <input id="note" maxlength="200" aria-label="New note">
+  <button id="add" type="button">Add</button>
+</p>
+<ul id="list"></ul>
+<p>
+  <button id="backup" type="button">Back up</button>
+  <label>Restore from a file <input id="restore" type="file" accept=".json,application/json"></label>
+</p>
+<p id="status" role="status"></p>
+<script>
+'use strict';
+const KEY = 'backup-notes';
+const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_NOTES = 1000;
+const MAX_NOTE_LENGTH = 200;
+
+const $ = (id) => document.getElementById(id);
+
+function validNotes(v) {
+  return Array.isArray(v) && v.length <= MAX_NOTES &&
+    v.every((n) => typeof n === 'string' && n.length <= MAX_NOTE_LENGTH);
+}
+
+function load() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || '[]');
+    return validNotes(v) ? v : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+let notes = load();
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(notes));
+}
+
+function render() {
+  // textContent only: a restored note is shown as text, never as HTML.
+  $('list').replaceChildren(...notes.map((n) => {
+    const li = document.createElement('li');
+    li.textContent = n;
+    return li;
+  }));
+}
+
+function status(s) {
+  $('status').textContent = s;
+}
+
+$('add').addEventListener('click', () => {
+  const v = $('note').value.trim();
+  if (!v || notes.length >= MAX_NOTES) return;
+  notes.push(v.slice(0, MAX_NOTE_LENGTH));
+  save();
+  render();
+  $('note').value = '';
+});
+
+// Backup: hand the data to the Snugcubby wrapper, which checks it and saves
+// it as a .json file. "*" is safe here: frame-ancestors lets only the
+// wrapper embed this app, so the parent is always the wrapper.
+$('backup').addEventListener('click', () => {
+  const json = JSON.stringify({ app: 'backup-notes', version: 1, notes });
+  parent.postMessage({ type: 'snugcubby:backup', json }, '*');
+  status('Backup sent to Snugcubby.');
+});
+
+// Restore: read the chosen file, check it is a backup from this app, then
+// replace the notes.
+$('restore').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (file.size > MAX_FILE_BYTES) {
+    status('That file is too big to be a backup.');
+    return;
+  }
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (err) {
+    status('That file is not a backup (not JSON).');
+    return;
+  }
+  if (!data || typeof data !== 'object' || data.app !== 'backup-notes' || data.version !== 1 || !validNotes(data.notes)) {
+    status('That file is not a backup from this app.');
+    return;
+  }
+  notes = data.notes;
+  save();
+  render();
+  status('Restored ' + notes.length + ' note(s).');
+});
+
+render();
+</script>
+</body>
+</html>
