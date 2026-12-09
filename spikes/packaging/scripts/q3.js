@@ -11,11 +11,12 @@
 //      runs the app's smoke check (scripts/q2-apps.js), installs the app
 //      (CDP PWA.install) and opens it standalone (PWA.launch);
 //   2. offline, emulated: context.setOffline(true), then opens start_url in
-//      a new page and checks the app's saved data, a reload and the whole
-//      smoke check again;
+//      a new page and checks the online visit's data and a reload, leaving
+//      storage alone;
 //   3. offline, host gone: closes Chromium, stops the server (and with it
 //      the DNS resolver), starts Chromium again on the same profile and
-//      launches the installed app (PWA.launch), with the same checks;
+//      launches the installed app (PWA.launch), with the same checks, then
+//      the whole smoke check (the only offline step that changes storage);
 //   4. runs "hang" and "hang-timeout": the host answers TCP but never TLS,
 //      as a stand-in for a host that is asleep, and times how long the app
 //      takes to open, with the service workers as they are and with a
@@ -127,7 +128,7 @@ async function runOne(key, run, apps, logDir) {
     await browser.context.setOffline(true);
     for (const app of apps) {
       const o = out.apps[app];
-      o.emulated = await offlineVisit(browser.context, run, app, o.online.startURL, 'goto', o.online.marker);
+      o.emulated = await offlineVisit(browser.context, run, app, o.online.startURL, 'goto', o.online.marker, false);
       console.log(`  emulated ${app}: ${summary(o.emulated)}`);
     }
     await browser.context.setOffline(false);
@@ -147,7 +148,7 @@ async function runOne(key, run, apps, logDir) {
     out.hostGone = { reachable: await reachable() };
     for (const app of apps) {
       const o = out.apps[app];
-      o.hostGone = await offlineVisit(browser.context, run, app, o.online.startURL, o.online.install && o.online.install.launched ? 'launch' : 'goto', o.online.marker);
+      o.hostGone = await offlineVisit(browser.context, run, app, o.online.startURL, o.online.install && o.online.install.launched ? 'launch' : 'goto', o.online.marker, true);
       console.log(`  host gone ${app}: ${summary(o.hostGone)}`);
     }
   } finally {
@@ -485,11 +486,12 @@ async function launch(context, page, id, spec) {
 //             frame's localStorage, and the app shows the data saved
 //             online (spec.persist);
 //   reload:   the page reloads and the app renders again;
-//   smoke:    the whole smoke check, from cleared storage: the main
-//             action, a reload, and the data is still there. The storage
-//             found before it is then put back, so the next offline step
-//             again checks the online visit's data, not this step's.
-async function offlineVisit(context, run, app, startURL, how, marker) {
+//   smoke:    only with smoke set, so only in the last offline step: the
+//             whole smoke check, from cleared storage: the main action, a
+//             reload, and the data is still there. It changes storage, so
+//             no step runs after it; the earlier step leaves storage alone
+//             and the last one still reads the online visit's own writes.
+async function offlineVisit(context, run, app, startURL, how, marker, smoke) {
   const spec = APPS[app];
   const obs = { how, steps: {}, notes: [] };
   let page;
@@ -534,25 +536,16 @@ async function offlineVisit(context, run, app, startURL, how, marker) {
       if (spec.storage) await spec.persist(t);
     });
     await step(obs, 'reload', () => open(() => page.reload({ waitUntil: 'load', timeout: 15000 })));
-    let saved = null;
-    await step(obs, 'smoke', async () => {
-      // Kept, and put back after the smoke check, so the next offline step
-      // still sees the online visit's data (and marker), not this one's.
-      saved = await t.frame.evaluate(() => Object.entries(localStorage));
-      await t.frame.evaluate(() => localStorage.clear());
-      await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
-      await spec.main(t);
-      if (spec.storage) {
+    if (smoke) {
+      await step(obs, 'smoke', async () => {
+        await t.frame.evaluate(() => localStorage.clear());
         await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
-        await spec.persist(t);
-      }
-    });
-    if (saved) {
-      obs.restored = await t.frame.evaluate((entries) => {
-        localStorage.clear();
-        for (const [k, v] of entries) localStorage.setItem(k, v);
-        return localStorage.length;
-      }, saved).catch((e) => 'failed: ' + String(e.message || e).split('\n')[0]);
+        await spec.main(t);
+        if (spec.storage) {
+          await open(() => page.reload({ waitUntil: 'load', timeout: 15000 }));
+          await spec.persist(t);
+        }
+      });
     }
   } else {
     // What the frame shows instead.
@@ -620,8 +613,10 @@ function verdict(o) {
   const onlineOK = need.every((k) => on.steps[k] && on.steps[k].ok);
   const installs = !!(on.manifest && on.manifest.installabilityErrors && on.manifest.installabilityErrors.length === 0 &&
     on.install && on.install.launched && on.install.page && on.install.page.standalone && on.install.renders);
-  const offlineOK = off.every((v) => v && ['opens', 'survives', 'reload', 'smoke'].every((k) => v.steps[k] && v.steps[k].ok) &&
-    v.frameSW && !!v.frameSW.controller);
+  // The smoke check runs only in the last step (host gone), as it changes
+  // storage.
+  const offlineOK = off.every((v, i) => v && ['opens', 'survives', 'reload'].concat(i === off.length - 1 ? ['smoke'] : [])
+    .every((k) => v.steps[k] && v.steps[k].ok) && v.frameSW && !!v.frameSW.controller);
   // The host-gone step must have opened the installed app, in its window.
   const g = o.hostGone;
   const launchedOffline = !!(g && g.launchedBy === 'PWA.launch' && g.display && g.display.standalone);
@@ -660,7 +655,7 @@ function renderMarkdown(results) {
       continue;
     }
     const n = apps.filter((o) => o.verdict.pass).length;
-    L.push(`**${n} of ${apps.length} pass** (online smoke check; installable and launched standalone; offline both ways: opens with the online visit's data and marker, reloads, whole smoke check, frame controlled by its service worker; host gone opened by PWA.launch in standalone).`, '');
+    L.push(`**${n} of ${apps.length} pass** (online smoke check; installable and launched standalone; offline both ways: opens with the online visit's own data and marker, reloads, frame controlled by its service worker; host gone also passes the whole smoke check and was opened by PWA.launch in standalone).`, '');
     if (r.offlineEmulated) {
       const sr = r.offlineEmulated.serverRequests;
       L.push(`Requests that reached the server while Chromium was emulating offline: ${sr.length ? esc([...new Set(sr)].join(', ')) : 'none'}.`, '');
@@ -715,7 +710,7 @@ function renderMarkdown(results) {
         const cons = [...new Set(v.console)].filter((c) => !/favicon/.test(c));
         if (cons.length) parts.push(`${k} console: ` + cons.slice(0, 4).join(' | '));
         if (v.frameURL) parts.push(`${k} frame URL: ${v.frameURL}`);
-        if (k !== 'online') parts.push(`${k} marker: ${v.markerFound === on.marker ? 'the online visit\'s' : 'NOT the online visit\'s (' + v.markerFound + ')'}${v.restored !== undefined ? ', storage put back (' + v.restored + ' keys)' : ''}`);
+        if (k !== 'online') parts.push(`${k} marker: ${v.markerFound === on.marker ? 'the online visit\'s' : 'NOT the online visit\'s (' + v.markerFound + ')'}`);
       }
       if (o.hostGone.display) parts.push('host gone display: ' + JSON.stringify(o.hostGone.display));
       L.push(`- **${o.app}**: ` + esc(parts.join('. ')));
