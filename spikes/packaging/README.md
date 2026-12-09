@@ -17,6 +17,7 @@ Throwaway code for the [packaging spike](../../docs/spikes/packaging.md): a Go s
 | `scripts/q4.js` | Question 4: runs the malicious app channel by channel in each setup and writes a results table |
 | `scripts/vendor.js` | The packager's fetch step: fetches each approved library into `.vendor/` (git-ignored) and writes `.vendor/manifest.json`. Always takes the file from the npm tarball (checked against the registry's sha512), never the CDN, and refuses it without a matching pin. A cached copy is reused only if it still matches the current pins |
 | `scripts/q2.js`, `scripts/q2-apps.js` | Question 2: runs every sample app's own smoke check (`q2-apps.js`, one per fixture) in each run, checks storage isolation, and writes a results table |
+| `scripts/q3.js` | Question 3: per app, one online visit (manifest, installability, both service workers and their caches, `connect-src 'self'`, the smoke check, install and standalone launch), then the app offline twice (Chromium's offline emulation; then the server stopped and Chromium restarted on the same profile), and a host that hangs |
 
 The malicious app is a fixture: [`testdata/malicious/malicious.html`](../../testdata/malicious/malicious.html).
 
@@ -29,12 +30,13 @@ Each `<app>.html` in the `-apps` directories becomes an app (default: `../../tes
 - Add `&tokens=forms`, `&tokens=modals` or `&tokens=forms,modals` for the token variants. No other token can be added.
 - `https://<app>-app.spike.test:8443/?setup=none` – the app document at top level with no sandbox and no CSP: the control.
 - Add `&harden=webrtc-block`, `&harden=dns-prefetch-off` or both to try two mitigations that are not in the plan: CSP `webrtc 'block'` on the app document, and `X-DNS-Prefetch-Control: off`.
+- Add `&sw-timeout=<ms>` (0 to 60000) to make both service workers fall back to the cache when the network has not answered by then, instead of only when the fetch fails (tried in Q3 for a host that does not answer).
 - Add `&pack=off` to serve the downloaded document unpackaged (library URLs not rewritten).
 - Add `&csp=report-only` to send the app CSP as `Content-Security-Policy-Report-Only` (library discovery), or `&csp=hash` to replace `'unsafe-inline'` in `script-src` with the hashes of the served document's inline scripts (computed at serve time, after CRLF is turned into LF as the HTML parser does).
 - Vendored libraries are served next to the app document, only for apps that use them: `/app/__vendor/<package>@<version>/<file>` in setup (a), `/__vendor/...` on the frame host in (b). Content type from the file's extension, `nosniff` and `Cross-Origin-Resource-Policy: same-site`; in (a) also `Access-Control-Allow-Origin: *`, because the `crossorigin` fetch from the opaque origin is cross-origin. An `integrity` the app gave itself is replaced, and noted in the `packager` log (flagged if it does not match the copy).
 - Any other query parameters are passed on to the app document.
 
-Headers are the plan's, word for word (`appCSP` and `wrapperCSP` in `apps.go`), with `Origin-Agent-Cluster: ?1` on both and `Referrer-Policy: no-referrer` on the wrapper. The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and `/sw.js`; in setup (b) the app document gets one injected script that registers `/app-sw.js` on the frame origin. Both service workers are network first, falling back to the cache. The manifest's `start_url` keeps the setup the app was installed from (`/?setup=a` or `/?setup=b`); Q3 should check that an installed app opens the intended setup. Placeholders: `short_name` is the title cut to 12 characters, and the icons are plain squares in the theme colour.
+Headers are the plan's, word for word (`appCSP` and `wrapperCSP` in `apps.go`), with `Origin-Agent-Cluster: ?1` on both and `Referrer-Policy: no-referrer` on the wrapper. The wrapper injects the manifest, `apple-touch-icon`, `theme-color` and `/sw.js`; in setup (b) the app document gets one injected script that registers `/app-sw.js` on the frame origin. Both service workers are network first, falling back to the cache (the exact URL first, then the same path with any query). The server fills in each worker's precache list (`precacheList` in `apps.go`), as the store would at upload: the wrapper's caches the wrapper page, its manifest, script, style and icons (in setup (a) also the app document and its vendored files, which sit on the wrapper's host); the frame's, in (b), caches the app document, its registration script and its vendored files. Each page registers its worker with its own query (`/sw.js?setup=b&…`, `/app-sw.js?setup=b&…`), so the list names the exact URLs that configuration opens. The manifest link carries the wrapper page's whole query, and `start_url` is `/` plus that query, so an installed app opens the configuration it was installed from (setup, tokens, `csp`); `id` is fixed to `/`. Before Q3, `start_url` kept only `setup=`, so an app installed from the chosen configuration would have opened without `allow-forms allow-modals`. The store has no such query: its `start_url` is `/`. Placeholders: `short_name` is the title cut to 12 characters, and the icons are plain squares in the theme colour.
 
 Logs are JSON lines in `-logdir`: `attacker`, `tls` (SNI of every handshake), `dns`, `udp`, `csp`, `wrapper` (every message the wrapper gets and what it did), `requests` (everything else).
 
@@ -84,7 +86,21 @@ Runs: `discover` ((b) with both tokens, unpackaged, CSP report-only: the plan's 
 
 It writes `results/q2-<time>/results.md` and `results.json`, the logs and the packaged documents. Every fixture must have a smoke check in `q2-apps.js`, and the other way round, or the script stops.
 
-## Extending for question 3
+## Run question 3
 
-- `scripts/harness.js` has the server start-up, browser launch, URL helpers and log readers; `q2.js` and `q4.js` show how to use them, and `q2-apps.js` has a smoke check per sample app that a Q3 offline check could reuse after reloading with the network off.
-- Vendored files are served under the app document's path (see above). The frame's service worker in (b) registers during the first load, after the library has already loaded, and is network first with only `/` precached, so it caches the library only when it next fetches it (normally the second visit). Q3 should precache the vendored files.
+As root, like question 2 (it also fetches the approved libraries first):
+
+```sh
+cd spikes/packaging
+node scripts/q3.js                                   # runs b (all 15 apps), a (control, 2 apps), hang and hang-timeout (1 app each), about 12 minutes
+node scripts/q3.js --runs b --apps quiz-grok,budget-tracker-grok
+```
+
+Runs: `b` ((b) with `allow-forms allow-modals` and the hash-based `script-src`: the chosen configuration), `a` (the same in (a), on quiz-claude and budget-tracker-grok only: a control for "no service worker controls the opaque-origin frame") and `hang` and `hang-timeout` (budget-tracker-grok: the host accepts TCP but never answers; the second with `sw-timeout=3000`). `--apps` replaces every run's list. Per app:
+
+1. **Online, one visit:** opens the wrapper, waits up to 15 seconds for each service worker to control its document, reads the manifest and installability errors through CDP (`Page.getAppManifest`, `Page.getInstallabilityErrors`), decodes both icons, checks `start_url` opens the same sandbox and frame URL as the visited page (and what the old `/?setup=` one would have opened, fetched outside Chromium), lists both workers' caches, fetches the frame's own origin and the wrapper's from inside the frame (`connect-src 'self'` must allow the first and block the second), runs the smoke check from `q2-apps.js` and reloads, then installs the app (CDP `PWA.install`), sets it to open in its own window (`PWA.changeAppUserSettings`; installed through CDP it opens in a tab otherwise) and launches it (`PWA.launch`), checking `display-mode: standalone` and that it renders.
+2. **Offline, emulated:** `context.setOffline(true)`, then each app's `start_url` in a new page: it must render, the data saved online must be there, a reload must work, and the whole smoke check must pass again from cleared storage (main action, reload, data still there). Chromium's own service worker update checks are not covered by the emulation and still reach the server (listed in the results).
+3. **Host gone:** Chromium is closed, the server (and with it the resolver) stopped, and Chromium started again on the same profile; each installed app is launched with `PWA.launch` and gets the same checks. This is the decisive offline test: nothing can answer.
+4. **Hang** (`hang` run only): after the online visit, the server is stopped and a listener on its port accepts connections and never answers; Chromium is sent there by `--host-resolver-rules`. Times how long the wrapper page and the app take to open, up to 180 seconds each.
+
+It writes `results/q3-<time>/results.md` and `results.json` and one log directory per run.

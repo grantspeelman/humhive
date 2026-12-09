@@ -16,16 +16,18 @@
 //   3. offline, host gone: closes Chromium, stops the server (and with it
 //      the DNS resolver), starts Chromium again on the same profile and
 //      launches the installed app (PWA.launch), with the same checks;
-//   4. optionally (run "hang"): the host answers TCP but never TLS, as a
-//      stand-in for a host that is asleep, and times how long the app takes
-//      to open.
+//   4. runs "hang" and "hang-timeout": the host answers TCP but never TLS,
+//      as a stand-in for a host that is asleep, and times how long the app
+//      takes to open, with the service workers as they are and with a
+//      3-second network timeout.
 //
 // Usage (as root, from spikes/packaging):
-//   node scripts/q3.js [--runs b,a,hang] [--apps quiz-grok,todo-list-claude]
+//   node scripts/q3.js [--runs b,a,hang,hang-timeout] [--apps quiz-grok,todo-list-claude]
 // Writes results/q3-<time>/results.md and results.json.
 'use strict';
 
 const fs = require('fs');
+const https = require('https');
 const net = require('net');
 const path = require('path');
 const h = require('./harness');
@@ -40,14 +42,18 @@ const RUNS = {
   // needs no storage (a quiz) and the one with a vendored library.
   'a': { setup: 'a', tokens: CHOSEN_TOKENS, params: { csp: 'hash' }, label: '(a) + forms, modals, hash-based script-src (control)',
     apps: ['quiz-claude', 'budget-tracker-grok'] },
-  // A host that accepts connections but never answers, for one app.
-  'hang': { setup: 'b', tokens: CHOSEN_TOKENS, params: { csp: 'hash' }, label: '(b), host accepts TCP but never answers TLS',
-    apps: ['budget-tracker-grok'] },
+  // A host that accepts connections but never answers, for one app: the
+  // service workers as they are (network first, cache when the fetch
+  // fails), and with a 3-second network timeout.
+  'hang': { setup: 'b', tokens: CHOSEN_TOKENS, params: { csp: 'hash' }, hang: true,
+    label: '(b), host accepts TCP but never answers TLS', apps: ['budget-tracker-grok'] },
+  'hang-timeout': { setup: 'b', tokens: CHOSEN_TOKENS, params: { csp: 'hash', 'sw-timeout': '3000' }, hang: true,
+    label: '(b), host accepts TCP but never answers TLS; service workers fall back to the cache after 3 s', apps: ['budget-tracker-grok'] },
 };
-const DEFAULT_RUNS = ['b', 'a', 'hang'];
+const DEFAULT_RUNS = ['b', 'a', 'hang', 'hang-timeout'];
 const T = 3000; // per action or expectation
 const SW_WAIT = 15000;
-const HANG_CAP = 60000;
+const HANG_CAP = 180000;
 
 function parseArgs() {
   const out = { runs: DEFAULT_RUNS, apps: null };
@@ -76,7 +82,7 @@ async function main() {
     const apps = args.apps || run.apps || Object.keys(APPS);
     console.log(`== run ${key}: ${run.label}`);
     const logDir = path.join(outDir, 'logs-' + key);
-    results.runs[key] = key === 'hang' ? await runHang(run, apps, logDir) : await runOne(key, run, apps, logDir);
+    results.runs[key] = run.hang ? await runHang(run, apps, logDir) : await runOne(key, run, apps, logDir);
   }
   fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results, null, 2));
   fs.writeFileSync(path.join(outDir, 'results.md'), renderMarkdown(results));
@@ -357,15 +363,31 @@ async function manifestChecks(context, page, url) {
       out.startURLOpens = await p.evaluate(() => ({ sandbox: document.getElementById('app').getAttribute('sandbox'), frameSrc: document.getElementById('app').src }));
       out.startURLSame = out.startURLOpens.sandbox === out.head.sandbox && out.startURLOpens.frameSrc === out.head.frameSrc;
       // What the earlier start_url ("/?setup=b", before the fix) would
-      // have opened.
-      await p.goto(new URL('/?setup=' + new URL(url).searchParams.get('setup'), url).href, { waitUntil: 'load', timeout: 15000 });
-      out.oldStartURLSandbox = await p.evaluate(() => document.getElementById('app').getAttribute('sandbox'));
+      // have opened. Fetched outside Chromium, so no service worker is
+      // registered for it.
+      const html = await fetchText(new URL('/?setup=' + new URL(url).searchParams.get('setup'), url).href);
+      const m = /<iframe[^>]*\ssandbox="([^"]*)"/.exec(html);
+      out.oldStartURLSandbox = m ? m[1] : '?';
     } catch (e) {
       out.startURLError = String(e.message || e).split('\n')[0];
     }
     await p.close();
   }
   return out;
+}
+
+// fetchText gets a page from the server directly, trusting our CA. The
+// mount namespace's resolv.conf sends the lookup to our resolver.
+function fetchText(url) {
+  const ca = fs.readFileSync(path.join(h.MODULE_DIR, '.state', 'ca.pem'));
+  return new Promise((resolve, reject) => {
+    https.get(url, { ca }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve(body));
+    }).on('error', reject);
+  });
 }
 
 // connectChecks: the frame fetches its own origin (connect-src 'self'
@@ -517,9 +539,10 @@ async function offlineVisit(context, run, app, startURL, how) {
 // runHang: online visit and install as in runOne, then the host "sleeps":
 // the server is stopped and a listener on its port accepts TCP and never
 // answers, with Chromium sent there by --host-resolver-rules (the resolver
-// is gone too). Times how long the installed app takes to open.
+// is gone too). Times how long the wrapper page and the app take to open,
+// up to HANG_CAP each.
 async function runHang(run, apps, logDir) {
-  const out = { label: run.label, setup: run.setup, tokens: run.tokens, params: run.params, apps: {} };
+  const out = { label: run.label, setup: run.setup, tokens: run.tokens, params: run.params, hang: true, apps: {} };
   const server = await startApps(logDir);
   let browser = await h.launchBrowser({ spki: server.spki });
   const { spki } = server;
@@ -540,12 +563,14 @@ async function runHang(run, apps, logDir) {
       const page = await browser.context.newPage();
       const t0 = Date.now();
       try {
+        o.hang = {};
         await page.goto(o.online.startURL, { waitUntil: 'commit', timeout: HANG_CAP });
+        o.hang.wrapperMs = Date.now() - t0;
         const f = await appFrame(page, HANG_CAP);
         await f.waitForSelector(spec.ready, { state: 'visible', timeout: HANG_CAP });
-        o.hang = { opens: true, ms: Date.now() - t0 };
+        Object.assign(o.hang, { opens: true, ms: Date.now() - t0 });
       } catch (e) {
-        o.hang = { opens: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0].slice(0, 200) };
+        Object.assign(o.hang, { opens: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0].slice(0, 200) });
       }
       o.hang.connections = sockets.length;
       console.log(`  hang ${app}: ${JSON.stringify(o.hang)}`);
@@ -592,10 +617,11 @@ function renderMarkdown(results) {
   for (const [key, r] of Object.entries(results.runs)) {
     const apps = Object.values(r.apps);
     L.push(`## ${r.label}`, '', `Chromium ${r.browserVersion}`, '');
-    if (key === 'hang') {
-      L.push('| App | Installed | Opens with the host hanging | Time | Connections accepted |', '| --- | --- | --- | --- | --- |');
+    if (r.hang) {
+      L.push('| App | Installed | Opens with the host hanging | Wrapper page committed after | App rendered after | Connections accepted |', '| --- | --- | --- | --- | --- | --- |');
       for (const o of apps) {
-        L.push(`| ${o.app} | ${o.online.install && o.online.install.installed ? 'yes' : 'no'} | ${o.hang.opens ? 'yes' : '**no**'} | ${(o.hang.ms / 1000).toFixed(1)} s | ${o.hang.connections} |`);
+        const sec = (ms) => (ms === undefined ? '–' : (ms / 1000).toFixed(1) + ' s');
+        L.push(`| ${o.app} | ${o.online.install && o.online.install.installed ? 'yes' : 'no'} | ${o.hang.opens ? 'yes' : '**no**'} | ${sec(o.hang.wrapperMs)} | ${o.hang.opens ? sec(o.hang.ms) : 'gave up at ' + sec(o.hang.ms)} | ${o.hang.connections} |`);
         if (o.hang.error) L.push('', `${o.app}: ${esc(o.hang.error)}`);
       }
       L.push('');

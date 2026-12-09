@@ -471,7 +471,8 @@ func withQuery(p, rawQuery string) string {
 //     style and icons. In setup (a) also the app document and its vendored
 //     files, which sit on the wrapper's host (whether the worker may serve
 //     them to the opaque-origin frame is what the control checks).
-//   - The frame's, setup (b): the app document and its vendored files.
+//   - The frame's, setup (b): the app document, the injected script that
+//     registers the worker, and the app's vendored files.
 func (s *server) precacheList(a *app, fs frameSetup, rawQuery string, wrapperHost bool) []string {
 	var out []string
 	vendored := func(prefix string) {
@@ -494,14 +495,15 @@ func (s *server) precacheList(a *app, fs frameSetup, rawQuery string, wrapperHos
 		}
 		return out
 	}
-	out = append(out, withQuery("/", rawQuery))
+	out = append(out, withQuery("/", rawQuery), "/__snug/app-sw-register.js")
 	vendored("/")
 	return out
 }
 
 // serveServiceWorker serves a service worker script with its precache list
-// filled in (the "__PRECACHE__" placeholder), as the store would generate
-// it at upload.
+// and network timeout filled in (the "__PRECACHE__" and
+// "__NETWORK_TIMEOUT_MS__" placeholders), as the store would generate it at
+// upload.
 func (s *server) serveServiceWorker(w http.ResponseWriter, r *http.Request, a *app, name string, wrapperHost bool) {
 	fs, err := parseSetup(r)
 	// The frame host only serves setup (b).
@@ -514,9 +516,21 @@ func (s *server) serveServiceWorker(w http.ResponseWriter, r *http.Request, a *a
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// sw-timeout=<ms>: fall back to the cache when the network has not
+	// answered by then (a variant tried in Q3; 0, the default, waits for
+	// the fetch to fail).
+	timeout := 0
+	if v := r.URL.Query().Get("sw-timeout"); v != "" {
+		if timeout, err = strconv.Atoi(v); err != nil || timeout < 0 || timeout > 60000 {
+			http.Error(w, "sw-timeout must be 0 to 60000 (ms)", http.StatusBadRequest)
+			return
+		}
+	}
 	list, _ := json.Marshal(s.precacheList(a, fs, r.URL.RawQuery, wrapperHost))
+	b = bytes.Replace(b, []byte("__PRECACHE__"), list, 1)
+	b = bytes.Replace(b, []byte("__NETWORK_TIMEOUT_MS__"), []byte(strconv.Itoa(timeout)), 1)
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Write(bytes.Replace(b, []byte("__PRECACHE__"), list, 1))
+	w.Write(b)
 }
 
 func serveStatic(w http.ResponseWriter, name, contentType string) {
