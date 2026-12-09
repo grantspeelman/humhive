@@ -60,6 +60,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
   - **(a) Opaque origin:** no `allow-same-origin`, frame served from the wrapper's host.
   - **(b) Separate origin:** `allow-same-origin`, with the frame on a different origin from the wrapper but the same site (for example `budget-app.spike.test`). The second origin could instead be a second port on the same node, as in the step 6 fallback (see the setup (a) row under "If a question fails").
 - The variants show what each token is needed for. `print()`, like `alert` and `confirm`, needs `allow-modals`.
+- **Update after Q4 (9 Dec 2026):** `allow-forms` and `allow-modals` are now granted (see the [Q4 results](results/q4-chromium.md#decisions) and the decisions in BRAINSTORM.md), so Q2 runs with them in both setups. The token-variant runs become a check that nothing new gets out, not an open question.
 - `allow-downloads` is not used. Apps that offer a backup hand their data to the wrapper (`postMessage`), which saves it as a `.json` file; restore uses a file picker in the app. The wrapper's backup rules:
   - It accepts a message only when `event.source` is the app frame's window. The origin alone is not enough: it is `"null"` in setup (a). In setup (b) `event.origin` must also equal the frame's origin.
   - The payload must parse as JSON and be under a size limit.
@@ -69,7 +70,7 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 - **Why and trade-offs:**
   - A download cannot reach the internet, but `allow-downloads` would let a bad app drop any file on the device (for example a fake installer). So only the wrapper saves, and only checked JSON.
   - The backup is an unencrypted copy that may sync to iCloud Drive or Google Drive, so the help text says "Your backup file isn't protected; keep it somewhere private."
-  - A crafted backup restored into an app that does not escape text can inject script, but only within that app's origin, where the CSP should stop it sending data out once question 4 passes.
+  - A crafted backup restored into an app that does not escape text can inject script, but only within that app's origin, where the CSP and sandbox stop it loading anything from, or sending anything to, the internet, though it could still leak data through WebRTC or host-name lookups (see the [Q4 results](results/q4-chromium.md)).
 
 **Injected into the wrapper:**
 
@@ -126,10 +127,10 @@ Both the app and the wrapper are also served with `Origin-Agent-Cluster: ?1`.
 | Hard cases (Tailwind Play, Babel, esm.sh) are common | Choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps |
 | Setup (a) breaks storage, the service worker or `connect-src 'self'` | Use setup (b): each app needs two origins (wrapper and frame), which the step 6 spike must provide |
 | Setup (b) leaks storage between apps or wrapper and frame | Rethink the wrapper; origin isolation in the threat table is not yet met |
-| Apps need `allow-forms` or `allow-modals` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion |
+| Apps need `allow-forms` or `allow-modals` | Allow the token if the malicious tests show it opens no way out; otherwise the affected apps are blocked with a suggestion. Outcome: see the [Q4 decisions](results/q4-chromium.md#decisions); both were allowed, `allow-forms` although it adds a route to the host-name leak |
 | The wrapper cannot save a backup file from an iPhone home-screen app, directly or by the fallback | Backup is desktop-only for now |
 | In setup (b), no service worker controls the frame or its vendored files (the wrapper's is not expected to, so the frame's own is tested) | The offline promise for laptop hosts is weakened; step 7 and "Static apps keep working offline" change |
-| A channel cannot be blocked (WebRTC is the likely one) | The threat row "A static app sends what you type to an outside server" and the note that the CSP stops a malicious app sending data out (Security model) change. Mitigations to weigh: an upload check that flags the API, rejecting such apps, or CSP `webrtc 'block'` (support is currently unlikely; the spike checks it) |
+| A channel cannot be blocked (WebRTC is the likely one) | The threat row "A static app sends what you type to an outside server" and the note that the CSP stops a malicious app sending data out (Security model) change. Mitigations to weigh: an upload check that flags the API, rejecting such apps, or CSP `webrtc 'block'` (support is currently unlikely; the spike checks it). Outcome: see the [Q4 decisions](results/q4-chromium.md#decisions) |
 
 ## Outputs
 

@@ -164,3 +164,13 @@ The design decision is the user's to make; this spike only shows the gap is real
   - Whether the save works without user activation in the top page, and on an iPhone home-screen app, is for the backup part of the spike.
 - **For question 2:** in setup (a), Chromium logs "The page requested an origin-keyed agent cluster using the Origin-Agent-Cluster header, but could not be origin-keyed since the origin … had previously been placed in a site-keyed agent cluster" for the app document. It changed no Q4 result, but Q2 should check what it means for isolation in (a).
 - **Certificates:** service workers register on both origins only because the leaf certificates are trusted by their SPKI hashes (`--ignore-certificate-errors-spki-list`); with Playwright's `ignoreHTTPSErrors` they fail with "An SSL certificate error occurred when fetching the script".
+
+## Decisions
+
+9 Dec 2026: decided by the user, following the recommendations above, plus one that follows from the evidence:
+
+- **The leaks are handled in two ways.** (a) An upload check flags apps that use WebRTC (`RTCPeerConnection` and similar) or the resource hints `dns-prefetch` and `preconnect`, plus `prefetch` and `prerender` as a precaution (`prefetch` was blocked by `default-src` here; `prerender` was not tested). It catches apps that do this openly, not deliberately hidden code (host names built at run time), and not the other host-name routes (frame navigations, meta refresh, form posts, tapped links), which use no resource hint. The suggestion above to also flag any outside URL in the file (beyond the library allowlist, which covers CDN scripts only) was not part of the decision and is still open. (b) The promise is reworded to say plainly that a deliberately malicious app could still leak data through these routes, in small pieces (each piece up to about 250 characters), but as many as it likes. Network-level controls, such as the store's devices resolving only the tailnet and known names, stay a later option, not v1; they would apply to all browsing on those devices, and would stop the host-name leak and WebRTC by name but not WebRTC to an IP address (untested).
+- **`allow-forms` is allowed** in the app frame: 10 of the 15 sample apps need it, and it adds a route to the host-name leak but no new kind of channel.
+- **`allow-modals` is also allowed**, because this run found it opens no channel and 7 of the 15 sample apps need it to delete and print. This followed from the evidence rather than a separate choice by the user, who can revisit it.
+
+iPhone Safari still has to confirm both tokens. BRAINSTORM.md's Security model and decisions table record the change.

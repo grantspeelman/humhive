@@ -82,8 +82,11 @@ so strangers can't even find them, let alone attack them.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
   them public.
-- **Apps can't phone home.** Every app is served with a strict security policy and runs
-  in a sandboxed frame, so what you type stays with you.
+- **Apps are locked down.** Every app is served with a strict security policy and runs
+  in a sandboxed frame, so it can't load anything from, or send anything to, the
+  internet. A deliberately malicious app could still leak data in small pieces that can
+  add up, through a couple of browser features (WebRTC and web address lookups), and the
+  store flags apps that openly use them.
 - **Apps can't snoop on each other.** Each app gets its own private address, so its saved
   data is walled off from the others.
 - **No surprise dependencies.** Libraries from the internet come only from an approved

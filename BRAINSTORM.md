@@ -80,7 +80,7 @@ The tailnet stops strangers reaching an app; the remaining protections limit wha
 | Threat | What stops it |
 | --- | --- |
 | Strangers on the internet find and attack an app | Apps are only reachable on the tailnet; no public ports |
-| A static app sends what you type to an outside server | Strict Content-Security-Policy on every app: `connect-src 'self'`, no external scripts |
+| A static app sends what you type to an outside server | Mostly stopped: a strict Content-Security-Policy on every app (`connect-src 'self'`, no external scripts) and the sandboxed frame block every request, load, pop-up and top-page navigation tested in Chromium (iPhone Safari still to test; three channels could not be observed). Not fully preventable: a deliberately malicious app could still leak data through WebRTC or host-name lookups, in small pieces (each piece up to about 250 characters), but as many as it likes, which nothing the store can set on the page blocks. The upload check flags apps that use WebRTC or resource hints; it catches apps that do this openly, not deliberately hidden code (host names built at run time), and not the other host-name routes (frame navigations, meta refresh, form posts, tapped links), which use no resource hint ([Q4 results](docs/spikes/results/q4-chromium.md)) |
 | One app reads another app's saved data | Each app on its own hostname, so the browser isolates its storage |
 | A backend app leaks data or calls home | Runs in a Docker sbx microVM with deny-by-default outbound traffic |
 | A backend app attacks the host or other apps | sbx hypervisor boundary; sandboxes cannot reach each other or the host network |
@@ -88,7 +88,7 @@ The tailnet stops strangers reaching an app; the remaining protections limit wha
 | A bad app drops a harmful file on the device | No `allow-downloads` on the app frame; only the wrapper saves backups (its rules are in the [packaging plan](docs/spikes/packaging.md)) |
 | A malicious app imitates a login page | Not fully preventable; the store never asks for passwords, and the upload check flags forms that post elsewhere |
 
-**If a user's AI assistant account is compromised:** an attacker could get a malicious app built and dropped in. The CSP stops it sending data out, origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risk is misleading content inside that one app.
+**If a user's AI assistant account is compromised:** an attacker could get a malicious app built and dropped in. The CSP and sandbox stop it loading anything from, or sending anything to, the internet, though it could still leak data through WebRTC or host-name lookups (see the threat table); origin isolation stops it reading other apps, and the user sees any request for internet access as a question before it deploys. The remaining risks are misleading content inside that one app and those leaks.
 
 ## Supply chain
 
@@ -103,7 +103,7 @@ The agent never picks dependencies freely: it builds from a small set of approve
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
 
-**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests; browser storage only, with backup only through the store's wrapper; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
+**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Snugcubby's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests, no WebRTC and no resource hints (such as `dns-prefetch` or `preconnect`); browser storage only, with backup only through the store's wrapper; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
 
 ## UX principles
 
@@ -302,7 +302,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Snugcubby | Desktop build | The shell-only features |
 | Mock services (Go) | The mocks behave as their control API promises | Unit tests | 100% statements and branches |
 
-The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing its attempt to send data out is blocked.
+The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing that its attempts to send data out are blocked wherever the CSP and sandbox can block them (WebRTC and host-name lookups are known gaps; see the Security model).
 
 Spike code (under `spikes/`) is throwaway and outside the 100% rule; it is never part of the store.
 
@@ -343,7 +343,7 @@ Feature: Add an app
 
 ## Decisions and next steps
 
-Eight design questions are settled; the first build is the drop page and its checks, after the packaging and per-app address spikes (steps 5 and 6) and the build skill.
+Ten design questions are settled; the first build is the drop page and its checks, after the packaging and per-app address spikes (steps 5 and 6) and the build skill.
 
 | Question | Decision |
 | --- | --- |
@@ -354,6 +354,8 @@ Eight design questions are settled; the first build is the drop page and its che
 | CDN allowlist | Measure what real apps from claude.ai, ChatGPT and Grok load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
 | App data | Browser storage only in v1: each device keeps its own copy, no sync. Backups are a JSON export saved through the store's wrapper, restored from a file (saving from an iPhone home-screen app still to be tested; wrapper rules in the [packaging plan](docs/spikes/packaging.md)) |
 | Deploy paths | Pull or inside the tailnet only; no public endpoint |
+| Leaks the CSP and sandbox cannot block | WebRTC and host-name lookups can still get data out, in small pieces (each piece up to about 250 characters), but as many as the app likes, despite the CSP and sandbox ([Q4 results](docs/spikes/results/q4-chromium.md)). v1 flags at upload apps that use WebRTC (`RTCPeerConnection` and similar) or the resource hints `dns-prefetch` and `preconnect`, plus `prefetch` and `prerender` as a precaution (`prefetch` was blocked by `default-src`; `prerender` was not tested). The check catches apps that do this openly, not deliberately hidden code (host names built at run time), and not the other host-name routes (frame navigations, meta refresh, form posts, tapped links), which use no resource hint. The promise says plainly that a deliberately malicious app could still leak data this way. Network-level controls come later |
+| App frame sandbox tokens | `allow-scripts`, `allow-forms` (10 of 15 sample apps need it) and `allow-modals` (7 of 15 need it for delete and print), plus `allow-same-origin` only if Q2 chooses setup (b). `allow-modals` follows from the Q4 evidence that it opens no way out and can be revisited; Q4 found `allow-forms` adds a route to the host-name leak but no new kind of channel. iPhone Safari still to confirm |
 | First build | The drop page and its checks |
 
 **Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
@@ -361,8 +363,10 @@ Eight design questions are settled; the first build is the drop page and its che
 - [ ] Spike packaging (step 5): test real apps from claude.ai, ChatGPT and Grok under the CSP and sandboxed frame, and collect the CDN libraries they load to set the first allowlist ([plan](docs/spikes/packaging.md); [static findings](docs/spikes/sample-apps-findings.md))
 - [ ] Write the build skill and starter HTML file from the packaging spike's findings (approved library list, CSP, sandbox limits)
 - [ ] Spike a tailnet node per app (step 6, plan to follow; may need two origins per app): a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app; include the step 2 check that MagicDNS and HTTPS certificates are on
+- [ ] Decide whether the upload check also flags any outside URL in a static app's file, as the [Q4 results](docs/spikes/results/q4-chromium.md) suggest; the library allowlist covers CDN scripts only
 - [ ] Build the drop page: upload, naming, icon, CSP headers and a tailnet node per app
 - [ ] Mock up the "this app was blocked" screen and its paste-back-to-the-assistant suggestion
 - [ ] Prototype the one-install setup and QR phone onboarding, including how a user adds the build skill to claude.ai
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
+- [ ] Later: network-level controls against the WebRTC and host-name leaks, such as the store's devices resolving only the tailnet and known names; this would apply to all browsing on those devices, and would stop the host-name leak and WebRTC by name but not WebRTC to an IP address (untested) ([Q4 results](docs/spikes/results/q4-chromium.md))
 - [ ] Later: agent deploy skill (pushes apps for the store to pull; separate from the build skills), backend tier in sbx with its own build skill and stack templates, data sync
