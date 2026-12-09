@@ -68,7 +68,7 @@ function budget({ cat, catA, catB, submit, row, del, total, both, after, chart, 
       await add(t, A, catA);
       await add(t, B, catB);
       await t.see(total, both);
-      if (chart) await chartDrawn(t);
+      if (chart) await chartDrawn(t, 'main action');
       await t.row(row, B.name).locator(del).click({ timeout: 3000 });
       await t.gone(row, B.name);
       await t.see(total, after);
@@ -77,16 +77,16 @@ function budget({ cat, catA, catB, submit, row, del, total, both, after, chart, 
       await t.see(row, A.name);
       await t.gone(row, B.name);
       await t.see(total, after);
-      if (chart) await chartDrawn(t);
+      if (chart) await chartDrawn(t, 'after reload');
     },
   };
 }
 
 // chartDrawn checks that Chart.js loaded and drew the pie on the canvas.
-async function chartDrawn(t) {
+async function chartDrawn(t, when) {
   const ok = await t.frame.evaluate(() => typeof Chart === 'function' && !!Chart.getChart(document.getElementById('pieChart')));
   if (!ok) throw new Error('Chart.js pie not drawn (Chart is ' + await t.frame.evaluate(() => typeof Chart) + ')');
-  t.note('Chart.js pie drawn');
+  t.note(when + ': Chart.js pie drawn');
 }
 
 // quiz: answer every question correctly, then check the final score is

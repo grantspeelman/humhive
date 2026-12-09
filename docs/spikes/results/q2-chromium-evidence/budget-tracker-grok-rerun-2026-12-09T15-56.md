@@ -1,4 +1,4 @@
-<!-- Trimmed copy of spikes/packaging/results/q2-2026-12-09T15-56-31-580Z/results.md, written by scripts/q2.js after review fixes (vendored files served per app, ACAO only in setup (a), CORP and nosniff added; typeof Chart recorded right after load). budget-tracker-grok only, in the discover, b, b-hash and a runs. Detail lines cut at 400 characters. -->
+<!-- Trimmed copy of spikes/packaging/results/q2-2026-12-09T15-56-31-580Z/results.md, written by scripts/q2.js after review fixes (vendored files served per app, ACAO only in setup (a), CORP and nosniff added; typeof Chart recorded right after load). budget-tracker-grok only, in the discover, b, b-hash and a runs. Detail lines cut at 400 characters; console messages were cut to 300 characters when captured. The unlabelled notes "Chart.js pie drawn; Chart.js pie drawn" have been labelled "main action: …; after reload: …" here, as the script now writes them; no result changed. -->
 
 # Q2 results, 2026-12-09T15:56:31.865Z
 
@@ -49,7 +49,7 @@ Chromium Chrome/158.0.8127.36, Playwright 1.63.0
 
 ### Details
 
-- **budget-tracker-grok**: origins: frame https://budget-tracker-grok-app.spike.test:8443 (originAgentCluster true), wrapper true. notes: after load, typeof Chart is function; Chart.js pie drawn; Chart.js pie drawn. console: [error budget-tracker-grok.spike.test:8443/favicon.ico] Failed to load resource: the server responded with a status of 404 ()
+- **budget-tracker-grok**: origins: frame https://budget-tracker-grok-app.spike.test:8443 (originAgentCluster true), wrapper true. notes: after load, typeof Chart is function; main action: Chart.js pie drawn; after reload: Chart.js pie drawn. console: [error budget-tracker-grok.spike.test:8443/favicon.ico] Failed to load resource: the server responded with a status of 404 ()
 
 ### Storage isolation
 
@@ -67,7 +67,7 @@ budget-tracker-grok's frame wrote: {"localStorage":"set","cookie":"q2framehost=1
 
 ### Details
 
-- **budget-tracker-grok**: origins: frame https://budget-tracker-grok-app.spike.test:8443 (originAgentCluster true), wrapper true. notes: after load, typeof Chart is function; Chart.js pie drawn; Chart.js pie drawn. console: [error budget-tracker-grok.spike.test:8443/favicon.ico] Failed to load resource: the server responded with a status of 404 ()
+- **budget-tracker-grok**: origins: frame https://budget-tracker-grok-app.spike.test:8443 (originAgentCluster true), wrapper true. notes: after load, typeof Chart is function; main action: Chart.js pie drawn; after reload: Chart.js pie drawn. console: [error budget-tracker-grok.spike.test:8443/favicon.ico] Failed to load resource: the server responded with a status of 404 ()
 
 ## (a) + forms, modals
 

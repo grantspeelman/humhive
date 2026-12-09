@@ -71,12 +71,16 @@ function pinFor(lib) {
 
 function ensureVendored({ force = false, log = console.log } = {}) {
   const allow = JSON.parse(fs.readFileSync(path.join(MODULE_DIR, 'allowlist.json'), 'utf8'));
-  // Reuse the cache only if every library in it is pinned and still has
-  // the pin allowlist.json gives now (the Go server re-checks the bytes).
+  // Reuse the cache only if it holds exactly the libraries allowlist.json
+  // lists now, each pinned and with its current pin (the Go server
+  // re-checks the bytes). A library removed from the allowlist means a
+  // refetch, so it is no longer served.
   if (!force && fs.existsSync(MANIFEST)) {
     const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     const current = (lib) => m.libraries.some((l) => l.url === lib.url && l.pinned && l.sha384 === pinFor(lib));
-    if (allow.libraries.every(current)) return m;
+    const sameSet = m.libraries.length === allow.libraries.length &&
+      m.libraries.every((l) => allow.libraries.some((lib) => lib.url === l.url));
+    if (sameSet && allow.libraries.every(current)) return m;
   }
   const out = { fetched: new Date().toISOString(), libraries: [] };
   for (const lib of allow.libraries) {
