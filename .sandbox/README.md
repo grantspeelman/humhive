@@ -354,8 +354,12 @@ allow. This kit allows:
 - `release-assets.githubusercontent.com` (443): GitHub's release downloads
   redirect here; mise installs lefthook from its GitHub release (checksum and
   GitHub attestation recorded in `mise.lock`). `mise install --locked` checks
-  the download against the pinned SHA-256 and doesn't re-run the attestation
-  check (mise's `locked_verify_provenance` is off by default).
+  the download against the pinned SHA-256. On mise 2026.10.10 it didn't
+  re-run the attestation check (`locked_verify_provenance` is off by
+  default), but that is unconfirmed on the pinned 2026.12.2, where `--locked`
+  did run a Sigstore check for `npm:playwright`. If lefthook's attestation
+  check runs, it may need `tuf-repo.github.com:443`. That host is not
+  allowed; add it only if `sbx policy log` shows it blocked.
 - `registry.npmjs.org` (443): mise installs Playwright from here, checked
   against the integrity hashes in `.mise/locks/`, and
   `spikes/packaging/scripts/vendor.js` fetches npm tarballs, checking them
@@ -405,12 +409,16 @@ sbx policy allow network --sandbox humhive registry.example.com   # this sandbox
 sbx policy allow network registry.example.com                          # every sandbox
 ```
 
-Or add the host to `runtime.allow` in `.sandbox/humhive/humhive.yaml`, so
-it's reviewed and shared with the repo; that takes a new sandbox: an existing
-one keeps the kit it was created with, so run `.sandbox/start.sh --reset` to
-apply a changed allowlist. Rules scoped
-to a sandbox go when it's removed. A deny rule beats any allow, a kit's
-included. Hostname rules match the name a connection gives (TLS SNI or HTTP
+The `--sandbox` form applies to a running sandbox without a reset, so it is
+the cheaper way to test a single host. But `runtime.allow` in
+`.sandbox/humhive/humhive.yaml` stays the source of truth, so it's reviewed
+and shared with the repo: anything added with `sbx policy allow` must also go
+in the kit, or it is lost when the sandbox is recreated (rules scoped to a
+sandbox go when it's removed). A changed kit takes a new sandbox, since an
+existing one keeps the kit it was created with. `.sandbox/start.sh --reset`
+recreates it, but that hasn't been tried against real sbx yet. A plain
+`start.sh` after a kit change prompts to recreate (default no); it only warns
+when there is no terminal. A deny rule beats any allow, a kit's included. Hostname rules match the name a connection gives (TLS SNI or HTTP
 `Host`), so a denied host sharing an IP with an allowed one can still be
 reached.
 
@@ -464,9 +472,10 @@ worked end to end: it created the sandbox with both kits, stored the token
 from `gh.env` through `--command` and attached Claude; the smoke test then
 passed with `git identity set` (so `git-identity@1` works from the mixin);
 and under herdr the pane showed as Claude with `HERDR_AGENT` set. That run
-predates this repo's mise, Node and Playwright additions, and nothing here
-records them being run in a real sandbox, only in CI (plain Docker, see
-below). Not tried yet:
+predates this repo's mise, Node and Playwright additions. A later real start
+with mise 2026.12.2 failed first on the Sigstore host (now allowed in this
+PR); that start has not yet been confirmed to complete, and the additions
+are otherwise checked only in CI (plain Docker, see below). Not tried yet:
 `start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
 `sbx kit validate --offline`, and copilot (or another agent with its own
 `github` credential) together with the `-github` kit.

@@ -61,9 +61,11 @@ capabilities:
           # the agent should use the pre-installed browsers.
           - cdn.playwright.dev:443
           # GitHub's release downloads (mise's lefthook) redirect here. mise's
-          # --locked install checks lefthook against the SHA-256 in mise.lock
-          # and doesn't run the GitHub attestation check
-          # (locked_verify_provenance is off by default).
+          # --locked install checks lefthook against the SHA-256 in mise.lock.
+          # On mise 2026.10.10 it didn't run the GitHub attestation check
+          # (locked_verify_provenance is off by default); unconfirmed on
+          # 2026.12.2. If it runs, it may need tuf-repo.github.com:443, which
+          # is not allowed; add only if `sbx policy log` shows it blocked.
           - release-assets.githubusercontent.com:443
           # npm packages: mise installs Playwright from here (checked against
           # the integrity hashes in .mise/locks/), and
