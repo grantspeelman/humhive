@@ -13,10 +13,15 @@ srv="$(mktemp -d)"
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXIT
 
+# Playwright serves ffmpeg from cdn.playwright.dev/dbazure/download/playwright/
+# but, with PLAYWRIGHT_DOWNLOAD_HOST set, asks the host for plain /builds/...
+# paths. So each zip is fetched from its listed CDN path and stored without
+# that prefix.
 while read -r sum path; do
-    mkdir -p "$srv/$(dirname "$path")"
-    curl -fsSL --retry 5 -o "$srv/$path" "https://cdn.playwright.dev/$path"
-    echo "$sum  $srv/$path" | sha256sum -c -
+    local_path="${path#dbazure/download/playwright/}"
+    mkdir -p "$srv/$(dirname "$local_path")"
+    curl -fsSL --retry 5 -o "$srv/$local_path" "https://cdn.playwright.dev/$path"
+    echo "$sum  $srv/$local_path" | sha256sum -c -
 done < "$here/browsers-$arch.sha256"
 
 node -e '
