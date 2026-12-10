@@ -186,8 +186,8 @@ sbx exec humhive bash -c 'cd "$WORKSPACE_DIR" && .sandbox/smoke-test.sh'
 ```
 
 First-run checklist: after the first real sandbox start, check
-`sbx policy log` for 403s from mise and add any host it needs (only what
-the log shows; the allowlist isn't widened ahead of time).
+`sbx policy log` for blocked hosts (see [Network policy](#network-policy)) and
+add only what the log shows; the allowlist isn't widened ahead of time.
 
 - **Commit identity:** the kit asks sbx (`git-identity@1`) to give the agent
   your host's `git config user.name` and `user.email`, so commits are yours.
@@ -355,16 +355,15 @@ allow. This kit allows:
   redirect here; mise installs lefthook from its GitHub release (checksum and
   GitHub attestation recorded in `mise.lock`). `mise install --locked` checks
   the download against the pinned SHA-256 and doesn't re-run the attestation
-  check (mise's `locked_verify_provenance` is off by default), so no Sigstore
-  host is allowed. Observed with mise 2026.10.10 (the image pins 2026.12.2, so
-  this is unchecked on the pinned version): only `github.com` (then its
-  redirect target) is contacted, plus a best-effort install-count POST to
-  `mise-versions.jdx.dev`, which isn't allowed. Blocking it is believed
-  harmless but isn't confirmed.
+  check (mise's `locked_verify_provenance` is off by default).
 - `registry.npmjs.org` (443): mise installs Playwright from here, checked
   against the integrity hashes in `.mise/locks/`, and
   `spikes/packaging/scripts/vendor.js` fetches npm tarballs, checking them
   against the registry's sha512 and its own pins.
+- `tuf-repo-cdn.sigstore.dev` (443): mise 2026.12.2 verifies the npm
+  provenance of `npm:playwright` against Sigstore's public trust root (TUF),
+  read-only. Without it `mise install --locked` fails with "npm provenance for
+  playwright@1.63.0 did not verify: Trust root error: TUF error".
 - `nodejs.org` (443): mise downloads Node's tarball, checked against the
   SHA-256 in `mise.lock`.
 - `cdn.playwright.dev` (443): `install-browsers.sh` downloads Chromium, its
@@ -392,11 +391,12 @@ are fetched when the sandbox starts, which is why `dl.google.com`,
 `release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org` and
 `cdn.playwright.dev` are above.
 
-What mise's installs were seen to contact, with mise 2026.10.10: `dl.google.com`
-(Go), `github.com` and `api.github.com` (lefthook), `nodejs.org` (Node), and
-`mise-versions.jdx.dev`, which is blocked and believed harmless. The image
-pins mise 2026.12.2, which hasn't been observed, so check `sbx policy log` on
-the first start.
+Observed on a real sandbox start (sbx v0.54.1, mise 2026.12.2): the npm
+provenance check needs `tuf-repo-cdn.sigstore.dev`, now allowed.
+`raw.githubusercontent.com:443` was also seen blocked once; the cause is
+unknown and it is not allowed. Check `sbx policy log` after the first start.
+CI runs on an open network, so it can't catch a missing host like this; only a
+start inside the deny-all sandbox does.
 
 If something is blocked (`sbx policy log` shows it), widen the policy:
 
@@ -406,7 +406,9 @@ sbx policy allow network registry.example.com                          # every s
 ```
 
 Or add the host to `runtime.allow` in `.sandbox/humhive/humhive.yaml`, so
-it's reviewed and shared with the repo; that takes a new sandbox. Rules scoped
+it's reviewed and shared with the repo; that takes a new sandbox: an existing
+one keeps the kit it was created with, so run `.sandbox/start.sh --reset` to
+apply a changed allowlist. Rules scoped
 to a sandbox go when it's removed. A deny rule beats any allow, a kit's
 included. Hostname rules match the name a connection gives (TLS SNI or HTTP
 `Host`), so a denied host sharing an IP with an allowed one can still be

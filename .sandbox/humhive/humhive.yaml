@@ -47,10 +47,7 @@ capabilities:
           # Source tarballs (gh, package managers fetching from GitHub).
           - codeload.github.com:443
           # mise installs Go (go.dev's release files live here), at the
-          # checksum in mise.lock. Observed in mise's installs (2026.10.10):
-          # dl.google.com, github.com, api.github.com, nodejs.org, and
-          # mise-versions.jdx.dev (blocked, believed harmless). The image pins
-          # 2026.12.2, so check `sbx policy log` on the first start.
+          # checksum in mise.lock.
           - dl.google.com:443
           # mise installs Node (nodejs.org/dist tarballs), at the checksum in
           # mise.lock.
@@ -65,17 +62,16 @@ capabilities:
           - cdn.playwright.dev:443
           # GitHub's release downloads (mise's lefthook) redirect here. mise's
           # --locked install checks lefthook against the SHA-256 in mise.lock
-          # and doesn't run the attestation check (locked_verify_provenance
-          # is off by default), so no Sigstore host is needed.
-          # Observed with mise 2026.10.10; the image pins 2026.12.2, so this is
-          # unchecked there. mise's install-count POST to mise-versions.jdx.dev
-          # is blocked, believed harmless but not confirmed. After the first
-          # real start, check `sbx policy log` for mise 403s.
+          # and doesn't run the GitHub attestation check
+          # (locked_verify_provenance is off by default).
           - release-assets.githubusercontent.com:443
           # npm packages: mise installs Playwright from here (checked against
           # the integrity hashes in .mise/locks/), and
           # spikes/packaging/scripts/vendor.js fetches libraries.
           - registry.npmjs.org:443
+          # mise 2026.12.2 verifies the npm provenance of npm:playwright
+          # against Sigstore's public trust root (TUF), read-only.
+          - tuf-repo-cdn.sigstore.dev:443
           # Claude Code's telemetry. Allowing it lets the telemetry out;
           # blocking it is harmless. See ../README.md to disable it instead.
           - http-intake.logs.us5.datadoghq.com:443
