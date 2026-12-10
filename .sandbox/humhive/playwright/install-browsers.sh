@@ -1,0 +1,50 @@
+#!/bin/bash
+# Build-time helper for humhive.dockerfile (not copied into the overlay).
+#   install-browsers.sh <arch> <playwright-dir> <browsers-dir>
+# Downloads the zips listed in browsers-<arch>.sha256 from cdn.playwright.dev,
+# checks each SHA-256, serves them from a throwaway local server and has
+# `playwright install chromium` fetch them from there, so what gets unpacked
+# is exactly what was checked. Needs node on PATH.
+set -euo pipefail
+
+arch=$1 pwdir=$2 browsers=$3
+here="$(cd "$(dirname "$0")" && pwd)"
+srv="$(mktemp -d)"
+server=""
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXIT
+
+while read -r sum path; do
+    mkdir -p "$srv/$(dirname "$path")"
+    curl -fsSL --retry 5 -o "$srv/$path" "https://cdn.playwright.dev/$path"
+    echo "$sum  $srv/$path" | sha256sum -c -
+done < "$here/browsers-$arch.sha256"
+
+node -e '
+const fs = require("fs"), http = require("http"), path = require("path");
+const root = path.resolve(process.argv[1]);
+http.createServer((req, res) => {
+  const f = path.join(root, path.posix.normalize("/" + req.url.split("?")[0]));
+  let body;
+  try {
+    if (!f.startsWith(root + path.sep) || !fs.statSync(f).isFile()) throw new Error("not a file");
+    body = fs.readFileSync(f);
+  } catch (e) { res.statusCode = 404; return res.end(); }
+  res.end(body);
+}).listen(0, "127.0.0.1", function () {
+  fs.writeFileSync(process.argv[2], String(this.address().port));
+});
+' "$srv" "$srv.port" &
+server=$!
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv" "$srv.port"' EXIT
+for _ in $(seq 1 50); do
+    [ -s "$srv.port" ] && break
+    sleep 0.2
+done
+[ -s "$srv.port" ] || { echo "local server didn't start" >&2; exit 1; }
+port="$(cat "$srv.port")"
+
+# Any request that isn't in the checked set fails with a 404 rather than
+# going to the internet. NO_PROXY keeps loopback off any build-environment proxy.
+NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
+PLAYWRIGHT_DOWNLOAD_HOST="http://127.0.0.1:$port" PLAYWRIGHT_BROWSERS_PATH="$browsers" \
+    "$pwdir/node_modules/.bin/playwright" install chromium

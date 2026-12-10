@@ -1,0 +1,38 @@
+#!/bin/sh
+# Stands in for go, gofmt and lefthook (symlinks to this file in
+# /usr/local/bin): runs the tool of the name it was called by through mise,
+# which picks the version from the mise.toml of the current directory. A
+# mixin can't change the workload's PATH or activate mise in the agent's
+# shell, so this is how the pinned tools get on PATH, for git hooks too.
+# It finds the binary with `mise which`; if that fails it runs
+# `mise install --locked --yes` (needs the hosts in the kit's network policy)
+# and looks again, then runs the result with `mise exec` on its absolute
+# path. The config is trusted by setup.sh.
+set -eu
+
+tool="$(basename "$0")"
+
+# Resolve the real binary and run that by absolute path, so a program that
+# execs `go` itself (say, under `go run`) gets the real thing and nothing can
+# loop back into this link. A tool that mise doesn't manage in this directory
+# has no real binary to find, which ends here with 127.
+resolve() { mise which "$tool" 2>/dev/null; }
+real="$(resolve)" || real=""
+install_failed=0
+if [ -z "$real" ]; then
+    # Not installed yet: install what mise.toml asks for, then look again.
+    # --locked fails on a tool with no mise.lock entry instead of installing
+    # it unchecked; run .sandbox/setup.sh to update the lock.
+    mise install --locked --yes >&2 || install_failed=1
+    real="$(resolve)" || real=""
+fi
+if [ -z "$real" ] || [ "$real" = "$0" ]; then
+    if [ "$install_failed" = 1 ]; then
+        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run .sandbox/setup.sh; an untrusted checkout needs 'mise trust'" >&2
+    else
+        echo "$tool: not provided by mise.toml in $PWD (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
+    fi
+    exit 127
+fi
+
+exec mise exec -- "$real" "$@"

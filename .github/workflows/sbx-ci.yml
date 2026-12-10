@@ -1,0 +1,88 @@
+# Builds and tests the .sandbox/ kit without a sandbox. GitHub's hosted Linux
+# runners expose /dev/kvm, but sbx needs a Docker sign-in (`sbx login`, a
+# personal access token as a CI secret) and Docker doesn't document local
+# sandboxes on these runners, so this workflow doesn't run sbx. Nor does it
+# run `sbx kit validate --offline`: the docs say it needs neither the daemon
+# nor a sign-in, but sbx v0.54.1 refused this kit without them ("is a v3
+# source kit and this load path has no kit builder configured"). So it doesn't
+# exercise the microVM, the network policy or the credential proxy;
+# .sandbox/README.md says how to check those on your own machine. It checks:
+#   • the scripts (start.sh, the smoke test, the kit's), with bash -n and
+#     ShellCheck;
+#   • both descriptors (the main kit and the GitHub credential kit), by
+#     building them with Docker Buildx and the docker/sandbox-kit:3 frontend,
+#     which validates them;
+#   • the toolchain and scripts, by copying the kit's overlay onto Docker's
+#     published shell workload and running the smoke test in plain Docker;
+#   • the full history for secrets, with a pinned and checksummed gitleaks.
+name: sbx
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    env:
+      KIT: .sandbox/humhive
+      GITHUB_KIT: .sandbox/humhive-github
+      # Docker's v3 shell workload (Debian 13, the agent user, git, gh, curl),
+      # standing in for whichever agent workload you run. Pinned by digest.
+      WORKLOAD: docker.io/sbx/shell:1.0.0@sha256:897303c25b0eef2a4464a99efccb1d65bb3083d7180041c045aadeaa5022f0b2
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so gitleaks scans every commit, not just the tip.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check scripts
+        run: |
+          for f in .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/*; do bash -n "$f"; done
+          # ShellCheck comes with GitHub's Ubuntu runners.
+          shellcheck --severity=warning .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/*
+
+      - name: Build the kit (validates the descriptor)
+        run: docker buildx build -f "$KIT/humhive.yaml" "$KIT"
+
+      - name: Build the GitHub credential kit (validates its descriptor)
+        run: docker buildx build -f "$GITHUB_KIT/humhive-github.yaml" "$GITHUB_KIT"
+
+      - name: Build the toolchain overlay
+        run: docker buildx build --load -f "$KIT/humhive.dockerfile" -t sbx-overlay:ci "$KIT"
+
+      - name: Put the overlay on the shell workload
+        run: |
+          docker buildx build --load -t sbx-test:ci \
+            --build-context overlay=docker-image://sbx-overlay:ci - <<EOF
+          FROM ${WORKLOAD}
+          COPY --from=overlay / /
+          USER 0
+          # What the kit's install hook does at sandbox create.
+          RUN /usr/local/libexec/sbx-humhive/install-git-https.sh
+          # ... and the system libraries Node and Chromium need.
+          RUN /usr/local/libexec/sbx-humhive/install-system-deps.sh
+          USER 1000
+          EOF
+
+      - name: Smoke test
+        run: |
+          # The runner's uid, so the checkout is writable and git trusts it.
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e WORKSPACE_DIR=/workspace -v "$PWD:/workspace" -w /workspace \
+            --entrypoint bash sbx-test:ci .sandbox/smoke-test.sh
+
+      - name: Secret scan (full history)
+        run: |
+          curl -fsSL --retry 5 -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner --verbose .
