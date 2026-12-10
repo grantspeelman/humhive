@@ -80,8 +80,9 @@ deps_install() {
 # shell. A real directory already there (the user's own install) is left alone.
 link_playwright() {
     local target link="$HOME/.node_modules"
-    target="$(mise where npm:playwright 2>/dev/null || true)/node_modules"
-    [ -d "$target" ] || { log "mise's playwright package is missing ($target)"; status=1; return; }
+    target="$(mise where npm:playwright 2>/dev/null || true)"
+    [ -n "$target" ] && target="$target/node_modules"
+    [ -n "$target" ] && [ -d "$target" ] || { log "mise's playwright package is missing ($target)"; status=1; return; }
     mkdir -p "$(dirname "$link")"
     if [ -L "$link" ] || [ ! -e "$link" ]; then
         ln -sfn "$target" "$link"
@@ -96,7 +97,7 @@ link_playwright() {
 # those hashes, the script, or the Playwright or Node pin change, or the
 # directory is gone.
 install_browsers() {
-    local arch pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash pins stamp="$state/browsers.sha256"
+    local arch inputs pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash pins stamp="$state/browsers.sha256"
     case "$(uname -m)" in
         x86_64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;
@@ -113,7 +114,14 @@ install_browsers() {
     # doesn't re-download the browsers.
     pins="$(grep -E '^(node|"npm:playwright") *=' mise.toml || true)"
     [ -n "$pins" ] || log "warning: no node or npm:playwright pin line found in mise.toml; the browser stamp relies on the other inputs"
-    hash="$({ cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh"; printf '%s\n' "$pins"; } | sha256sum | cut -d' ' -f1)"
+    # cat first, on its own, so a missing input fails here instead of being
+    # hashed away inside a pipeline.
+    if ! inputs="$(cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh")"; then
+        log "cannot read the browser pins or install script in $pwdir; Chromium not installed"
+        status=1
+        return
+    fi
+    hash="$(printf '%s\n%s\n' "$inputs" "$pins" | sha256sum | cut -d' ' -f1)"
     if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
         log "Chromium up to date"
         return
@@ -136,18 +144,23 @@ if [ ${#missing[@]} -gt 0 ]; then
     log "lockfile missing: ${missing[*]}; dependencies not installed"
     status=1
 elif [ ${#deps_lockfiles[@]} -gt 0 ]; then
-    hash="$(sha256sum "${deps_lockfiles[@]}" | sha256sum | cut -d' ' -f1)"
-    stamp="$state/deps.sha256"
-    if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && deps_ready; then
-        log "dependencies up to date"
-    # 9>&-: children the install leaves running mustn't hold the lock.
-    elif deps_install 9>&-; then
-        printf '%s\n' "$hash" > "$stamp.tmp" && mv "$stamp.tmp" "$stamp"
-        log "dependencies installed"
-    else
-        rm -f "$stamp"
-        log "dependency install failed"
+    if ! sums="$(sha256sum "${deps_lockfiles[@]}")"; then
+        log "cannot read a lockfile (${deps_lockfiles[*]}); dependencies not installed"
         status=1
+    else
+        hash="$(printf '%s\n' "$sums" | sha256sum | cut -d' ' -f1)"
+        stamp="$state/deps.sha256"
+        if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && deps_ready; then
+            log "dependencies up to date"
+        # 9>&-: children the install leaves running mustn't hold the lock.
+        elif deps_install 9>&-; then
+            printf '%s\n' "$hash" > "$stamp.tmp" && mv "$stamp.tmp" "$stamp"
+            log "dependencies installed"
+        else
+            rm -f "$stamp"
+            log "dependency install failed"
+            status=1
+        fi
     fi
 fi
 

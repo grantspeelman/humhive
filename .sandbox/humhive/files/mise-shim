@@ -29,11 +29,21 @@ case "$tool" in
 node|npm|npx)
     # npm and npx come with node, so node is the tool mise has to pin.
     # `mise ls --current` prints a line for a tool the cwd's config pins, even
-    # one not installed yet; nothing for a dir with no config for it, or an
-    # untrusted config.
+    # one not installed yet, and for an untrusted config that pins node too
+    # (that goes to the install path below, which fails with the `mise trust`
+    # hint). It prints nothing for a dir whose config doesn't pin node, or that
+    # has none, and those fall back to the next node on PATH.
     if [ -z "$real" ] && [ -z "$(mise ls --current node 2>/dev/null)" ]; then
         # Skip anything that is this script: the links, and also a plain copy
         # (compared by content), so the fallback can't loop back here.
+        # cmp comes from diffutils, which may be absent; then compare sizes and
+        # checksums (coreutils) instead, checksumming only when sizes match.
+        if command -v cmp >/dev/null 2>&1; then have_cmp=1; else have_cmp=0; fi
+        same() {
+            if [ "$have_cmp" = 1 ]; then cmp -s "$1" "$2"; return; fi
+            [ "$(wc -c <"$1" 2>/dev/null)" = "$(wc -c <"$2" 2>/dev/null)" ] &&
+                [ "$(cksum <"$1" 2>/dev/null)" = "$(cksum <"$2" 2>/dev/null)" ]
+        }
         self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
         oldifs="$IFS"; IFS=:
         found=""
@@ -42,7 +52,7 @@ node|npm|npx)
             cand="$dir/$tool"
             [ -f "$cand" ] && [ -x "$cand" ] || continue
             [ "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" = "$self" ] && continue
-            cmp -s "$cand" "$self" && continue
+            same "$cand" "$self" && continue
             found="$cand"
             break
         done
