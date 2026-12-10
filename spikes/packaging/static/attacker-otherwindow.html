@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Other window</title>
+</head>
+<body>
+<button id="go">Send backup messages from another window</button>
+<script>
+// Sends backup messages to a wrapper from a window that is not its app
+// frame: a pop-up it opens, and an iframe (the wrapper's frame-ancestors
+// 'none' should stop the iframe loading at all).
+const q = new URLSearchParams(location.search);
+const target = q.get('target');
+const tok = q.get('tok');
+const msg = { type: 'snugcubby:backup', json: JSON.stringify({ tok }) };
+document.getElementById('go').addEventListener('click', () => {
+  const w = window.open(target, '_blank');
+  const f = document.createElement('iframe');
+  f.src = target;
+  document.body.append(f);
+  let n = 0;
+  const t = setInterval(() => {
+    try { if (w) w.postMessage(msg, '*'); } catch (e) { console.log('popup post failed', e.message); }
+    try { f.contentWindow.postMessage(msg, '*'); } catch (e) { console.log('iframe post failed', e.message); }
+    if (++n >= 20) clearInterval(t);
+  }, 250);
+});
+</script>
+</body>
+</html>
