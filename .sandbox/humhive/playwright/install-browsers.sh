@@ -20,7 +20,20 @@ trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXI
 # Playwright asks the host for plain builds/... paths, so each zip is stored
 # under everything from the first builds/ component onward, whatever comes
 # before it. A path with no builds/ component stops the script.
-while read -r sum path; do
+# Listed paths are checked before anything is created or fetched: only
+# [A-Za-z0-9._/+-], no leading /, no .. component and no trailing / (so the
+# result is always a file name under $srv). `|| [ -n "$sum" ]` processes a
+# final line with no trailing newline. Blank lines are not skipped: they fail
+# loudly (fail closed), as does any line without both a hash and a path.
+while read -r sum path || [ -n "$sum" ]; do
+    if [ -z "$sum" ] || [ -z "$path" ]; then
+        echo "malformed line in browsers-$arch.sha256 (want '<sha>  <path>')" >&2; exit 1
+    fi
+    case "$path" in
+        *[!A-Za-z0-9._/+-]*) echo "unsafe character in listed path: $path" >&2; exit 1 ;;
+        /*|..|../*|*/..|*/../*) echo "absolute or .. path not allowed: $path" >&2; exit 1 ;;
+        */) echo "listed path has no file name: $path" >&2; exit 1 ;;
+    esac
     case "$path" in
         builds/*) local_path="$path" ;;
         */builds/*) local_path="builds/${path#*/builds/}" ;;
