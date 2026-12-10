@@ -14,7 +14,7 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node and Playwright through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and fetches Chromium. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node and Playwright through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `.sandbox/smoke-test.sh` | Checks the environment works. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
@@ -371,13 +371,6 @@ allow. This kit allows:
   playwright@1.63.0 did not verify: Trust root error: TUF error".
 - `nodejs.org` (443): mise downloads Node's tarball, checked against the
   SHA-256 in `mise.lock`.
-- `cdn.playwright.dev` (443): `install-browsers.sh` downloads Chromium, its
-  headless shell and ffmpeg at start, checking each zip against the SHA-256
-  hashes baked into the kit. Only `install-browsers.sh`'s own downloads need
-  it: Playwright itself reads the zips from a local server the script starts.
-  `playwright.download.prss.microsoft.com`, Playwright's fallback CDN, is
-  deliberately not allowed, so a bare `playwright install` inside the sandbox
-  fails; use the pre-installed browsers.
 - `http-intake.logs.us5.datadoghq.com` (443): Claude Code's telemetry (logs).
   Allowing it lets the telemetry out; blocking it is harmless (Claude drops the
   logs, though it may back off or retry, which makes the policy log noisy). To
@@ -390,11 +383,15 @@ allow. This kit allows:
 - At create only (the install phase, not the running agent): `deb.debian.org`
   (80 and 443), for the apt packages below.
 
-Nothing else: no wildcards. Only mise is downloaded when the overlay is
-built, on the builder's network. Go, lefthook, Node, Playwright and Chromium
-are fetched when the sandbox starts, which is why `dl.google.com`,
-`release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org` and
-`cdn.playwright.dev` are above.
+Nothing else: no wildcards. Only mise and the Chromium zips are downloaded
+when the overlay is built, on the builder's network (`cdn.playwright.dev`, with
+its redirects to `storage.googleapis.com` and
+`playwright.download.prss.microsoft.com`, is a build-time host only, so none of
+them is allowed here). Go, lefthook, Node and Playwright are fetched when the
+sandbox starts, which is why `dl.google.com`,
+`release-assets.githubusercontent.com`, `nodejs.org` and `registry.npmjs.org`
+are above. A bare `playwright install` inside the sandbox fails by design:
+use the pre-installed browsers.
 
 Observed on a real sandbox start (sbx v0.54.1, mise 2026.12.2): the npm
 provenance check needs `tuf-repo-cdn.sigstore.dev`, now allowed.
@@ -520,7 +517,7 @@ a pin means changing the version and every checksum next to it together.
 | Tool | Version | Checksum from |
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
-| Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` at sandbox start before the installer unpacks them |
+| Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` when the image is built and again at sandbox start before the installer unpacks them |
 | Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Go, lefthook and Node (Node's match nodejs.org's `SHASUMS256.txt`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
 - **Go, lefthook, Node and Playwright** are not in the overlay. `setup.sh`
@@ -547,26 +544,43 @@ a pin means changing the version and every checksum next to it together.
   running `mise install`, and exit 127 if there is none.
 - `setup.sh` also runs `lefthook install` (rewrites `.git/hooks` the same way
   each time) so commits in the sandbox run gofmt and `go vet`.
-- **Playwright's browsers** are the part mise can't do. After the mise
-  install, `setup.sh` links `~/.node_modules` to mise's Playwright package and
-  runs `install-browsers.sh` (baked into the overlay with the hash files),
-  which downloads Chromium into `~/.cache/ms-playwright` and checks each zip
-  before Playwright unpacks it. So `require('playwright')` and
-  `chromium.launch()` work with no environment variables. It reruns only when
-  this architecture's hashes, `install-browsers.sh`, or the Node or Playwright
-  pin in `mise.toml` change (not on other `mise.lock` changes). A real directory already at
-  `~/.node_modules` is left alone. The overlay build can't install Playwright
-  itself because it only sees `.sandbox/humhive/`, not the repo's `mise.toml`.
-  Bumping Playwright: change the pin in `mise.toml`, run `mise lock`, then
-  update `playwright/browsers-<arch>.sha256` from
-  `playwright install --dry-run chromium` and fresh downloads.
+- **Playwright's browsers** are the part mise can't do, so they are split
+  across build and start:
+  - *Image build* (network open): a separate `browsers` stage in the
+    dockerfile runs `install-browsers.sh fetch`, which downloads each zip
+    listed in `playwright/browsers-<arch>.sha256` from `cdn.playwright.dev`
+    (following its redirects to `storage.googleapis.com` and
+    `playwright.download.prss.microsoft.com`), keeps it only if its SHA-256
+    matches, and stores it under
+    `/usr/local/share/sbx-humhive/browser-cache/builds/...`, the layout
+    Playwright's download host serves. About 120 MB added to the image; the
+    stage is cached until the script or hash files change.
+  - *Sandbox start* (no network): after the mise install, `setup.sh` links
+    `~/.node_modules` to mise's Playwright package and runs
+    `install-browsers.sh install`, which re-checks every baked zip against the
+    hashes, serves the directory from a throwaway local server and runs
+    `playwright install chromium` against it (`PLAYWRIGHT_DOWNLOAD_HOST`),
+    into `~/.cache/ms-playwright`. A missing cache directory or a hash
+    mismatch fails loudly (the start log says to rebuild the image). So
+    `require('playwright')` and `chromium.launch()` work with no environment
+    variables. It reruns only when this architecture's hashes,
+    `install-browsers.sh`, or the Node or Playwright pin in `mise.toml` change
+    (not on other `mise.lock` changes), retrying after a failure. A real
+    directory already at `~/.node_modules` is left alone.
+  - The overlay build can't install Playwright itself because it only sees
+    `.sandbox/humhive/`, not the repo's `mise.toml`.
+  - Bumping Playwright: change the pin in `mise.toml`, run `mise lock`, update
+    `playwright/browsers-<arch>.sha256` from `playwright install --dry-run
+    chromium` and fresh downloads, then rebuild the image: `.sandbox/start.sh
+    --reset` picks it up. New hashes without a rebuild leave the old zips in the
+    image and the start fails the hash check.
 - **apt packages** (install hook, at create, from the Debian mirror; apt
   verifies the archive signatures, there is no per-package pin): the shared
   libraries Node and Chromium need, from Playwright's own Debian 13 list
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test checks each version (all four against `mise.toml`), launches Chromium headless both as
+- The smoke test checks each version (all four against `mise.toml`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), and runs `go vet` and `go build` in `spikes/packaging`.
 - `spikes/packaging` has no Go dependencies (no `go.sum`), so there is no

@@ -1,19 +1,33 @@
 #!/bin/bash
-# Run by setup.sh at sandbox start, with mise's node and playwright on PATH
-# (`mise exec -- install-browsers.sh ...`); baked into the overlay by
-# humhive.dockerfile beside browsers-<arch>.sha256.
-#   install-browsers.sh <arch> <browsers-dir>   (arch: amd64 or arm64)
-# Downloads the zips listed in browsers-<arch>.sha256 from cdn.playwright.dev,
-# checks each SHA-256, serves them from a throwaway local server and has
-# `playwright install chromium` fetch them from there, so what gets unpacked
-# is exactly what was checked. Needs node, curl and playwright on PATH.
+# Playwright's browser zips, in two halves that share this file so the path
+# checks and hash checks have one source of truth. Baked into the overlay by
+# humhive.dockerfile beside browsers-<arch>.sha256 (arch: amd64 or arm64).
+#   install-browsers.sh fetch   <arch> <cache-dir>
+#       Image build, on the builder's network: downloads each zip listed in
+#       browsers-<arch>.sha256 from cdn.playwright.dev (following its
+#       redirects), keeps it only once its SHA-256 matches, and lays the
+#       zips out under <cache-dir> as Playwright's download host serves them
+#       (builds/cft/..., builds/ffmpeg/...). Needs curl and sha256sum.
+#   install-browsers.sh install <arch> <cache-dir> <browsers-dir>
+#       Sandbox start, offline: re-checks every zip in <cache-dir> against the
+#       same hashes, serves them from a throwaway local server and has
+#       `playwright install chromium` fetch them from there into
+#       <browsers-dir>, so what gets unpacked is exactly what was checked.
+#       Run by setup.sh through `mise exec`; needs node and playwright on PATH.
 set -euo pipefail
 
-arch=$1 browsers=$2
+usage() {
+    echo "usage: $0 fetch <arch> <cache-dir> | install <arch> <cache-dir> <browsers-dir>" >&2
+    exit 2
+}
+[ $# -ge 3 ] || usage
+mode=$1 arch=$2 cache=$3
+case "$mode" in
+    fetch) [ $# -eq 3 ] || usage ;;
+    install) [ $# -eq 4 ] || usage; browsers=$4 ;;
+    *) usage ;;
+esac
 here="$(cd "$(dirname "$0")" && pwd)"
-srv="$(mktemp -d)"
-server=""
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXIT
 
 # Each listed path is fetched from cdn.playwright.dev as written (the ffmpeg
 # ones sit under a longer CDN prefix). With PLAYWRIGHT_DOWNLOAD_HOST set,
@@ -22,9 +36,10 @@ trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXI
 # before it. A path with no builds/ component stops the script.
 # Listed paths are checked before anything is created or fetched: only
 # [A-Za-z0-9._/+-], no leading /, no .. component and no trailing / (so the
-# result is always a file name under $srv). `|| [ -n "$sum" ]` processes a
+# result is always a file name under $cache). `|| [ -n "$sum" ]` processes a
 # final line with no trailing newline. Blank lines are not skipped: they fail
 # loudly (fail closed), as does any line without both a hash and a path.
+sums=() paths=() locals=()
 while read -r sum path || [ -n "$sum" ]; do
     if [ -z "$sum" ] || [ -z "$path" ]; then
         echo "malformed line in browsers-$arch.sha256 (want '<sha>  <path>')" >&2; exit 1
@@ -39,10 +54,43 @@ while read -r sum path || [ -n "$sum" ]; do
         */builds/*) local_path="builds/${path#*/builds/}" ;;
         *) echo "no builds/ component in listed path: $path" >&2; exit 1 ;;
     esac
-    mkdir -p "$srv/$(dirname "$local_path")"
-    curl -fsSL --retry 5 -o "$srv/$local_path" "https://cdn.playwright.dev/$path"
-    echo "$sum  $srv/$local_path" | sha256sum -c -
-done < "$here/browsers-$arch.sha256"
+    sums+=("$sum") paths+=("$path") locals+=("$local_path")
+done < "$here/browsers-$arch.sha256" || { echo "cannot read browsers-$arch.sha256" >&2; exit 1; }
+[ ${#sums[@]} -gt 0 ] || { echo "browsers-$arch.sha256 lists no zips" >&2; exit 1; }
+
+if [ "$mode" = fetch ]; then
+    for i in "${!sums[@]}"; do
+        dest="$cache/${locals[$i]}"
+        mkdir -p "$(dirname "$dest")"
+        # Downloaded beside its final name and moved into place only after
+        # the hash matches, so an unchecked zip is never left under it.
+        rm -f "$dest" "$dest.part"
+        curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --retry 5 --retry-delay 3 --connect-timeout 30 --max-time 900 \
+            -o "$dest.part" "https://cdn.playwright.dev/${paths[$i]}" \
+            || { rm -f "$dest.part"; echo "download failed: ${paths[$i]}" >&2; exit 1; }
+        echo "${sums[$i]}  $dest.part" | sha256sum -c - \
+            || { rm -f "$dest.part"; echo "SHA-256 mismatch: ${paths[$i]}" >&2; exit 1; }
+        mv "$dest.part" "$dest"
+    done
+    exit 0
+fi
+
+# ---- install: offline ------------------------------------------------------
+[ -d "$cache" ] || {
+    echo "the baked browser cache $cache is missing: the overlay image wasn't built with it. Rebuild the kit image (.sandbox/start.sh --reset)." >&2
+    exit 1
+}
+for i in "${!sums[@]}"; do
+    f="$cache/${locals[$i]}"
+    [ -f "$f" ] || { echo "baked browser zip missing: $f. Rebuild the kit image (.sandbox/start.sh --reset)." >&2; exit 1; }
+    echo "${sums[$i]}  $f" | sha256sum -c - >&2 \
+        || { echo "SHA-256 mismatch for baked browser zip $f. Rebuild the kit image (.sandbox/start.sh --reset)." >&2; exit 1; }
+done
+
+srv="$(mktemp -d)"
+server=""
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXIT
 
 node -e '
 const fs = require("fs"), http = require("http"), path = require("path");
@@ -58,18 +106,17 @@ http.createServer((req, res) => {
 }).listen(0, "127.0.0.1", function () {
   fs.writeFileSync(process.argv[2], String(this.address().port));
 });
-' "$srv" "$srv.port" &
+' "$cache" "$srv/port" &
 server=$!
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv" "$srv.port"' EXIT
 for _ in $(seq 1 50); do
-    [ -s "$srv.port" ] && break
+    [ -s "$srv/port" ] && break
     sleep 0.2
 done
-[ -s "$srv.port" ] || { echo "local server didn't start" >&2; exit 1; }
-port="$(cat "$srv.port")"
+[ -s "$srv/port" ] || { echo "local server didn't start" >&2; exit 1; }
+port="$(cat "$srv/port")"
 
-# Any request that isn't in the checked set fails with a 404 rather than
-# going to the internet. NO_PROXY keeps loopback off any build-environment proxy.
+# The installer only talks to the local server, which serves the baked cache;
+# a request for anything else gets a 404. NO_PROXY keeps loopback off any build-environment proxy.
 NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
 PLAYWRIGHT_DOWNLOAD_HOST="http://127.0.0.1:$port" PLAYWRIGHT_BROWSERS_PATH="$browsers" \
     playwright install chromium

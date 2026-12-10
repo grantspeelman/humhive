@@ -15,12 +15,42 @@
 #   • Install under /out/opt/<tool> or /out/usr/local, with symlinks in
 #     /out/usr/local/bin: a mixin can't change the workload's PATH.
 #   • One "why" comment per addition.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
-ARG TARGETARCH
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
+
+# ---- Playwright's browsers: downloaded and checked here, at build time -----
+# Its own stage, so the ~120 MB download is cached until the script or the
+# hash files change, and edits to the kit's other files don't redo it.
+# Node and Playwright come from mise (below). Playwright pins no checksums for
+# its browsers and mise has no way to download them, so the zips that
+# `playwright install chromium` fetches (Chrome for Testing 153.0.8010.12, its
+# chrome-headless-shell from the same release, and ffmpeg 1011) are listed with
+# their SHA-256 in playwright/browsers-<arch>.sha256, taken by downloading them
+# from cdn.playwright.dev on 2026-12-10. `install-browsers.sh fetch` downloads
+# each from there on the builder's network (cdn.playwright.dev redirects to
+# storage.googleapis.com and playwright.download.prss.microsoft.com, which the
+# sandbox policy blocks, so this can't happen at sandbox start), keeps it only
+# if the hash matches, and stores it in the layout Playwright's download host
+# serves (builds/cft/..., builds/ffmpeg/...; the ffmpeg path differs from the
+# one in the .sha256 file, see the script). The sandbox needs no network for
+# them: setup.sh serves these files locally. Bumping Playwright means new
+# hashes (`playwright install --dry-run chromium` lists the URLs) and an image
+# rebuild.
+FROM base AS browsers
+ARG TARGETARCH
+COPY --chmod=0755 playwright/install-browsers.sh /opt/pw/install-browsers.sh
+COPY playwright/browsers-amd64.sha256 playwright/browsers-arm64.sha256 /opt/pw/
+RUN case "$TARGETARCH" in \
+      amd64|arm64) ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && /opt/pw/install-browsers.sh fetch "$TARGETARCH" /out/usr/local/share/sbx-humhive/browser-cache
+
+FROM base AS build
+ARG TARGETARCH
 
 # The kit's own scripts: git over HTTPS (install hook), dependency install and
 # services (startup hook), the git credential helper, and `pager`.
@@ -65,23 +95,11 @@ RUN for t in go gofmt lefthook node npm npx playwright; do \
       ln -s /usr/local/libexec/sbx-humhive/mise-shim "/out/usr/local/bin/$t"; \
     done
 
-# ---- Playwright's Chromium: fetched at sandbox start ----------------------
-# Node and Playwright come from mise (above). Playwright pins no checksums for
-# its browsers and mise has no way to download them, so setup.sh runs
-# playwright/install-browsers.sh at start, through mise's node and playwright.
-# The script is baked in here with playwright/browsers-<arch>.sha256, which
-# list the SHA-256 of each zip that `playwright install chromium` fetches
-# (Chrome for Testing 153.0.8010.12, its chrome-headless-shell from the same
-# release, and ffmpeg 1011), taken by downloading them from cdn.playwright.dev
-# on 2026-12-10. The ffmpeg zip's served path differs from the path in the
-# .sha256 file (everything before the first builds/ is dropped; see
-# install-browsers.sh). The script checks the zips, serves them from a
-# throwaway local server and points the installer at it
-# (PLAYWRIGHT_DOWNLOAD_HOST), so what gets unpacked is exactly what was
-# checked. Bumping Playwright means new browser URLs and hashes
-# (`playwright install --dry-run chromium` lists the URLs).
-# The build can't install Playwright itself: it only sees this directory, not
-# the repo's mise.toml and mise.lock.
+# The browser zips from the stage above, and the script (with the hash files)
+# that setup.sh uses at start to check them again and install from them. The
+# build can't install Playwright itself: it only sees this directory, not the
+# repo's mise.toml and mise.lock.
+COPY --from=browsers /out/usr/local/share/sbx-humhive/browser-cache/ /out/usr/local/share/sbx-humhive/browser-cache/
 COPY playwright/ /out/usr/local/libexec/sbx-humhive/playwright/
 RUN chmod 0755 /out/usr/local/libexec/sbx-humhive/playwright/install-browsers.sh
 

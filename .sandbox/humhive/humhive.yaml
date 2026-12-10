@@ -19,7 +19,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: humhive dev environment
 description: >-
-  Toolchain (Go, lefthook, Node and Playwright through mise, plus Chromium),
+  Toolchain (Go, lefthook, Node and Playwright through mise, plus Chromium baked into the image),
   network allowlist, git over HTTPS and dependency install for
   grantspeelman/humhive, for any agent workload.
 
@@ -27,10 +27,13 @@ capabilities:
   # Egress. The host-wide preset is deny-all (see ../README.md), so these
   # are the only hosts this kit opens, for the agent's steady state. Deny
   # beats allow, and a user's own deny rule beats these. Ports are stated so
-  # that github.com can't be reached over SSH (22). Only mise is fetched
-  # when the overlay is built, on the builder's network, so it needs no rule
-  # here; Go, lefthook, Node, Playwright and Chromium are fetched when the
-  # sandbox starts, which is why the download hosts below are needed.
+  # that github.com can't be reached over SSH (22). Only mise and the
+  # Chromium zips are fetched when the overlay is built, on the builder's
+  # network, so they need no rule here (cdn.playwright.dev redirects to hosts
+  # this policy blocks, so a bare `playwright install` in the sandbox fails by
+  # design; the agent should use the pre-installed browsers). Go, lefthook,
+  # Node and Playwright are fetched when the sandbox starts, which is why the
+  # download hosts below are needed.
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
@@ -52,14 +55,6 @@ capabilities:
           # mise installs Node (nodejs.org/dist tarballs), at the checksum in
           # mise.lock.
           - nodejs.org:443
-          # Chromium, its headless shell and ffmpeg: install-browsers.sh
-          # downloads them at start and checks each zip's SHA-256 against
-          # the hashes in the kit (playwright/browsers-<arch>.sha256). Only
-          # install-browsers.sh's own downloads need it (Playwright reads from
-          # its local server). playwright.download.prss.microsoft.com is
-          # intentionally not allowed, so a bare `playwright install` fails;
-          # the agent should use the pre-installed browsers.
-          - cdn.playwright.dev:443
           # GitHub's release downloads (mise's lefthook) redirect here. mise's
           # --locked install checks lefthook against the SHA-256 in mise.lock.
           # On mise 2026.10.10 it didn't run the GitHub attestation check
@@ -109,7 +104,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install Go, lefthook, Node and Playwright through mise, fetch Chromium
+          description: Install Go, lefthook, Node and Playwright through mise, install Chromium from the image
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
@@ -133,10 +128,11 @@ capabilities:
           alongside you, so if something is missing right after start, wait for
           it or run it yourself (it's safe to re-run). Its log is
           `/var/log/sbx-kit-startup.log`.
-        - Chromium is fetched by the same script. Once it has finished,
+        - Chromium is installed by the same script, from zips baked into the image
+          (no download). Once it has finished,
           `require('playwright')` works from the workspace and the spike
           scripts need nothing else. Use these pre-installed browsers: a bare
-          `playwright install` fails, because its download host isn't allowed.
+          `playwright install` fails, because its download hosts aren't allowed.
         - No ports are published to the host; the spike server is driven by
           the scripts in the sandbox.
         - `.sandbox/smoke-test.sh` checks the environment works.

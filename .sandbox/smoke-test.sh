@@ -71,6 +71,15 @@ pass "node $want_node"
 got_pw="$(node -p "require('playwright/package.json').version")" || fail "require('playwright') doesn't resolve"
 [ "$got_pw" = "$want_pw" ] || fail "playwright is $got_pw, want $want_pw"
 pass "playwright $want_pw"
+# The zips baked into the image at build time, and the browsers installed
+# from them (setup.sh above; there is no network at start).
+cache=/usr/local/share/sbx-humhive/browser-cache
+[ -n "$(find "$cache/builds" -name '*.zip' 2>/dev/null)" ] || fail "the baked browser cache $cache has no zips"
+pass "baked browser zips present"
+for b in chromium chromium_headless_shell ffmpeg; do
+    compgen -G "$HOME/.cache/ms-playwright/$b-*" >/dev/null || fail "$b isn't installed in ~/.cache/ms-playwright"
+done
+pass "Chromium, headless shell and ffmpeg installed"
 # Both browsers: the spike scripts use full Chromium in new headless mode
 # (channel 'chromium'); the default headless launch uses the headless shell.
 node -e '

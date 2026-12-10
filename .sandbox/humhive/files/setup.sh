@@ -7,7 +7,7 @@
 #     while the lockfiles hash to what the last good install recorded.
 #   • Playwright: mise installs Node and the Playwright package (mise.toml);
 #     this links the package into the agent's home, where Node looks for it,
-#     and fetches Chromium (checked against hashes baked into the overlay).
+#     and installs Chromium from zips baked into the image (offline).
 # Output goes to /var/log/sbx-kit-startup.log inside the sandbox.
 #
 # Baked into the kit's image (an edit takes a new sandbox); it reads the
@@ -92,12 +92,13 @@ link_playwright() {
 }
 
 # Chromium, ffmpeg and the headless shell go to ~/.cache/ms-playwright, where
-# Playwright looks by default. mise can't fetch them; install-browsers.sh checks
-# each zip against the hashes in the overlay (see the dockerfile). Redone when
-# those hashes, the script, or the Playwright or Node pin change, or the
-# directory is gone.
+# Playwright looks by default. The zips were downloaded and checked when the
+# image was built (see the dockerfile); there is no network here.
+# install-browsers.sh checks them again against the hashes in the overlay and
+# installs from them. Redone when those hashes, the script, or the Playwright
+# or Node pin change, or the directory is gone.
 install_browsers() {
-    local arch inputs pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash pins stamp="$state/browsers.sha256"
+    local arch inputs pwdir="$lib/playwright" cache=/usr/local/share/sbx-humhive/browser-cache dest="$HOME/.cache/ms-playwright" hash pins stamp="$state/browsers.sha256"
     case "$(uname -m)" in
         x86_64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;
@@ -128,7 +129,7 @@ install_browsers() {
     fi
     mkdir -p "$dest"
     # 9>&-: children the install leaves running mustn't hold the lock.
-    if mise exec -- "$pwdir/install-browsers.sh" "$arch" "$dest" 9>&-; then
+    if mise exec -- "$pwdir/install-browsers.sh" install "$arch" "$cache" "$dest" 9>&-; then
         printf '%s\n' "$hash" > "$stamp.tmp" && mv "$stamp.tmp" "$stamp"
         log "Chromium installed"
     else
