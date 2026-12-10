@@ -27,6 +27,10 @@ case "$mode" in
     install) [ $# -eq 4 ] || usage; browsers=$4 ;;
     *) usage ;;
 esac
+case "$arch" in
+    amd64|arm64) ;;
+    *) echo "unsupported arch '$arch' (want amd64 or arm64)" >&2; exit 1 ;;
+esac
 here="$(cd "$(dirname "$0")" && pwd)"
 
 # Each listed path is fetched from cdn.playwright.dev as written (the ffmpeg

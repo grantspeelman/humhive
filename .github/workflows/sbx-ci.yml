@@ -19,7 +19,8 @@ name: sbx
 
 on:
   # Only when something the kit or its toolchain depends on changes, so
-  # unrelated PRs don't rebuild Chromium. The secret scan is not here: it is
+  # unrelated PRs skip the build. A kit-path PR on a hosted runner downloads
+  # about 320 MB, as the browsers stage isn't cached without a BuildKit cache. The secret scan is not here: it is
   # in secret-scan.yml, which runs on every PR and push. Paths: everything the
   # build and the smoke test read (the kit's COPY sources, the mise files, and
   # lefthook.yml, scripts/ and spikes/packaging/, which setup.sh and the smoke

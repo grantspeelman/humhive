@@ -553,8 +553,8 @@ a pin means changing the version and every checksum next to it together.
     `playwright.download.prss.microsoft.com`), keeps it only if its SHA-256
     matches, and stores it under
     `/usr/local/share/sbx-humhive/browser-cache/builds/...`, the layout
-    Playwright's download host serves. About 120 MB added to the image; the
-    stage is cached until the script or hash files change.
+    Playwright's download host serves. About 320 MB added to the image; a cold
+    build of the stage takes about 3 minutes, and it is cached until the script or hash files change.
   - *Sandbox start* (no network): after the mise install, `setup.sh` links
     `~/.node_modules` to mise's Playwright package and runs
     `install-browsers.sh install`, which re-checks every baked zip against the

@@ -22,7 +22,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # ---- Playwright's browsers: downloaded and checked here, at build time -----
-# Its own stage, so the ~120 MB download is cached until the script or the
+# Its own stage, so the ~320 MB download (about 3 minutes cold) is cached until the script or the
 # hash files change, and edits to the kit's other files don't redo it.
 # Node and Playwright come from mise (below). Playwright pins no checksums for
 # its browsers and mise has no way to download them, so the zips that
