@@ -66,8 +66,10 @@ deps_install() {
     # mise refuses a config it hasn't been told to trust.
     mise trust --quiet mise.toml || return 1
     mise install --locked --yes || return 1
-    # The git hooks (gofmt, go vet on staged files). Rewrites .git/hooks only,
-    # and does the same thing every time it runs.
+    # The git hooks (gofmt, go vet on staged files), installed from the
+    # checked-out branch's lefthook.yml. They live in this sandbox's .git/hooks
+    # and so only run here, not on your host. Rewrites .git/hooks only, and
+    # does the same thing every time it runs.
     lefthook install || return 1
 }
 # spikes/packaging has no Go dependencies (no go.sum), so there is no

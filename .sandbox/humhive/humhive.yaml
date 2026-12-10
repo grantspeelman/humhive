@@ -2,6 +2,8 @@
 # The frontend tag floats (3 was sha256:fcd2684c83ae… on 2026-11-26) on
 # purpose: Docker's docs and every example kit use exactly this line, and sbx
 # reads it to recognise a v3 kit, so a digest-pinned line may not be accepted.
+# The tag is the movable major (3) as the kit template has it; moving to
+# another major is a deliberate change, not routine maintenance.
 # Mixin kit for working on grantspeelman/humhive in a Docker Sandbox, with any agent
 # workload (claude, codex, ...). It layers onto the agent you pick at
 # `sbx create` time and adds what this repo needs: the toolchain (built from

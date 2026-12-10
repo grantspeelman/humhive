@@ -4,7 +4,8 @@
 # scratch, so the overlay carries only what this repo adds, not the builder's
 # Debian. The build runs on the builder's network, outside the sandbox policy.
 #
-# Rules for additions (see the setup-sbx skill):
+# This file started from a Docker Sandboxes kit template; its rules for
+# additions, which humhive keeps:
 #   • Pin every download: ARG <TOOL>_VERSION plus a SHA-256 for each
 #     architecture, checked with sha256sum -c. Take checksums from the
 #     project's published checksum file or by downloading and hashing both

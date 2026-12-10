@@ -438,10 +438,10 @@ remote's branches go with it. A sandbox keeps the kit it was created with.
   an agent that brings its own `github` credential combined with the `-github`
   kit.
 
-## What the setup-sbx template has been tested with
+## What this kit has been tested with
 
-The template, live on the gps-skills repo on 2026-11-29 (sbx
-v0.54.1, Linux host, `claude` workload with both kits):
+The kit started from a Docker Sandboxes kit template. That template was run
+on 2026-11-29 (sbx v0.54.1, Linux host, `claude` workload with both kits):
 the kits compose, the smoke test passes inside the VM, `SSH_AUTH_SOCK` is
 unset, `example.com` is blocked (403 from the proxy), Claude logs in and
 works under deny-all, `git push` and `gh api` work with a fine-grained token,
@@ -449,8 +449,11 @@ and `git fetch sandbox-<name>` brings the work back. `.sandbox/start.sh`
 worked end to end: it created the sandbox with both kits, stored the token
 from `gh.env` through `--command` and attached Claude; the smoke test then
 passed with `git identity set` (so `git-identity@1` works from the mixin);
-and under herdr the pane showed as Claude with `HERDR_AGENT` set. Not tried
-yet: `start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
+and under herdr the pane showed as Claude with `HERDR_AGENT` set. That run
+predates this repo's mise, Node and Playwright additions, and nothing here
+records them being run in a real sandbox, only in CI (plain Docker, see
+below). Not tried yet:
+`start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
 `sbx kit validate --offline`, and copilot (or another agent with its own
 `github` credential) together with the `-github` kit.
 
@@ -458,8 +461,10 @@ yet: `start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
 
 `.github/workflows/sbx-ci.yml` builds the kit with Docker Buildx (which
 validates the descriptor), copies its overlay onto Docker's published shell
-workload, runs `.sandbox/smoke-test.sh` in plain Docker, and scans the full
-history with gitleaks. **It doesn't exercise the microVM**: no network
+workload, and runs `.sandbox/smoke-test.sh` in plain Docker. It runs only when `.sandbox/`,
+the workflow, `mise.toml`, `mise.lock` or `.mise/` change. A separate workflow,
+`secret-scan.yml`, scans the full history with gitleaks on every PR and push.
+**It doesn't exercise the microVM**: no network
 policy, credential proxy or SSH-agent checks. GitHub's Linux
 runners have KVM, but sbx needs a Docker sign-in and Docker doesn't document
 local sandboxes there. `sbx kit validate --offline` is documented as needing

@@ -22,13 +22,13 @@ install_failed=0
 if [ -z "$real" ]; then
     # Not installed yet: install what mise.toml asks for, then look again.
     # --locked fails on a tool with no mise.lock entry instead of installing
-    # it unchecked; run .sandbox/setup.sh to update the lock.
+    # it unchecked; run `mise lock` in the repo and commit mise.lock.
     mise install --locked --yes >&2 || install_failed=1
     real="$(resolve)" || real=""
 fi
 if [ -z "$real" ] || [ "$real" = "$0" ]; then
     if [ "$install_failed" = 1 ]; then
-        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run .sandbox/setup.sh; an untrusted checkout needs 'mise trust'" >&2
+        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run 'mise lock' in the repository and commit it; an untrusted checkout needs 'mise trust'" >&2
     else
         echo "$tool: not provided by mise.toml in $PWD (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
     fi
