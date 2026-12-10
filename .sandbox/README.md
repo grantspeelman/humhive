@@ -215,7 +215,8 @@ add only what the log shows; the allowlist isn't widened ahead of time.
   detached HEAD with commits on no branch (in any worktree) is branched as
   `sbx-detached-<sha>` inside first, so it's saved too. What can't be saved
   this way, uncommitted changes in any worktree and stashes, is listed, and it
-  asks before going on; then `sbx rm` asks too. Afterwards the saved work is
+  asks before going on; then `sbx rm` asks too, so `--reset` needs a
+  terminal and stops with an error without one. Afterwards the saved work is
   in local `sbx/<sandbox>/<branch>` branches and the `sandbox-<name>` remote
   is gone: review them the same way before checking one out,
   `git diff origin/HEAD sbx/<sandbox>/<branch> -- .sandbox`.
@@ -416,11 +417,13 @@ and shared with the repo: anything added with `sbx policy allow` must also go
 in the kit, or it is lost when the sandbox is recreated (rules scoped to a
 sandbox go when it's removed). A changed kit takes a new sandbox, since an
 existing one keeps the kit it was created with. `.sandbox/start.sh --reset`
-recreates it, but that hasn't been tried against real sbx yet. A plain
-`start.sh` after a kit change prompts to recreate (default no); it only warns
-when there is no terminal. A deny rule beats any allow, a kit's included. Hostname rules match the name a connection gives (TLS SNI or HTTP
-`Host`), so a denied host sharing an IP with an allowed one can still be
-reached.
+(it needs a terminal) recreates it, but that hasn't been tried against real
+sbx yet. A plain `start.sh` after a kit change prompts to recreate (default
+no); it only warns when there is no terminal.
+
+A deny rule beats any allow, a kit's included. Hostname rules match the name
+a connection gives (TLS SNI or HTTP `Host`), so a denied host sharing an IP
+with an allowed one can still be reached.
 
 ## Remove or reset
 
@@ -429,7 +432,8 @@ reached.
 | `sbx rm humhive` | The VM and everything in it: the clone with **any unpushed or unfetched work**, installed dependencies, the `sandbox-humhive` remote on the host, policy rules and secrets scoped to it. Your checkout is untouched. |
 | `sbx reset` | **Everything sbx has**: every sandbox, the image cache, all local policy rules (the deny-all preset included), all stored secrets (unless `--preserve-secrets`), and your sign-in. |
 
-To recreate with a changed kit, run `.sandbox/start.sh --reset`: it saves the
+To recreate with a changed kit, run `.sandbox/start.sh --reset` (it needs a
+terminal, because `sbx rm` asks to confirm): it saves the
 agent's unpushed branches as local `sbx/<sandbox>/<branch>` branches before
 `sbx rm` (see [step 5](#5-start-the-sandbox)). By hand, `git fetch
 sandbox-humhive` and branch off anything you want to keep before `sbx rm`: the
@@ -473,8 +477,7 @@ from `gh.env` through `--command` and attached Claude; the smoke test then
 passed with `git identity set` (so `git-identity@1` works from the mixin);
 and under herdr the pane showed as Claude with `HERDR_AGENT` set. That run
 predates this repo's mise, Node and Playwright additions. A later real start
-with mise 2026.12.2 failed first on the Sigstore host (now allowed in this
-PR); that start has not yet been confirmed to complete, and the additions
+with mise 2026.12.2 failed first on the Sigstore host (now allowed); that start has not yet been confirmed to complete, and the additions
 are otherwise checked only in CI (plain Docker, see below). Not tried yet:
 `start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
 `sbx kit validate --offline`, and copilot (or another agent with its own
