@@ -45,9 +45,9 @@ jobs:
 
       - name: Check scripts
         run: |
-          for f in .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/*; do bash -n "$f"; done
+          for f in .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh; do bash -n "$f"; done
           # ShellCheck comes with GitHub's Ubuntu runners.
-          shellcheck --severity=warning .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/*
+          shellcheck --severity=warning .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh
 
       - name: Build the kit (validates the descriptor)
         run: docker buildx build -f "$KIT/humhive.yaml" "$KIT"

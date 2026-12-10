@@ -481,7 +481,7 @@ a pin means changing the version and every checksum next to it together.
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
 | Node | 26.13.1 (LTS line) | nodejs.org's `SHASUMS256.txt` for that release (amd64 and arm64) |
 | Playwright | 1.63.0 (what the spike results were recorded with) | `package-lock.json` integrity hashes, checked by `npm ci` |
-| Chromium for Playwright | Chrome for Testing 153.0.8010.12, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked at build time before the installer unpacks them |
+| Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked at build time before the installer unpacks them |
 | Go 1.27.4, lefthook 2.2.4 | from `mise.toml` | `mise.lock` at the repo root |
 
 - **Go and lefthook** are not in the overlay. `setup.sh` runs

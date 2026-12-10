@@ -97,11 +97,14 @@ RUN case "$TARGETARCH" in \
 #
 # Playwright pins no checksums for its browsers, so this build downloads them
 # itself: playwright/browsers-<arch>.sha256 lists the SHA-256 of each zip that
-# `playwright install chromium` fetches (Chrome for Testing 153.0.8010.12 and
-# ffmpeg 1011), taken by downloading them from cdn.playwright.dev on
-# 2026-12-10. The build checks them, serves them from a throwaway local
-# server and points the installer at it (PLAYWRIGHT_DOWNLOAD_HOST), so what
-# gets unpacked is exactly what was checked. Bumping Playwright means
+# `playwright install chromium` fetches (Chrome for Testing 153.0.8010.12, its
+# chrome-headless-shell from the same release, and ffmpeg 1011), taken by
+# downloading them from cdn.playwright.dev on 2026-12-10. The ffmpeg zip's
+# served path differs from the path in the .sha256 file (the
+# dbazure/download/playwright/ prefix is stripped; see install-browsers.sh).
+# The build checks them, serves them from a throwaway local server and
+# points the installer at it (PLAYWRIGHT_DOWNLOAD_HOST), so what gets
+# unpacked is exactly what was checked. Bumping Playwright means
 # `npm install` to refresh the lockfile, then new browser URLs and hashes
 # (`npx playwright install --dry-run chromium` lists the URLs).
 COPY playwright/ /tmp/pw/
