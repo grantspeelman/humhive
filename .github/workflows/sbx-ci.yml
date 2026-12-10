@@ -13,13 +13,20 @@
 #     building them with Docker Buildx and the docker/sandbox-kit:3 frontend,
 #     which validates them;
 #   • the toolchain and scripts, by copying the kit's overlay onto Docker's
-#     published shell workload and running the smoke test in plain Docker;
+#     published shell workload and running the smoke test in plain Docker.
+# The secret scan is not here: it moved to secret-scan.yml.
 name: sbx
 
 on:
   # Only when something the kit or its toolchain depends on changes, so
   # unrelated PRs don't rebuild Chromium. The secret scan is not here: it is
-  # in secret-scan.yml, which runs on every PR and push.
+  # in secret-scan.yml, which runs on every PR and push. Paths: everything the
+  # build and the smoke test read (the kit's COPY sources, the mise files, and
+  # lefthook.yml, scripts/ and spikes/packaging/, which setup.sh and the smoke
+  # test use).
+  # Caveat: if `kit` is ever made a required status check, a path-filtered
+  # workflow stays pending on PRs that skip it. The ruleset currently requires
+  # no status checks.
   push:
     branches: [main]
     paths:
@@ -28,6 +35,9 @@ on:
       - "mise.toml"
       - "mise.lock"
       - ".mise/**"
+      - "lefthook.yml"
+      - "scripts/**"
+      - "spikes/packaging/**"
   pull_request:
     paths:
       - ".sandbox/**"
@@ -35,6 +45,9 @@ on:
       - "mise.toml"
       - "mise.lock"
       - ".mise/**"
+      - "lefthook.yml"
+      - "scripts/**"
+      - "spikes/packaging/**"
 
 permissions:
   contents: read

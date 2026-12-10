@@ -47,14 +47,21 @@ capabilities:
           # Source tarballs (gh, package managers fetching from GitHub).
           - codeload.github.com:443
           # mise installs Go (go.dev's release files live here), at the
-          # checksum in mise.lock.
+          # checksum in mise.lock. Observed in mise's installs (2026.10.10):
+          # dl.google.com, github.com, api.github.com, nodejs.org, and
+          # mise-versions.jdx.dev (blocked, believed harmless). The image pins
+          # 2026.12.2, so check `sbx policy log` on the first start.
           - dl.google.com:443
           # mise installs Node (nodejs.org/dist tarballs), at the checksum in
           # mise.lock.
           - nodejs.org:443
           # Chromium, its headless shell and ffmpeg: install-browsers.sh
           # downloads them at start and checks each zip's SHA-256 against
-          # the hashes in the kit (playwright/browsers-<arch>.sha256).
+          # the hashes in the kit (playwright/browsers-<arch>.sha256). Only
+          # install-browsers.sh's own downloads need it (Playwright reads from
+          # its local server). playwright.download.prss.microsoft.com is
+          # intentionally not allowed, so a bare `playwright install` fails;
+          # the agent should use the pre-installed browsers.
           - cdn.playwright.dev:443
           # GitHub's release downloads (mise's lefthook) redirect here. mise's
           # --locked install checks lefthook against the SHA-256 in mise.lock
@@ -128,8 +135,10 @@ capabilities:
           alongside you, so if something is missing right after start, wait for
           it or run it yourself (it's safe to re-run). Its log is
           `/var/log/sbx-kit-startup.log`.
-        - Chromium is fetched by the same script
-          (`require('playwright')` works from the workspace once it has
-          finished; the spike scripts need nothing else). Nothing is published to the host: the spike server is driven
-          by the scripts in here.
+        - Chromium is fetched by the same script. Once it has finished,
+          `require('playwright')` works from the workspace and the spike
+          scripts need nothing else. Use these pre-installed browsers: a bare
+          `playwright install` fails, because its download host isn't allowed.
+        - No ports are published to the host; the spike server is driven by
+          the scripts in the sandbox.
         - `.sandbox/smoke-test.sh` checks the environment works.

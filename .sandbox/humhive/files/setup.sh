@@ -93,7 +93,8 @@ link_playwright() {
 # Chromium, ffmpeg and the headless shell go to ~/.cache/ms-playwright, where
 # Playwright looks by default. mise can't fetch them; install-browsers.sh checks
 # each zip against the hashes in the overlay (see the dockerfile). Redone when
-# those hashes or the Playwright pin change, or the directory is gone.
+# those hashes, the script, or the Playwright or Node pin change, or the
+# directory is gone.
 install_browsers() {
     local arch pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash stamp="$state/browsers.sha256"
     case "$(uname -m)" in
@@ -107,7 +108,10 @@ install_browsers() {
         log "$dest is a link; leaving it"
         return
     fi
-    hash="$(cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh" mise.lock | sha256sum | cut -d' ' -f1)"
+    # Only what decides the browsers: this arch's hashes, the script, and the
+    # Playwright and Node pins. Not all of mise.lock, so bumping Go or lefthook
+    # doesn't re-download the browsers.
+    hash="$({ cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh"; grep -E '^(node|"npm:playwright") *=' mise.toml; } | sha256sum | cut -d' ' -f1)"
     if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
         log "Chromium up to date"
         return

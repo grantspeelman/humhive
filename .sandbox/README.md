@@ -16,7 +16,8 @@ What's here:
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
 | `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node and Playwright through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and fetches Chromium. |
 | `.sandbox/smoke-test.sh` | Checks the environment works. |
-| `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, and scans the history for secrets. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
+| `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
+| `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
 
 The folder is `.sandbox/`, not `.sbx/`: sbx puts `.sbx` in the agent's global
 gitignore inside the sandbox, so new files under a `.sbx/` folder couldn't be
@@ -24,8 +25,9 @@ committed there.
 
 ## First run
 
-Commit `mise.lock` (at the repo root) together with `.sandbox/`: `setup.sh`
-and CI run `mise install --locked`, which fails without it.
+Commit `mise.lock` and `.mise/` (the Playwright sidecar; both at the repo
+root) together with `.sandbox/`: `setup.sh` and CI run
+`mise install --locked`, which fails without either.
 
 ### 1. Install sbx
 
@@ -367,7 +369,11 @@ allow. This kit allows:
   SHA-256 in `mise.lock`.
 - `cdn.playwright.dev` (443): `install-browsers.sh` downloads Chromium, its
   headless shell and ffmpeg at start, checking each zip against the SHA-256
-  hashes baked into the kit.
+  hashes baked into the kit. Only `install-browsers.sh`'s own downloads need
+  it: Playwright itself reads the zips from a local server the script starts.
+  `playwright.download.prss.microsoft.com`, Playwright's fallback CDN, is
+  deliberately not allowed, so a bare `playwright install` inside the sandbox
+  fails; use the pre-installed browsers.
 - `http-intake.logs.us5.datadoghq.com` (443): Claude Code's telemetry (logs).
   Allowing it lets the telemetry out; blocking it is harmless (Claude drops the
   logs, though it may back off or retry, which makes the policy log noisy). To
@@ -385,6 +391,12 @@ built, on the builder's network. Go, lefthook, Node, Playwright and Chromium
 are fetched when the sandbox starts, which is why `dl.google.com`,
 `release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org` and
 `cdn.playwright.dev` are above.
+
+What mise's installs were seen to contact, with mise 2026.10.10: `dl.google.com`
+(Go), `github.com` and `api.github.com` (lefthook), `nodejs.org` (Node), and
+`mise-versions.jdx.dev`, which is blocked and believed harmless. The image
+pins mise 2026.12.2, which hasn't been observed, so check `sbx policy log` on
+the first start.
 
 If something is blocked (`sbx policy log` shows it), widen the policy:
 
@@ -462,7 +474,10 @@ below). Not tried yet:
 `.github/workflows/sbx-ci.yml` builds the kit with Docker Buildx (which
 validates the descriptor), copies its overlay onto Docker's published shell
 workload, and runs `.sandbox/smoke-test.sh` in plain Docker. It runs only when `.sandbox/`,
-the workflow, `mise.toml`, `mise.lock` or `.mise/` change. A separate workflow,
+the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `scripts/`
+or `spikes/packaging/` change. (If it is ever made a required status check, a
+path-filtered workflow stays pending on PRs that skip it; the ruleset
+currently requires none.) A separate workflow,
 `secret-scan.yml`, scans the full history with gitleaks on every PR and push.
 **It doesn't exercise the microVM**: no network
 policy, credential proxy or SSH-agent checks. GitHub's Linux
@@ -500,8 +515,9 @@ a pin means changing the version and every checksum next to it together.
   place their versions live. `mise.lock` pins each download's SHA-256 (Go's
   from Go's own release listing; lefthook's from its GitHub release; Node's
   from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
-  which mise checks before installing (an edited sidecar fails with "digest
-  mismatch"). After changing `mise.toml`, run `mise lock` and commit
+  which mise checks before installing (an edited `aube-lock.yaml` fails
+  `mise install --locked` with "digest mismatch"; the sidecar's `package.json`
+  is regenerated and isn't integrity-checked). After changing `mise.toml`, run `mise lock` and commit
   `mise.lock` and `.mise/`. `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx` and
   `playwright` are links in `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in
@@ -511,6 +527,10 @@ a pin means changing the version and every checksum next to it together.
   itself works and nothing can loop back into the link. If the tool can't be
   found they exit 127 with either "mise install --locked failed" or "not
   provided by mise.toml" (both mention `mise trust` for an untrusted checkout).
+  `node`, `npm` and `npx` differ so they can't shadow a workload's own Node:
+  where mise doesn't provide them for the current directory they run the next
+  real executable of that name on PATH (never the link itself), without
+  running `mise install`, and exit 127 if there is none.
 - `setup.sh` also runs `lefthook install` (rewrites `.git/hooks` the same way
   each time) so commits in the sandbox run gofmt and `go vet`.
 - **Playwright's browsers** are the part mise can't do. After the mise
@@ -519,7 +539,8 @@ a pin means changing the version and every checksum next to it together.
   which downloads Chromium into `~/.cache/ms-playwright` and checks each zip
   before Playwright unpacks it. So `require('playwright')` and
   `chromium.launch()` work with no environment variables. It reruns only when
-  the hashes or `mise.lock` change. A real directory already at
+  this architecture's hashes, `install-browsers.sh`, or the Node or Playwright
+  pin in `mise.toml` change (not on other `mise.lock` changes). A real directory already at
   `~/.node_modules` is left alone. The overlay build can't install Playwright
   itself because it only sees `.sandbox/humhive/`, not the repo's `mise.toml`.
   Bumping Playwright: change the pin in `mise.toml`, run `mise lock`, then

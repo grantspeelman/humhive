@@ -8,6 +8,12 @@
 # `mise install --locked --yes` (needs the hosts in the kit's network policy)
 # and looks again, then runs the result with `mise exec` on its absolute
 # path. The config is trusted by setup.sh.
+#
+# node, npm and npx are different: they sit on PATH for every directory, so
+# they must not break a workload's own Node. Where mise doesn't provide the
+# tool for the current directory (outside the repo, or a dir whose mise config
+# has no node), they run the next real executable of that name on PATH
+# instead, and never run `mise install` there. With none, they exit 127.
 set -eu
 
 tool="$(basename "$0")"
@@ -18,17 +24,40 @@ tool="$(basename "$0")"
 # has no real binary to find, which ends here with 127.
 resolve() { mise which "$tool" 2>/dev/null; }
 real="$(resolve)" || real=""
+case "$tool" in
+node|npm|npx)
+    if [ -z "$real" ]; then
+        # Skip anything that is this script (the links, or a copy of the
+        # path), so the fallback can't loop back here.
+        self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+        oldifs="$IFS"; IFS=:
+        found=""
+        for dir in $PATH; do
+            [ -n "$dir" ] || continue
+            cand="$dir/$tool"
+            [ -f "$cand" ] && [ -x "$cand" ] || continue
+            [ "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" = "$self" ] && continue
+            found="$cand"
+            break
+        done
+        IFS="$oldifs"
+        [ -z "$found" ] || exec "$found" "$@"
+        echo "$tool: not provided by mise in $PWD and no other $tool found on PATH (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
+        exit 127
+    fi
+    ;;
+esac
 install_failed=0
 if [ -z "$real" ]; then
     # Not installed yet: install what mise.toml asks for, then look again.
     # --locked fails on a tool with no mise.lock entry instead of installing
-    # it unchecked; run `mise lock` in the repo and commit mise.lock.
+    # it unchecked; run `mise lock` in the repo and commit mise.lock and .mise/.
     mise install --locked --yes >&2 || install_failed=1
     real="$(resolve)" || real=""
 fi
 if [ -z "$real" ] || [ "$real" = "$0" ]; then
     if [ "$install_failed" = 1 ]; then
-        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run 'mise lock' in the repository and commit it; an untrusted checkout needs 'mise trust'" >&2
+        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run 'mise lock' in the repository and commit mise.lock and .mise/; an untrusted checkout needs 'mise trust'" >&2
     else
         echo "$tool: not provided by mise.toml in $PWD (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
     fi
