@@ -15,6 +15,7 @@
 # no node), they run the next real executable of that name on PATH instead,
 # and never run `mise install` there. With none, they exit 127. Where a config
 # pins node but it isn't installed yet, they install it like the other tools.
+# humhive-mise-shim-marker
 set -eu
 
 tool="$(basename "$0")"
@@ -37,12 +38,37 @@ node|npm|npx)
         # Skip anything that is this script: the links, and also a plain copy
         # (compared by content), so the fallback can't loop back here.
         # cmp comes from diffutils, which may be absent; then compare sizes and
-        # checksums (coreutils) instead, checksumming only when sizes match.
+        # checksums (coreutils), and only when both tools exist and print
+        # something (empty output never counts as equal). With neither, fall
+        # back to looking for the marker line below in the candidate's first
+        # lines, which catches a plain copy of this script; any other file
+        # that has that exact line would be skipped too.
+        # humhive-mise-shim-marker is the line this check looks for.
         if command -v cmp >/dev/null 2>&1; then have_cmp=1; else have_cmp=0; fi
+        if command -v cksum >/dev/null 2>&1 && command -v wc >/dev/null 2>&1; then
+            have_sum=1
+        else
+            have_sum=0
+        fi
+        has_marker() {
+            n=0
+            { while IFS= read -r line && [ "$n" -lt 40 ]; do
+                [ "$line" = "# humhive-mise-shim-marker" ] && return 0
+                n=$((n + 1))
+            done; } 2>/dev/null <"$1"
+            return 1
+        }
         same() {
-            if [ "$have_cmp" = 1 ]; then cmp -s "$1" "$2"; return; fi
-            [ "$(wc -c <"$1" 2>/dev/null)" = "$(wc -c <"$2" 2>/dev/null)" ] &&
-                [ "$(cksum <"$1" 2>/dev/null)" = "$(cksum <"$2" 2>/dev/null)" ]
+            if [ "$have_cmp" = 1 ]; then cmp -s "$1" "$2" 2>/dev/null; return; fi
+            if [ "$have_sum" = 1 ]; then
+                s1="$({ wc -c <"$1"; } 2>/dev/null)" || s1=""
+                s2="$({ wc -c <"$2"; } 2>/dev/null)" || s2=""
+                c1="$({ cksum <"$1"; } 2>/dev/null)" || c1=""
+                c2="$({ cksum <"$2"; } 2>/dev/null)" || c2=""
+                [ -n "$s1" ] && [ -n "$c1" ] && [ "$s1" = "$s2" ] && [ "$c1" = "$c2" ]
+                return
+            fi
+            has_marker "$1"
         }
         self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
         oldifs="$IFS"; IFS=:
