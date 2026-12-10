@@ -80,7 +80,7 @@ deps_install() {
 # shell. A real directory already there (the user's own install) is left alone.
 link_playwright() {
     local target link="$HOME/.node_modules"
-    target="$(mise where npm:playwright 2>/dev/null)/node_modules"
+    target="$(mise where npm:playwright 2>/dev/null || true)/node_modules"
     [ -d "$target" ] || { log "mise's playwright package is missing ($target)"; status=1; return; }
     mkdir -p "$(dirname "$link")"
     if [ -L "$link" ] || [ ! -e "$link" ]; then
@@ -96,7 +96,7 @@ link_playwright() {
 # those hashes, the script, or the Playwright or Node pin change, or the
 # directory is gone.
 install_browsers() {
-    local arch pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash stamp="$state/browsers.sha256"
+    local arch pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash pins stamp="$state/browsers.sha256"
     case "$(uname -m)" in
         x86_64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;
@@ -111,7 +111,9 @@ install_browsers() {
     # Only what decides the browsers: this arch's hashes, the script, and the
     # Playwright and Node pins. Not all of mise.lock, so bumping Go or lefthook
     # doesn't re-download the browsers.
-    hash="$({ cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh"; grep -E '^(node|"npm:playwright") *=' mise.toml; } | sha256sum | cut -d' ' -f1)"
+    pins="$(grep -E '^(node|"npm:playwright") *=' mise.toml || true)"
+    [ -n "$pins" ] || log "warning: no node or npm:playwright pin line found in mise.toml; the browser stamp relies on the other inputs"
+    hash="$({ cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh"; printf '%s\n' "$pins"; } | sha256sum | cut -d' ' -f1)"
     if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
         log "Chromium up to date"
         return

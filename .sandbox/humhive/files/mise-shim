@@ -10,10 +10,11 @@
 # path. The config is trusted by setup.sh.
 #
 # node, npm and npx are different: they sit on PATH for every directory, so
-# they must not break a workload's own Node. Where mise doesn't provide the
-# tool for the current directory (outside the repo, or a dir whose mise config
-# has no node), they run the next real executable of that name on PATH
-# instead, and never run `mise install` there. With none, they exit 127.
+# they must not break a workload's own Node. Where no mise config pins node
+# for the current directory (outside the repo, or a dir whose mise config has
+# no node), they run the next real executable of that name on PATH instead,
+# and never run `mise install` there. With none, they exit 127. Where a config
+# pins node but it isn't installed yet, they install it like the other tools.
 set -eu
 
 tool="$(basename "$0")"
@@ -26,9 +27,13 @@ resolve() { mise which "$tool" 2>/dev/null; }
 real="$(resolve)" || real=""
 case "$tool" in
 node|npm|npx)
-    if [ -z "$real" ]; then
-        # Skip anything that is this script (the links, or a copy of the
-        # path), so the fallback can't loop back here.
+    # npm and npx come with node, so node is the tool mise has to pin.
+    # `mise ls --current` prints a line for a tool the cwd's config pins, even
+    # one not installed yet; nothing for a dir with no config for it, or an
+    # untrusted config.
+    if [ -z "$real" ] && [ -z "$(mise ls --current node 2>/dev/null)" ]; then
+        # Skip anything that is this script: the links, and also a plain copy
+        # (compared by content), so the fallback can't loop back here.
         self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
         oldifs="$IFS"; IFS=:
         found=""
@@ -37,6 +42,7 @@ node|npm|npx)
             cand="$dir/$tool"
             [ -f "$cand" ] && [ -x "$cand" ] || continue
             [ "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" = "$self" ] && continue
+            cmp -s "$cand" "$self" && continue
             found="$cand"
             break
         done
@@ -55,7 +61,7 @@ if [ -z "$real" ]; then
     mise install --locked --yes >&2 || install_failed=1
     real="$(resolve)" || real=""
 fi
-if [ -z "$real" ] || [ "$real" = "$0" ]; then
+if [ -z "$real" ]; then
     if [ "$install_failed" = 1 ]; then
         echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run 'mise lock' in the repository and commit mise.lock and .mise/; an untrusted checkout needs 'mise trust'" >&2
     else
