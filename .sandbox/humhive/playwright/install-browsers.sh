@@ -15,12 +15,17 @@ srv="$(mktemp -d)"
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$srv"' EXIT
 
-# Playwright serves ffmpeg from cdn.playwright.dev/dbazure/download/playwright/
-# but, with PLAYWRIGHT_DOWNLOAD_HOST set, asks the host for plain /builds/...
-# paths. So each zip is fetched from its listed CDN path and stored without
-# that prefix.
+# Each listed path is fetched from cdn.playwright.dev as written (the ffmpeg
+# ones sit under a longer CDN prefix). With PLAYWRIGHT_DOWNLOAD_HOST set,
+# Playwright asks the host for plain builds/... paths, so each zip is stored
+# under everything from the first builds/ component onward, whatever comes
+# before it. A path with no builds/ component stops the script.
 while read -r sum path; do
-    local_path="${path#dbazure/download/playwright/}"
+    case "$path" in
+        builds/*) local_path="$path" ;;
+        */builds/*) local_path="builds/${path#*/builds/}" ;;
+        *) echo "no builds/ component in listed path: $path" >&2; exit 1 ;;
+    esac
     mkdir -p "$srv/$(dirname "$local_path")"
     curl -fsSL --retry 5 -o "$srv/$local_path" "https://cdn.playwright.dev/$path"
     echo "$sum  $srv/$local_path" | sha256sum -c -

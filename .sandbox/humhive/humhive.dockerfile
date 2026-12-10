@@ -74,7 +74,7 @@ RUN for t in go gofmt lefthook node npm npx playwright; do \
 # (Chrome for Testing 153.0.8010.12, its chrome-headless-shell from the same
 # release, and ffmpeg 1011), taken by downloading them from cdn.playwright.dev
 # on 2026-12-10. The ffmpeg zip's served path differs from the path in the
-# .sha256 file (the dbazure/download/playwright/ prefix is stripped; see
+# .sha256 file (everything before the first builds/ is dropped; see
 # install-browsers.sh). The script checks the zips, serves them from a
 # throwaway local server and points the installer at it
 # (PLAYWRIGHT_DOWNLOAD_HOST), so what gets unpacked is exactly what was
