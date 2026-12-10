@@ -1,10 +1,9 @@
 ```
-                                        _      _
- ___  _ __   _   _   __ _   ___  _   _ | |__  | |__   _   _
-/ __|| '_ \ | | | | / _` | / __|| | | || '_ \ | '_ \ | | | |
-\__ \| | | || |_| || (_| || (__ | |_| || |_) || |_) || |_| |
-|___/|_| |_| \__,_| \__, | \___| \__,_||_.__/ |_.__/  \__, |
-                    |___/                             |___/
+ _                        _      _
+| |__   _   _  _ __ ___  | |__  (_)__   __ ___
+| '_ \ | | | || '_ ` _ \ | '_ \ | |\ \ / // _ \
+| | | || |_| || | | | | || | | || | \ V /|  __/
+|_| |_| \__,_||_| |_| |_||_| |_||_|  \_/  \___|
 ```
 
 **A private, safe home for the apps you build with AI.**
@@ -55,14 +54,14 @@ Building your own little apps is now cheap: an afternoon with Claude gets you a 
 tracker, a chore chart or a quiz game for the kids. Hosting them safely is still the
 scary part.
 
-Snugcubby is the missing piece. Instead of putting your apps on the public internet,
+Humhive is the missing piece. Instead of putting your apps on the public internet,
 it keeps them on your own private network (a [Tailscale](https://tailscale.com) tailnet),
 so strangers can't even find them, let alone attack them.
 
 ```
   AI assistant            your computer                your phone
   ┌───────────┐  .html  ┌──────────────┐   private   ┌─────────────┐
-  │  build an │ ──────▶ │  Snugcubby   │ ──────────▶ │  tap icon,  │
+  │  build an │ ──────▶ │   Humhive    │ ──────────▶ │  tap icon,  │
   │    app    │  drop   │  checks it   │    link     │  it opens   │
   └───────────┘         └──────────────┘             └─────────────┘
                                 │
@@ -72,13 +71,13 @@ so strangers can't even find them, let alone attack them.
 ## How it should feel
 
 1. **Build** an app on claude.ai (or ChatGPT, Grok) and download it as a single `.html` file.
-2. **Drop** it onto your Snugcubby.
+2. **Drop** it onto your Humhive.
 3. **Answer at most one plain-English question**, like *"This app wants to load a chart
    tool from the internet. Keep a safe copy?"*
 4. **Scan the QR code** with your phone and add the app to your home screen.
 5. **That's it.** It opens like any other app, even while your computer is asleep.
 
-## What keeps it snug
+## What keeps it safe
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
   them public.
@@ -89,7 +88,7 @@ so strangers can't even find them, let alone attack them.
   store flags apps that openly use them.
 - **Apps can't snoop on each other.** Each app gets its own private address, so its saved
   data is walled off from the others. Cookies are the exception: an app can set cookies
-  that every app, the store and other services on your tailnet receive, so Snugcubby
+  that every app, the store and other services on your tailnet receive, so Humhive
   tells the AI to build apps that save data without them.
 - **No surprise dependencies.** Libraries from the internet come only from an approved
   list, and are pinned and stored locally.
