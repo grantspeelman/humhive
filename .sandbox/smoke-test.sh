@@ -52,11 +52,11 @@ pass "setup.sh is idempotent"
 
 echo "# project"
 # Expected versions come from their source of truth: mise.toml for Go and
-# lefthook, the kit's dockerfile for Node, package.json for Playwright.
+# lefthook, Node and Playwright.
 mise_pin() { sed -n "s/^$1 *= *\"\\(.*\\)\"/\\1/p" mise.toml; }
 want_go="$(mise_pin go)"; want_lefthook="$(mise_pin lefthook)"
-want_node="$(sed -n 's/^ARG NODE_VERSION=//p' .sandbox/humhive/humhive.dockerfile)"
-want_pw="$(sed -n 's/.*"playwright": *"\([^"]*\)".*/\1/p' .sandbox/humhive/playwright/package.json)"
+want_node="$(mise_pin node)"
+want_pw="$(sed -n 's/^"npm:playwright" *= *"\(.*\)"/\1/p' mise.toml)"
 [ -n "$want_go" ] && [ -n "$want_lefthook" ] && [ -n "$want_node" ] && [ -n "$want_pw" ] \
     || fail "couldn't read the pinned versions (go='$want_go' lefthook='$want_lefthook' node='$want_node' playwright='$want_pw')"
 

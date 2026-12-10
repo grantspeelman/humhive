@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for go, gofmt and lefthook (symlinks to this file in
+# Stands in for go, gofmt, lefthook, node, npm, npx and playwright (symlinks to this file in
 # /usr/local/bin): runs the tool of the name it was called by through mise,
 # which picks the version from the mise.toml of the current directory. A
 # mixin can't change the workload's PATH or activate mise in the agent's

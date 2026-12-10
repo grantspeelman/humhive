@@ -39,7 +39,7 @@ below is a plan, not a promise.
 
 ### Developer setup
 
-The toolchain (Go, lefthook) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
+The toolchain (Go, lefthook, Node, Playwright) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
 installed, run this once in the repo to install the tools and the git hooks:
 
 ```bash

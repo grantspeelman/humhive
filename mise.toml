@@ -1,5 +1,11 @@
 # Toolchain for Humhive, installed with `mise install`.
 # Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
+# The sandbox kit (.sandbox/) installs them with `mise install --locked`.
 [tools]
 go = "1.27.4"
 lefthook = "2.2.4"
+# Node 26 is the current LTS line ("Lithium"), for the Playwright spike scripts.
+node = "26.13.1"
+# Playwright (what the spike results were recorded with). Its package integrity
+# hashes live in .mise/locks/npm-playwright/, pinned by a digest in mise.lock.
+"npm:playwright" = "1.63.0"

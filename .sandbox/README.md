@@ -14,7 +14,7 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go and lefthook through mise when `mise.toml` or `mise.lock` change, and links Playwright into the agent's home. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node and Playwright through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and fetches Chromium. |
 | `.sandbox/smoke-test.sh` | Checks the environment works. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, and scans the history for secrets. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 
@@ -359,8 +359,15 @@ allow. This kit allows:
   redirect target) is contacted, plus a best-effort install-count POST to
   `mise-versions.jdx.dev`, which isn't allowed. Blocking it is believed
   harmless but isn't confirmed.
-- `registry.npmjs.org` (443): `spikes/packaging/scripts/vendor.js` fetches
-  npm tarballs, and checks them against the registry's sha512 and its own pins.
+- `registry.npmjs.org` (443): mise installs Playwright from here, checked
+  against the integrity hashes in `.mise/locks/`, and
+  `spikes/packaging/scripts/vendor.js` fetches npm tarballs, checking them
+  against the registry's sha512 and its own pins.
+- `nodejs.org` (443): mise downloads Node's tarball, checked against the
+  SHA-256 in `mise.lock`.
+- `cdn.playwright.dev` (443): `install-browsers.sh` downloads Chromium, its
+  headless shell and ffmpeg at start, checking each zip against the SHA-256
+  hashes baked into the kit.
 - `http-intake.logs.us5.datadoghq.com` (443): Claude Code's telemetry (logs).
   Allowing it lets the telemetry out; blocking it is harmless (Claude drops the
   logs, though it may back off or retry, which makes the policy log noisy). To
@@ -373,11 +380,11 @@ allow. This kit allows:
 - At create only (the install phase, not the running agent): `deb.debian.org`
   (80 and 443), for the apt packages below.
 
-Nothing else: no wildcards. mise, Node and Playwright's Chromium are
-downloaded when the overlay is built, on the builder's network, so
-`cdn.playwright.dev` and nodejs.org aren't needed here. Go and lefthook are
-different: mise fetches them when the sandbox starts, which is why
-`dl.google.com` and `release-assets.githubusercontent.com` are above.
+Nothing else: no wildcards. Only mise is downloaded when the overlay is
+built, on the builder's network. Go, lefthook, Node, Playwright and Chromium
+are fetched when the sandbox starts, which is why `dl.google.com`,
+`release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org` and
+`cdn.playwright.dev` are above.
 
 If something is blocked (`sbx policy log` shows it), widen the policy:
 
@@ -479,18 +486,19 @@ a pin means changing the version and every checksum next to it together.
 | Tool | Version | Checksum from |
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
-| Node | 26.13.1 (LTS line) | nodejs.org's `SHASUMS256.txt` for that release (amd64 and arm64) |
-| Playwright | 1.63.0 (what the spike results were recorded with) | `package-lock.json` integrity hashes, checked by `npm ci` |
-| Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked at build time before the installer unpacks them |
-| Go 1.27.4, lefthook 2.2.4 | from `mise.toml` | `mise.lock` at the repo root |
+| Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` at sandbox start before the installer unpacks them |
+| Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Go, lefthook and Node (Node's match nodejs.org's `SHASUMS256.txt`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
-- **Go and lefthook** are not in the overlay. `setup.sh` runs
-  `mise install --locked` on every start (skipped when `mise.toml` and
-  `mise.lock` are unchanged), so `mise.toml` stays the one place their
-  versions live. `mise.lock` pins each download's SHA-256 (Go's from Go's own
-  release listing; lefthook's from its GitHub release, with a GitHub
-  attestation check). After changing `mise.toml`, run `mise lock` and commit
-  the result. `go`, `gofmt` and `lefthook` are links in `/usr/local/bin` that
+- **Go, lefthook, Node and Playwright** are not in the overlay. `setup.sh`
+  runs `mise install --locked` on every start (skipped when `mise.toml`,
+  `mise.lock` and `.mise/locks/` are unchanged), so `mise.toml` stays the one
+  place their versions live. `mise.lock` pins each download's SHA-256 (Go's
+  from Go's own release listing; lefthook's from its GitHub release; Node's
+  from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
+  which mise checks before installing (an edited sidecar fails with "digest
+  mismatch"). After changing `mise.toml`, run `mise lock` and commit
+  `mise.lock` and `.mise/`. `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx` and
+  `playwright` are links in `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in
   any shell and from git hooks, but only inside the repo. The links look up
   the real binary (`mise which`), fall back to `mise install --locked --yes`
@@ -500,20 +508,25 @@ a pin means changing the version and every checksum next to it together.
   provided by mise.toml" (both mention `mise trust` for an untrusted checkout).
 - `setup.sh` also runs `lefthook install` (rewrites `.git/hooks` the same way
   each time) so commits in the sandbox run gofmt and `go vet`.
-- **Node and Playwright** are in the overlay (`/opt/node-26.13.1`,
-  `/opt/playwright`, `/opt/playwright-browsers`). The repo has no
-  `package.json`, so the pins live in `.sandbox/humhive/playwright/`.
-  `setup.sh` links `~/.node_modules` and `~/.cache/ms-playwright` to them, so
-  `require('playwright')` and `chromium.launch()` work with no environment
-  variables. A real directory already at either path is left alone.
+- **Playwright's browsers** are the part mise can't do. After the mise
+  install, `setup.sh` links `~/.node_modules` to mise's Playwright package and
+  runs `install-browsers.sh` (baked into the overlay with the hash files),
+  which downloads Chromium into `~/.cache/ms-playwright` and checks each zip
+  before Playwright unpacks it. So `require('playwright')` and
+  `chromium.launch()` work with no environment variables. It reruns only when
+  the hashes or `mise.lock` change. A real directory already at
+  `~/.node_modules` is left alone. The overlay build can't install Playwright
+  itself because it only sees `.sandbox/humhive/`, not the repo's `mise.toml`.
+  Bumping Playwright: change the pin in `mise.toml`, run `mise lock`, then
+  update `playwright/browsers-<arch>.sha256` from
+  `playwright install --dry-run chromium` and fresh downloads.
 - **apt packages** (install hook, at create, from the Debian mirror; apt
   verifies the archive signatures, there is no per-package pin): the shared
   libraries Node and Chromium need, from Playwright's own Debian 13 list
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test checks each version (Go and lefthook against `mise.toml`,
-  Node and Playwright against the kit), launches Chromium headless both as
+- The smoke test checks each version (all four against `mise.toml`), launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), and runs `go vet` and `go build` in `spikes/packaging`.
 - `spikes/packaging` has no Go dependencies (no `go.sum`), so there is no

@@ -1,9 +1,0 @@
-{
-  "name": "humhive-sandbox-playwright",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Pins Playwright for the sandbox overlay; npm ci checks package-lock.json integrity hashes.",
-  "dependencies": {
-    "playwright": "1.63.0"
-  }
-}

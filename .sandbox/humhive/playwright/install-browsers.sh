@@ -1,13 +1,15 @@
 #!/bin/bash
-# Build-time helper for humhive.dockerfile (not copied into the overlay).
-#   install-browsers.sh <arch> <playwright-dir> <browsers-dir>
+# Run by setup.sh at sandbox start, with mise's node and playwright on PATH
+# (`mise exec -- install-browsers.sh ...`); baked into the overlay by
+# humhive.dockerfile beside browsers-<arch>.sha256.
+#   install-browsers.sh <arch> <browsers-dir>   (arch: amd64 or arm64)
 # Downloads the zips listed in browsers-<arch>.sha256 from cdn.playwright.dev,
 # checks each SHA-256, serves them from a throwaway local server and has
 # `playwright install chromium` fetch them from there, so what gets unpacked
-# is exactly what was checked. Needs node on PATH.
+# is exactly what was checked. Needs node, curl and playwright on PATH.
 set -euo pipefail
 
-arch=$1 pwdir=$2 browsers=$3
+arch=$1 browsers=$2
 here="$(cd "$(dirname "$0")" && pwd)"
 srv="$(mktemp -d)"
 server=""
@@ -52,4 +54,4 @@ port="$(cat "$srv.port")"
 # going to the internet. NO_PROXY keeps loopback off any build-environment proxy.
 NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
 PLAYWRIGHT_DOWNLOAD_HOST="http://127.0.0.1:$port" PLAYWRIGHT_BROWSERS_PATH="$browsers" \
-    "$pwdir/node_modules/.bin/playwright" install chromium
+    playwright install chromium

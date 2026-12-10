@@ -5,8 +5,9 @@
 # and safe to run twice at once (the agent or the smoke test may run it too).
 #   • Dependencies: installed with the lockfile-respecting command, skipped
 #     while the lockfiles hash to what the last good install recorded.
-#   • Playwright: the overlay carries Node, Playwright and Chromium; this links
-#     them into the agent's home, where Node and Playwright look for them.
+#   • Playwright: mise installs Node and the Playwright package (mise.toml);
+#     this links the package into the agent's home, where Node looks for it,
+#     and fetches Chromium (checked against hashes baked into the overlay).
 # Output goes to /var/log/sbx-kit-startup.log inside the sandbox.
 #
 # Baked into the kit's image (an edit takes a new sandbox); it reads the
@@ -15,6 +16,7 @@ set -euo pipefail
 
 log() { echo "sbx-setup: $*"; }
 
+lib=/usr/local/libexec/sbx-humhive
 ws="${1:-${WORKSPACE_DIR:-}}"
 if [ -z "$ws" ]; then
     log "no workspace (WORKSPACE_DIR unset); nothing to set up"
@@ -51,10 +53,15 @@ status=0
 #                   node_modules or .venv is reinstalled even if the hash matches
 #   deps_install    the lockfile-respecting install command
 
-# Go and lefthook come from mise.toml, installed through mise at the exact
-# versions and checksums in mise.lock (--locked refuses anything not in it).
-deps_lockfiles=(mise.toml mise.lock)
-deps_ready() { mise which go >/dev/null 2>&1 && mise which lefthook >/dev/null 2>&1; }
+# Go, lefthook, Node and Playwright come from mise.toml, installed through mise
+# at the exact versions and checksums in mise.lock (--locked refuses anything
+# not in it). mise.lock also pins a digest of .mise/locks/, which holds the npm
+# integrity hashes for Playwright.
+deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml)
+deps_ready() {
+    local t
+    for t in go lefthook node playwright; do mise which "$t" >/dev/null 2>&1 || return 1; done
+}
 deps_install() {
     # mise refuses a config it hasn't been told to trust.
     mise trust --quiet mise.toml || return 1
@@ -64,29 +71,56 @@ deps_install() {
     lefthook install || return 1
 }
 # spikes/packaging has no Go dependencies (no go.sum), so there is no
-# `go mod download`. No lockfile for Playwright in the repo either: the overlay
-# carries it, pinned (see the dockerfile).
+# `go mod download`.
 
-# Playwright lives in the overlay (/opt/playwright, /opt/playwright-browsers).
-# Node finds modules in ~/.node_modules and Playwright finds browsers in
-# ~/.cache/ms-playwright, so link those rather than depend on environment
-# variables that may not reach every shell. A real directory already there
-# (the user's own install) is left alone.
+# Node finds modules in ~/.node_modules, so link mise's Playwright package
+# there rather than depend on environment variables that may not reach every
+# shell. A real directory already there (the user's own install) is left alone.
 link_playwright() {
-    local pw
-    for pw in /opt/playwright/node_modules:"$HOME/.node_modules" \
-              /opt/playwright-browsers:"$HOME/.cache/ms-playwright"; do
-        local target="${pw%%:*}" link="${pw#*:}"
-        [ -d "$target" ] || { log "$target missing from the overlay"; status=1; continue; }
-        mkdir -p "$(dirname "$link")"
-        if [ -L "$link" ] || [ ! -e "$link" ]; then
-            ln -sfn "$target" "$link"
-        else
-            log "$link exists and isn't a link; leaving it"
-        fi
-    done
+    local target link="$HOME/.node_modules"
+    target="$(mise where npm:playwright 2>/dev/null)/node_modules"
+    [ -d "$target" ] || { log "mise's playwright package is missing ($target)"; status=1; return; }
+    mkdir -p "$(dirname "$link")"
+    if [ -L "$link" ] || [ ! -e "$link" ]; then
+        ln -sfn "$target" "$link"
+    else
+        log "$link exists and isn't a link; leaving it"
+    fi
 }
-link_playwright
+
+# Chromium, ffmpeg and the headless shell go to ~/.cache/ms-playwright, where
+# Playwright looks by default. mise can't fetch them; install-browsers.sh checks
+# each zip against the hashes in the overlay (see the dockerfile). Redone when
+# those hashes or the Playwright pin change, or the directory is gone.
+install_browsers() {
+    local arch pwdir="$lib/playwright" dest="$HOME/.cache/ms-playwright" hash stamp="$state/browsers.sha256"
+    case "$(uname -m)" in
+        x86_64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) log "unsupported architecture $(uname -m) for Chromium"; status=1; return ;;
+    esac
+    # An older kit linked this to the overlay; a dangling link would defeat mkdir.
+    if [ -L "$dest" ] && [ ! -e "$dest" ]; then rm -f "$dest"; fi
+    if [ -L "$dest" ]; then
+        log "$dest is a link; leaving it"
+        return
+    fi
+    hash="$(cat "$pwdir/browsers-$arch.sha256" "$pwdir/install-browsers.sh" mise.lock | sha256sum | cut -d' ' -f1)"
+    if [ "$(cat "$stamp" 2>/dev/null || true)" = "$hash" ] && [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+        log "Chromium up to date"
+        return
+    fi
+    mkdir -p "$dest"
+    # 9>&-: children the install leaves running mustn't hold the lock.
+    if mise exec -- "$pwdir/install-browsers.sh" "$arch" "$dest" 9>&-; then
+        printf '%s\n' "$hash" > "$stamp.tmp" && mv "$stamp.tmp" "$stamp"
+        log "Chromium installed"
+    else
+        rm -f "$stamp"
+        log "Chromium install failed"
+        status=1
+    fi
+}
 
 missing=()
 for f in "${deps_lockfiles[@]}"; do [ -f "$f" ] || missing+=("$f"); done
@@ -107,6 +141,12 @@ elif [ ${#deps_lockfiles[@]} -gt 0 ]; then
         log "dependency install failed"
         status=1
     fi
+fi
+
+# Needs the mise install above; skipped when that failed.
+if [ "$status" = 0 ]; then
+    link_playwright
+    install_browsers
 fi
 
 exit "$status"

@@ -17,7 +17,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: humhive dev environment
 description: >-
-  Toolchain (Go and lefthook through mise, Node, Playwright with Chromium),
+  Toolchain (Go, lefthook, Node and Playwright through mise, plus Chromium),
   network allowlist, git over HTTPS and dependency install for
   grantspeelman/humhive, for any agent workload.
 
@@ -25,11 +25,10 @@ capabilities:
   # Egress. The host-wide preset is deny-all (see ../README.md), so these
   # are the only hosts this kit opens, for the agent's steady state. Deny
   # beats allow, and a user's own deny rule beats these. Ports are stated so
-  # that github.com can't be reached over SSH (22). Only mise, Node and
-  # Chromium are fetched when the overlay is built, on the builder's network,
-  # so they need no rule here; Go and lefthook are fetched by mise when the
-  # sandbox starts, which is why dl.google.com and the GitHub hosts below are
-  # needed.
+  # that github.com can't be reached over SSH (22). Only mise is fetched
+  # when the overlay is built, on the builder's network, so it needs no rule
+  # here; Go, lefthook, Node, Playwright and Chromium are fetched when the
+  # sandbox starts, which is why the download hosts below are needed.
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
@@ -48,6 +47,13 @@ capabilities:
           # mise installs Go (go.dev's release files live here), at the
           # checksum in mise.lock.
           - dl.google.com:443
+          # mise installs Node (nodejs.org/dist tarballs), at the checksum in
+          # mise.lock.
+          - nodejs.org:443
+          # Chromium, its headless shell and ffmpeg: install-browsers.sh
+          # downloads them at start and checks each zip's SHA-256 against
+          # the hashes in the kit (playwright/browsers-<arch>.sha256).
+          - cdn.playwright.dev:443
           # GitHub's release downloads (mise's lefthook) redirect here. mise's
           # --locked install checks lefthook against the SHA-256 in mise.lock
           # and doesn't run the attestation check (locked_verify_provenance
@@ -57,7 +63,9 @@ capabilities:
           # is blocked, believed harmless but not confirmed. After the first
           # real start, check `sbx policy log` for mise 403s.
           - release-assets.githubusercontent.com:443
-          # npm packages: spikes/packaging/scripts/vendor.js fetches libraries.
+          # npm packages: mise installs Playwright from here (checked against
+          # the integrity hashes in .mise/locks/), and
+          # spikes/packaging/scripts/vendor.js fetches libraries.
           - registry.npmjs.org:443
           # Claude Code's telemetry. Allowing it lets the telemetry out;
           # blocking it is harmless. See ../README.md to disable it instead.
@@ -94,7 +102,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install Go and lefthook through mise, link Playwright
+          description: Install Go, lefthook, Node and Playwright through mise, fetch Chromium
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
@@ -113,13 +121,13 @@ capabilities:
         - git reaches GitHub over HTTPS only. SSH remotes are rewritten to HTTPS
           and there is no SSH agent. Authentication is proxy-managed: never
           print, copy or ask for a token, and don't run `gh auth login`.
-        - Go and lefthook (versions in `mise.toml`) are installed through mise
+        - Go, lefthook, Node and Playwright (versions in `mise.toml`) are installed through mise
           by `/usr/local/libexec/sbx-humhive/setup.sh` on every start. It runs
           alongside you, so if something is missing right after start, wait for
           it or run it yourself (it's safe to re-run). Its log is
           `/var/log/sbx-kit-startup.log`.
-        - Node and Playwright with Chromium come with the sandbox
-          (`require('playwright')` works; the spike scripts need nothing
-          else). Nothing is published to the host: the spike server is driven
+        - Chromium is fetched by the same script
+          (`require('playwright')` works from the workspace once it has
+          finished; the spike scripts need nothing else). Nothing is published to the host: the spike server is driven
           by the scripts in here.
         - `.sandbox/smoke-test.sh` checks the environment works.
