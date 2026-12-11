@@ -152,7 +152,8 @@ as you. That means every change, from the host too, lands through a PR.
 
 If the ruleset requires status checks from an older CI (for example a dev
 container workflow's `image` or `smoke` jobs), change the required checks to
-this setup's job, `kit` from `.github/workflows/sbx-ci.yml`, or no PR can
+this setup's jobs, `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` from
+`.github/workflows/sbx-ci.yml`, or no PR can
 merge once the old workflow is gone.
 
 ### 5. Start the sandbox
@@ -488,10 +489,11 @@ workload, and runs `.sandbox/smoke-test.sh` in plain Docker, on both amd64
 (`ubuntu-24.04`) and arm64 (GitHub's hosted `ubuntu-24.04-arm` runner), each
 natively, so the arm64 browser hashes and install path are covered. The arm64
 runner is free for public repositories; on a private one it may not be
-available or free. The two jobs show as `kit (ubuntu-24.04)` and
+available or free (the arm64 leg then needs paid arm64 runners, or it sits
+queued). The job has a 30-minute run timeout. The two jobs show as `kit (ubuntu-24.04)` and
 `kit (ubuntu-24.04-arm)`, and one failing doesn't cancel the other. It runs only when `.sandbox/`,
 the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `scripts/`
-or `spikes/packaging/` change. (If it is ever made a required status check, a
+or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
 path-filtered workflow stays pending on PRs that skip it; the ruleset
 currently requires none.) A separate workflow,
 `secret-scan.yml`, scans the full history with gitleaks on every PR and push.

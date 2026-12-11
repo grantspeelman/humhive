@@ -29,9 +29,9 @@ on:
   # build and the smoke test read (the kit's COPY sources, the mise files, and
   # lefthook.yml, scripts/ and spikes/packaging/, which setup.sh and the smoke
   # test use).
-  # Caveat: if `kit` is ever made a required status check, a path-filtered
-  # workflow stays pending on PRs that skip it. The ruleset currently requires
-  # no status checks.
+  # Caveat: if `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` are ever made
+  # required status checks, a path-filtered workflow stays pending on PRs that
+  # skip it. The ruleset currently requires no status checks.
   push:
     branches: [main]
     paths:
@@ -61,6 +61,11 @@ jobs:
   kit:
     name: kit (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
+    # The cold build is about 3 minutes plus the smoke test; the cap catches a
+    # hung run. The arm64 leg needs a public repo or paid arm64 runners: on a
+    # private repo without them it would sit queued (this timeout doesn't
+    # cover queue time).
+    timeout-minutes: 30
     strategy:
       # One architecture's failure must not hide the other's.
       fail-fast: false
