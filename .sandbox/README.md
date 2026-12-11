@@ -186,7 +186,7 @@ for the first minute. Its log:
 sbx exec humhive bash -c 'cd "$WORKSPACE_DIR" && .sandbox/smoke-test.sh'
 ```
 
-First-run checklist: after the first real sandbox start, check
+First-run checklist: after a sandbox start, check
 `sbx policy log` for blocked hosts (see [Network policy](#network-policy)) and
 add only what the log shows; the allowlist isn't widened ahead of time.
 
@@ -460,8 +460,8 @@ remote's branches go with it. A sandbox keeps the kit it was created with.
 - **`--kit` is experimental** in sbx, as are `sbx kit` commands; flags and
   formats may change between releases.
 - **Not tried yet:** `start.sh --reset` branch saving against real sbx,
-  `start.sh` on real macOS, an arm64 sandbox start on real sbx, the lefthook
-  hook linting staged changes, `sbx kit validate --offline`, `claude.remoteControl`, and
+  `start.sh` on real macOS (bash 3.2 was only run against a stubbed sbx), an
+  arm64 sandbox start on real sbx, the lefthook hook linting staged changes, `sbx kit validate --offline`, `claude.remoteControl`, and
   an agent that brings its own `github` credential combined with the `-github`
   kit.
 
@@ -484,8 +484,8 @@ completed and the smoke test passed inside the sandbox. From inside it,
 `git push` over HTTPS worked through the proxy token, SSH was absent, port 22
 was blocked, and `mise install --locked --force lefthook` worked. CI passes on
 amd64 and arm64 (`ubuntu-24.04-arm`, see below). Not tried yet:
-`start.sh --reset` branch saving against real sbx, `start.sh` on real macOS,
-an arm64 sandbox start on real sbx, the lefthook hook linting staged changes,
+`start.sh --reset` branch saving against real sbx, `start.sh` on real macOS
+(bash 3.2 was only run against a stubbed sbx), an arm64 sandbox start on real sbx, the lefthook hook linting staged changes,
 `sbx kit validate --offline`, and copilot (or another agent with its own
 `github` credential) together with the `-github` kit.
 
