@@ -395,9 +395,11 @@ are above. A bare `playwright install` inside the sandbox fails by design:
 use the pre-installed browsers.
 
 Observed on a real sandbox start (sbx v0.54.1, mise 2026.12.2): the npm
-provenance check needs `tuf-repo-cdn.sigstore.dev`, now allowed.
+provenance check needs `tuf-repo-cdn.sigstore.dev`, now allowed. With that
+allowed and the browsers baked into the image, a real amd64 deny-all start
+completed.
 `raw.githubusercontent.com:443` was also seen blocked once; the cause is
-unknown and it is not allowed. Check `sbx policy log` after the first start.
+unknown and it is not allowed. Check `sbx policy log` after a start.
 CI runs on an open network, so it can't catch a missing host like this; only a
 start inside the deny-all sandbox does.
 
@@ -457,8 +459,9 @@ remote's branches go with it. A sandbox keeps the kit it was created with.
   sets a sandbox policy, kit and local rules can't go beyond it.
 - **`--kit` is experimental** in sbx, as are `sbx kit` commands; flags and
   formats may change between releases.
-- **Not tried yet:** `start.sh --reset` against real sbx, `start.sh` on
-  macOS (bash 3.2), `sbx kit validate --offline`, `claude.remoteControl`, and
+- **Not tried yet:** `start.sh --reset` branch saving against real sbx,
+  `start.sh` on real macOS, an arm64 sandbox start on real sbx, the lefthook
+  hook linting staged changes, `sbx kit validate --offline`, `claude.remoteControl`, and
   an agent that brings its own `github` credential combined with the `-github`
   kit.
 
@@ -475,9 +478,14 @@ from `gh.env` through `--command` and attached Claude; the smoke test then
 passed with `git identity set` (so `git-identity@1` works from the mixin);
 and under herdr the pane showed as Claude with `HERDR_AGENT` set. That run
 predates this repo's mise, Node and Playwright additions. A later real start
-with mise 2026.12.2 failed first on the Sigstore host (now allowed); that start has not yet been confirmed to complete, and the additions
-are otherwise checked only in CI (plain Docker, see below). Not tried yet:
-`start.sh --reset` against real sbx, `start.sh` on macOS (bash 3.2),
+with mise 2026.12.2 failed first on the Sigstore host (now allowed). After
+that and baking the browsers into the image, a real amd64 deny-all start
+completed and the smoke test passed inside the sandbox. From inside it,
+`git push` over HTTPS worked through the proxy token, SSH was absent, port 22
+was blocked, and `mise install --locked --force lefthook` worked. CI passes on
+amd64 and arm64 (`ubuntu-24.04-arm`, see below). Not tried yet:
+`start.sh --reset` branch saving against real sbx, `start.sh` on real macOS,
+an arm64 sandbox start on real sbx, the lefthook hook linting staged changes,
 `sbx kit validate --offline`, and copilot (or another agent with its own
 `github` credential) together with the `-github` kit.
 
