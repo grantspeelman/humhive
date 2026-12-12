@@ -1,0 +1,109 @@
+#!/bin/sh
+# Stands in for go, gofmt, lefthook, node, npm, npx and playwright (symlinks to this file in
+# /usr/local/bin): runs the tool of the name it was called by through mise,
+# which picks the version from the mise.toml of the current directory. A
+# mixin can't change the workload's PATH or activate mise in the agent's
+# shell, so this is how the pinned tools get on PATH, for git hooks too.
+# It finds the binary with `mise which`; if that fails it runs
+# `mise install --locked --yes` (needs the hosts in the kit's network policy)
+# and looks again, then runs the result with `mise exec` on its absolute
+# path. The config is trusted by setup.sh.
+#
+# node, npm and npx are different: they sit on PATH for every directory, so
+# they must not break a workload's own Node. Where no mise config pins node
+# for the current directory (outside the repo, or a dir whose mise config has
+# no node), they run the next real executable of that name on PATH instead,
+# and never run `mise install` there. With none, they exit 127. Where a config
+# pins node but it isn't installed yet, they install it like the other tools.
+# humhive-mise-shim-marker
+set -eu
+
+tool="$(basename "$0")"
+
+# Resolve the real binary and run that by absolute path, so a program that
+# execs `go` itself (say, under `go run`) gets the real thing and nothing can
+# loop back into this link. A tool that mise doesn't manage in this directory
+# has no real binary to find, which ends here with 127.
+resolve() { mise which "$tool" 2>/dev/null; }
+real="$(resolve)" || real=""
+case "$tool" in
+node|npm|npx)
+    # npm and npx come with node, so node is the tool mise has to pin.
+    # `mise ls --current` prints a line for a tool the cwd's config pins, even
+    # one not installed yet, and for an untrusted config that pins node too
+    # (that goes to the install path below, which fails with the `mise trust`
+    # hint). It prints nothing for a dir whose config doesn't pin node, or that
+    # has none, and those fall back to the next node on PATH.
+    if [ -z "$real" ] && [ -z "$(mise ls --current node 2>/dev/null)" ]; then
+        # Skip anything that is this script: the links, and also a plain copy
+        # (compared by content), so the fallback can't loop back here.
+        # cmp comes from diffutils, which may be absent; then compare sizes and
+        # checksums (coreutils), and only when both tools exist and print
+        # something (empty output never counts as equal). With neither, fall
+        # back to looking for the marker line below in the candidate's first
+        # lines, which catches a plain copy of this script; any other file
+        # that has that exact line would be skipped too.
+        # humhive-mise-shim-marker is the line this check looks for.
+        if command -v cmp >/dev/null 2>&1; then have_cmp=1; else have_cmp=0; fi
+        if command -v cksum >/dev/null 2>&1 && command -v wc >/dev/null 2>&1; then
+            have_sum=1
+        else
+            have_sum=0
+        fi
+        has_marker() {
+            n=0
+            { while IFS= read -r line && [ "$n" -lt 40 ]; do
+                [ "$line" = "# humhive-mise-shim-marker" ] && return 0
+                n=$((n + 1))
+            done; } 2>/dev/null <"$1"
+            return 1
+        }
+        same() {
+            if [ "$have_cmp" = 1 ]; then cmp -s "$1" "$2" 2>/dev/null; return; fi
+            if [ "$have_sum" = 1 ]; then
+                s1="$({ wc -c <"$1"; } 2>/dev/null)" || s1=""
+                s2="$({ wc -c <"$2"; } 2>/dev/null)" || s2=""
+                c1="$({ cksum <"$1"; } 2>/dev/null)" || c1=""
+                c2="$({ cksum <"$2"; } 2>/dev/null)" || c2=""
+                [ -n "$s1" ] && [ -n "$c1" ] && [ "$s1" = "$s2" ] && [ "$c1" = "$c2" ]
+                return
+            fi
+            has_marker "$1"
+        }
+        self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+        oldifs="$IFS"; IFS=:
+        found=""
+        for dir in $PATH; do
+            [ -n "$dir" ] || continue
+            cand="$dir/$tool"
+            [ -f "$cand" ] && [ -x "$cand" ] || continue
+            [ "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" = "$self" ] && continue
+            same "$cand" "$self" && continue
+            found="$cand"
+            break
+        done
+        IFS="$oldifs"
+        [ -z "$found" ] || exec "$found" "$@"
+        echo "$tool: not provided by mise in $PWD and no other $tool found on PATH (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
+        exit 127
+    fi
+    ;;
+esac
+install_failed=0
+if [ -z "$real" ]; then
+    # Not installed yet: install what mise.toml asks for, then look again.
+    # --locked fails on a tool with no mise.lock entry instead of installing
+    # it unchecked; run `mise lock` in the repo and commit mise.lock and .mise/.
+    mise install --locked --yes >&2 || install_failed=1
+    real="$(resolve)" || real=""
+fi
+if [ -z "$real" ]; then
+    if [ "$install_failed" = 1 ]; then
+        echo "$tool: mise install --locked failed (see output above); if mise.lock lacks an entry, run 'mise lock' in the repository and commit mise.lock and .mise/; an untrusted checkout needs 'mise trust'" >&2
+    else
+        echo "$tool: not provided by mise.toml in $PWD (run it from the repository; an untrusted checkout needs 'mise trust')" >&2
+    fi
+    exit 127
+fi
+
+exec mise exec -- "$real" "$@"

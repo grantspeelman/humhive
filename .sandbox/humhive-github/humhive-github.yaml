@@ -1,0 +1,49 @@
+# syntax=docker/sandbox-kit:3
+# The frontend tag floats on purpose; see ../humhive/humhive.yaml.
+#
+# GitHub credential for grantspeelman/humhive, as its own declaration-only mixin.
+# Add it with `--kit ./.sandbox/humhive-github` only for agents whose kit
+# doesn't already declare a `github` credential: two kits declaring the same
+# service and phase can't be combined: the kit spec says sbx must refuse the
+# sandbox (not yet tried). As of
+# 2026-11-26, Docker's copilot, opencode and docker-agent kits declare one;
+# claude, codex, cursor, devin, droid, kiro and shell don't. ../README.md says
+# how to check an agent yourself.
+#
+# The token is stored on the host with `sbx secret set github --sandbox
+# <name>`; sbx asks you to approve this request the first time, and the
+# sandbox only sees a placeholder in GH_TOKEN. The proxy sets the
+# Authorization header on requests to these hosts. github.com gets the same
+# Bearer header as the API, as in Docker's own gh kit: sbx ignores `scheme`
+# (basic auth) in v3 kits, and two rules for one domain don't work. Optional,
+# so the sandbox still starts without a stored token (git push then fails
+# with 401).
+schemaVersion: "3"
+kind: mixin
+displayName: humhive GitHub credential
+description: >-
+  Repo-scoped GitHub token for git and gh in grantspeelman/humhive's sandbox, held
+  by the host proxy, for agents that don't declare their own.
+
+capabilities:
+  # Each inject domain must be allowed in the same kit. The main kit allows
+  # the same hosts; allow lists are unioned.
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - github.com:443
+          - api.github.com:443
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: GitHub access for git and gh, token held by the host proxy
+    config:
+      service: github
+      phase: runtime
+      apiKey:
+        name: GH_TOKEN
+        proxyManaged: true
+        inject:
+          - {domain: api.github.com, header: Authorization, format: "Bearer %s"}
+          - {domain: github.com, header: Authorization, format: "Bearer %s"}

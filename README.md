@@ -39,7 +39,7 @@ below is a plan, not a promise.
 
 ### Developer setup
 
-The toolchain (Go, lefthook) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
+The toolchain (Go, lefthook, Node, Playwright) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
 installed, run this once in the repo to install the tools and the git hooks:
 
 ```bash
@@ -47,6 +47,10 @@ mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
+The first run downloads Go, lefthook, Node and Playwright; later runs have nothing to fetch.
+
+The Docker Sandboxes kit (`.sandbox/`) installs them with `mise install --locked`, which needs
+`mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.
 
 ## The idea
 

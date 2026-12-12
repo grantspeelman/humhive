@@ -1,0 +1,5 @@
+#!/bin/sh
+# `pager` for Debian's git and man, which run it when no pager is set: Docker's
+# agent workloads have less but no `pager`. Falls back to cat without less.
+command -v less >/dev/null 2>&1 && exec less "$@"
+exec cat "$@"

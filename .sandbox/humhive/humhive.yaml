@@ -1,0 +1,138 @@
+# syntax=docker/sandbox-kit:3
+# The frontend tag floats (3 was sha256:fcd2684c83ae… on 2026-11-26) on
+# purpose: Docker's docs and every example kit use exactly this line, and sbx
+# reads it to recognise a v3 kit, so a digest-pinned line may not be accepted.
+# The tag is the movable major (3) as the kit template has it; moving to
+# another major is a deliberate change, not routine maintenance.
+# Mixin kit for working on grantspeelman/humhive in a Docker Sandbox, with any agent
+# workload (claude, codex, ...). It layers onto the agent you pick at
+# `sbx create` time and adds what this repo needs: the toolchain (built from
+# humhive.dockerfile beside this file), the hosts the repo reaches, git to
+# GitHub over HTTPS, dependency install on every start, and notes for the
+# agent. Agent and model-provider hosts come from the agent's own kit, not
+# from here, except Claude Code's telemetry host (see the network policy
+# below). See ../README.md for how to use it.
+#
+# Format: https://docs.docker.com/ai/sandboxes/customize/author/ and
+# https://github.com/docker/sandbox-kit-spec/blob/main/docs/spec/SPEC-v3.md
+schemaVersion: "3"
+kind: mixin
+displayName: humhive dev environment
+description: >-
+  Toolchain (Go, lefthook, Node and Playwright through mise, plus Chromium baked into the image),
+  network allowlist, git over HTTPS and dependency install for
+  grantspeelman/humhive, for any agent workload.
+
+capabilities:
+  # Egress. The host-wide preset is deny-all (see ../README.md), so these
+  # are the only hosts this kit opens, for the agent's steady state. Deny
+  # beats allow, and a user's own deny rule beats these. Ports are stated so
+  # that github.com can't be reached over SSH (22). Only mise and the
+  # Chromium zips are fetched when the overlay is built, on the builder's
+  # network, so they need no rule here (cdn.playwright.dev redirects to hosts
+  # this policy blocks, so a bare `playwright install` in the sandbox fails by
+  # design; the agent should use the pre-installed browsers). Go, lefthook,
+  # Node and Playwright are fetched when the sandbox starts, which is why the
+  # download hosts below are needed.
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          # apt packages Node and Chromium need (the install hook below).
+          - deb.debian.org:80
+          - deb.debian.org:443
+      runtime:
+        allow:
+          # git over HTTPS (clone, fetch, push).
+          - github.com:443
+          # gh and the GitHub REST/GraphQL API.
+          - api.github.com:443
+          # Source tarballs (gh, package managers fetching from GitHub).
+          - codeload.github.com:443
+          # mise installs Go (go.dev's release files live here), at the
+          # checksum in mise.lock.
+          - dl.google.com:443
+          # mise installs Node (nodejs.org/dist tarballs), at the checksum in
+          # mise.lock.
+          - nodejs.org:443
+          # GitHub's release downloads (mise's lefthook) redirect here. mise's
+          # --locked install checks lefthook against the SHA-256 in mise.lock.
+          # On mise 2026.10.10 it didn't run the GitHub attestation check
+          # (locked_verify_provenance is off by default); unconfirmed on
+          # 2026.12.2. If it runs, it may need tuf-repo.github.com:443, which
+          # is not allowed; add only if `sbx policy log` shows it blocked.
+          - release-assets.githubusercontent.com:443
+          # npm packages: mise installs Playwright from here (checked against
+          # the integrity hashes in .mise/locks/), and
+          # spikes/packaging/scripts/vendor.js fetches libraries.
+          - registry.npmjs.org:443
+          # mise 2026.12.2 verifies the npm provenance of npm:playwright
+          # against Sigstore's public trust root (TUF), read-only.
+          - tuf-repo-cdn.sigstore.dev:443
+          # Claude Code's telemetry. Allowing it lets the telemetry out;
+          # blocking it is harmless. See ../README.md to disable it instead.
+          - http-intake.logs.us5.datadoghq.com:443
+
+  # Commit identity: sbx gives the agent user the host's git user.name and
+  # user.email as global defaults, so nothing about the user is stored in the
+  # repo. Identical requests from other kits collapse into one. Optional, so
+  # the sandbox still starts on a host with no git identity; ../README.md
+  # says how to set one inside then.
+  - type: com.docker.sandbox/git-identity@1
+    optional: true
+    description: Attribute commits to your host Git identity
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        # Once, at create, as root: git rewrites GitHub SSH remotes to HTTPS
+        # and gets a credential helper that hands it the GH_TOKEN placeholder
+        # (a fallback, so git never prompts). The token itself comes from the
+        # github credential: the agent's own kit declares it (copilot,
+        # opencode, docker-agent) or ../<slug>-github/ does.
+        - command: /usr/local/libexec/sbx-humhive/install-git-https.sh
+          user: "0"
+          description: Send GitHub git traffic over HTTPS
+        # Once, as root: the system libraries Node and Chromium link against.
+        - command: /usr/local/libexec/sbx-humhive/install-system-deps.sh
+          user: "0"
+          description: Install system libraries for Node and Chromium
+      startup:
+        # Every start, alongside the agent (it doesn't wait for this), as
+        # the agent user. The script is idempotent and keyed on lockfile
+        # hashes, so a start with nothing changed costs a few seconds. Its
+        # output is in /var/log/sbx-kit-startup.log.
+        - command: /usr/local/libexec/sbx-humhive/setup.sh
+          env: [WORKSPACE_DIR]
+          description: Install Go, lefthook, Node and Playwright through mise, install Chromium from the image
+
+  # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
+  # Only @1: the spec library refuses a kit selecting both @1 and @2.
+  - type: com.docker.sandbox/agent-context@1
+    optional: true
+    config:
+      content: |
+        ## humhive sandbox
+
+        This sandbox was set up for grantspeelman/humhive by the `.sandbox/` kit in the
+        repository. You work in your own clone; the user fetches your branches
+        from the host, or you push them to `origin`.
+
+        - Network egress is deny-by-default. If a request is refused, the host
+          isn't allowlisted. Say so and ask; don't work around it.
+        - git reaches GitHub over HTTPS only. SSH remotes are rewritten to HTTPS
+          and there is no SSH agent. Authentication is proxy-managed: never
+          print, copy or ask for a token, and don't run `gh auth login`.
+        - Go, lefthook, Node and Playwright (versions in `mise.toml`) are installed through mise
+          by `/usr/local/libexec/sbx-humhive/setup.sh` on every start. It runs
+          alongside you, so if something is missing right after start, wait for
+          it or run it yourself (it's safe to re-run). Its log is
+          `/var/log/sbx-kit-startup.log`.
+        - Chromium is installed by the same script, from zips baked into the image
+          (no download). Once it has finished,
+          `require('playwright')` works from the workspace and the spike
+          scripts need nothing else. Use these pre-installed browsers: a bare
+          `playwright install` fails, because its download hosts aren't allowed.
+        - No ports are published to the host; the spike server is driven by
+          the scripts in the sandbox.
+        - `.sandbox/smoke-test.sh` checks the environment works.

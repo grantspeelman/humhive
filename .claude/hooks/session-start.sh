@@ -32,8 +32,9 @@ fail() {
   status=1
 }
 
-# mise install is quick (well under a second) and needs no network when the
-# tools are already installed, so it runs every time.
+# mise install runs every time. It is quick and needs no network when the tools
+# are already installed; on a fresh clone it downloads Go, lefthook, Node and
+# Playwright, which takes longer.
 mise trust --quiet mise.toml || fail "mise trust failed"
 mise install || fail "mise install failed; run 'mise install' to see why"
 
