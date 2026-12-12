@@ -2,7 +2,7 @@
 
 How-to · 9 Dec 2026 · the iPhone part of the [packaging spike](packaging.md): Q2, Q3, Q4 and the backup save, repeated by hand in iPhone Safari. The Chromium results it repeats are in [results/](results/): [Q2](results/q2-chromium.md), [Q3](results/q3-chromium.md), [Q4](results/q4-chromium.md) and the [backup save](results/backup-chromium.md).
 
-**Interim finding, 12 Dec 2026:** in iPhone Safari, data an app saves in the frame is lost when Safari or the home-screen app is closed. See [results/storage-iphone.md](results/storage-iphone.md). Until that is resolved, check persistence by closing and reopening, not only by reloading.
+**Interim finding, 12 Dec 2026:** in iPhone Safari, data budget-tracker-grok saved in its frame was lost when Safari or the home-screen app was closed (swiped away). This is expected to apply to every app, since all of them use `localStorage` in the frame. See [results/storage-iphone.md](results/storage-iphone.md). Until that is resolved, check persistence by closing and reopening, not only by reloading.
 
 The spike server runs on your computer. The iPhone trusts the spike's throwaway CA and sends its lookups of the test names to the server's DNS resolver. You do each test on the phone and note what you see. The server logs everything that reaches it. At the end you run a report script, fill in the [results template](#results-template) and paste both back, so the results can be written up as `docs/spikes/results/*-iphone.md`.
 
@@ -566,21 +566,33 @@ Use this if Tailscale is not an option. The phone and the computer share a Wi-Fi
 Use this if the repository is in a Docker sandbox (`sbx`) on a Linux computer on the tailnet. The server runs in the sandbox; the computer forwards the ports from its tailnet address to it. Tried on 12 Dec 2026, with the Tailscale path. Everything else in the guide is the same, except:
 
 1. **Build** inside the sandbox as in [step 2](#2-build-and-start-the-server): `node scripts/vendor.js`, `go build -o bin/spikeserver .` and `sudo setcap 'cap_net_bind_service=+ep' bin/spikeserver`.
-2. **On the computer**, note its tailnet address (`<IP>`, as in the rest of the guide):
+2. **On the computer, check port 8443** with `sudo ss -ltunp 'sport = :8443'` (TCP and UDP). If it is taken, for example by `tailscaled` for Tailscale Serve, use 9443 instead, for TCP and UDP:
+   - start the server with `-https-addr 0.0.0.0:9443`, and `0.0.0.0:9443` as the last `-udp-addrs` entry (step 4);
+   - publish `$TSIP:9443:9443/tcp4` and `$TSIP:9443:9443/udp4` in place of the two 8443 entries (step 6);
+   - change 8443 to 9443 in the ufw rules and the tailnet access rules of step 2.
+
+   Every link the server makes follows the HTTPS port. Where the guide says `:8443`, type `:9443`, for example `https://spike.test:9443/` for the smoke check.
+3. **On the computer**, note its tailnet address (`<IP>`, as in the rest of the guide):
 
    ```sh
    TSIP=$(tailscale ip -4)
    ```
 
-3. **Start the server** in the sandbox, listening on all of the sandbox's interfaces, with `<IP>` as the resolver's answer:
+4. **Start the server** in the sandbox, listening on all of the sandbox's interfaces, with `<IP>` as the resolver's answer:
 
    ```sh
    ./bin/spikeserver -lan <IP> -https-addr 0.0.0.0:8443 -http-addr 0.0.0.0:8080 -setup-addr 0.0.0.0:8081 \
      -dns-addr 0.0.0.0:53 -udp-addrs 0.0.0.0:3478,0.0.0.0:3479,0.0.0.0:8443 -logdir results/iphone
    ```
 
-   Because the listen addresses are unspecified, the setup page address and the `phone:` line show `<IP>`, as they should.
-4. **Publish the ports** on the computer, from its tailnet address to the sandbox (`<sandbox>` is the sandbox's name):
+   Because the setup address is unspecified, the setup page address in the `phone:` line shows `<IP>`; the listen lines show `0.0.0.0`.
+5. **Port 53.** The `sbx` daemon cannot bind a privileged port on the computer ("privileged ports require extra daemon privileges"). Before publishing, on the computer, lower the limit until the next reboot:
+
+   ```sh
+   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
+   ```
+
+6. **Publish the ports** on the computer, from its tailnet address to the sandbox (`<sandbox>` is the sandbox's name):
 
    ```sh
    for p in 8080 8081 8443; do sbx port publish <sandbox> $TSIP:$p:$p/tcp4; done
@@ -588,19 +600,7 @@ Use this if the repository is in a Docker sandbox (`sbx`) on a Linux computer on
    sbx port ls <sandbox>
    ```
 
-5. **Port 53.** The `sbx` daemon cannot bind a privileged port on the computer ("privileged ports require extra daemon privileges"). Lower the limit until the next reboot, then publish port 53 again:
-
-   ```sh
-   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
-   ```
-
-6. **If port 8443 on the computer is taken**, for example by `tailscaled` for Tailscale Serve (check with `sudo ss -ltnp 'sport = :8443'`), use 9443 instead, for TCP and UDP:
-   - publish `$TSIP:9443:9443/tcp4` and `$TSIP:9443:9443/udp4` in place of the two 8443 entries;
-   - start the server with `-https-addr 0.0.0.0:9443`, and `0.0.0.0:9443` as the last `-udp-addrs` entry;
-   - change 8443 to 9443 in the ufw rules and the tailnet access rules of step 2.
-
-   Every link the server makes follows the HTTPS port. Where the guide says `:8443`, type `:9443`, for example `https://spike.test:9443/` for the smoke check.
 7. **Logs.** The source address in the server's logs is the sandbox's forwarding address (`172.17.0.x`), not the phone's tailnet address. `dns.jsonl` shows the phone's queries arriving, but not from the phone's address.
 8. **Undo**, in addition to [section 13](#13-undo-everything), on the computer:
-   - `sbx port unpublish <sandbox> $TSIP:<port>:<port>/<tcp4 or udp4>` for each port you published;
+   - `TSIP=$(tailscale ip -4)`, then `sbx port unpublish <sandbox> $TSIP:<port>:<port>/<tcp4 or udp4>` for each port you published;
    - `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024`, if you changed it (a reboot also restores it).

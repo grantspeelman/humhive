@@ -1,4 +1,4 @@
-# Packaging spike: iPhone storage in the app frame (interim)
+# Storage on iPhone: data in the app frame (interim)
 
 Spike result · 12 Dec 2026 · an interim finding from the iPhone half of the [packaging spike](../packaging.md), run by hand with the [iPhone guide](../iphone.md)
 
@@ -6,15 +6,15 @@ Spike result · 12 Dec 2026 · an interim finding from the iPhone half of the [p
 
 ## Answer
 
-**In iPhone Safari, setup (b) does not keep the app's data.** Data an app saves in its frame is lost whenever the app's process ends: when Safari or the home-screen app is closed (swiped away), online as well as offline. The same app opened directly, at top level on the frame's origin, keeps its data.
+**In iPhone Safari, setup (b) does not keep the app's data.** Observed with budget-tracker-grok: data the app saves in its frame is lost when Safari or the home-screen app is closed (swiped away), online as well as offline. The same app opened directly, at top level on the frame's origin, keeps its data. This is expected to apply to every app, since all the sample apps that keep data use `localStorage` in the frame.
 
-- Q2's "data after reload" check passed on the iPhone, but only because the page stayed alive. A reload does not test persistence.
-- **Interpretation, not proven:** Safari gives the cross-origin app frame inside the wrapper storage that is partitioned under the wrapper and kept in memory only (session-only), not the frame origin's own persistent storage. That is consistent with how WebKit treats storage in third-party frames, even though the wrapper and the frame share one site (`spike.test`).
+- Q2's "data after reload" check passed on the iPhone, probably because the page stayed alive; a reload within one page does not test persistence.
+- **Interpretation, not proven:** Safari gives the cross-origin app frame inside the wrapper storage that is partitioned under the wrapper and kept in memory only (session-only), not the frame origin's own persistent storage. That may fit WebKit's handling of storage in third-party frames (not checked against WebKit's documentation), even though the wrapper and the frame share one site (`spike.test`).
 - **Consequence:** as it stands, setup (b) does not keep users' data on iPhone. This affects Q2 and Q3 on iPhone, and probably the setup decision recorded on 9 Dec 2026 ([Q2 results](q2-chromium.md#what-it-means-for-the-setup-choice)).
 
 ## What was tested
 
-All observed on 12 Dec 2026, by hand, on the user's iPhone.
+All observed on 12 Dec 2026, by hand, on an iPhone.
 
 | Item | Value |
 | --- | --- |
@@ -51,7 +51,7 @@ All observed on 12 Dec 2026, by hand, on the user's iPhone.
 - **Service workers:** both were fetched, `/sw.js` on the wrapper and `/app-sw.js` on the frame.
 - **Airplane Mode, Wi-Fi off:** the home-screen app opened from the cache. The UI rendered, and iOS showed its "Turn Off Aeroplane Mode or Use Wi-Fi to Access Data" alert. No data was there.
 
-### The finding: data is lost when the app's process ends
+### The finding: data is lost when Safari or the app is closed
 
 All with budget-tracker-grok.
 
@@ -65,7 +65,7 @@ All with budget-tracker-grok.
 
 So the Q3 offline result above ("no data") is not about offline: the home-screen app loses its data online too.
 
-**Interpretation, not proven.** The frame inside the wrapper does not use the frame origin's own storage. Its storage is partitioned under the wrapper (top-level data is not visible in the frame) and kept in memory only (it does not survive the process). A top-level visit to the frame's origin does not change this. This fits WebKit's treatment of storage in third-party frames, although both names are under `spike.test`.
+**Interpretation, not proven.** The frame inside the wrapper does not use the frame origin's own storage. Its storage is partitioned under the wrapper (top-level data is not visible in the frame) and kept in memory only (it does not survive closing Safari or the app). A top-level visit to the frame's origin does not change this. This may fit WebKit's handling of storage in third-party frames (not checked against WebKit's documentation), although both names are under `spike.test`.
 
 **Logs.** The source addresses in the server's logs are the sandbox's forwarding address (`172.17.0.x`), not the phone's tailnet address.
 
@@ -83,4 +83,4 @@ None of these was tested.
 - **Interim, one app.** The persistence table is for budget-tracker-grok only. The other Q3 apps, Q4 and the backup save are still to do.
 - **The cause is inferred**, from what the phone showed. Web Inspector was not used, and Safari's storage was not inspected directly.
 - **Chromium was not checked for this.** Its Q2 run reloaded within one browser session, the same blind spot as the iPhone's reload check. Q3's host-gone step did close Chromium and start it again on the same profile, and the marker the script had written into the frame's `localStorage` online was still there ([Q3 results](q3-chromium.md#what-was-tested)). That suggests Chromium keeps the frame's storage, but it was not looked at further here.
-- **The methods should change.** Q2 and Q3 should add a close-and-reopen check: close the browser or app completely, reopen, and check the data is still there.
+- **The methods should change.** Q2 should add a close-and-reopen check: close Safari completely, reopen the app, and check the data is still there. Q3 already closes and reopens the home-screen app (guide steps 9.3 and 9.4), which is how this was found, but only before going offline; it should also check the data after a close-and-reopen while still online.
