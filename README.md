@@ -55,6 +55,10 @@ runs their specs (`rakelib/test/`). The pre-commit hook formats the staged Go fi
 activate mise in your shell (`mise activate`, or its shims) before committing. A system Ruby's
 `rake`, such as macOS's `/usr/bin/rake`, is too old and stops with a message saying so.
 
+If gofmt changes lines you also changed but didn't stage, lefthook stops with "conflict while
+merging unstaged changes" and doesn't commit; nothing is lost. Run `gofmt -w <file>`, stage it
+(`git add <file>`, or `git add -p <file>` for part of it) and commit again.
+
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.
 

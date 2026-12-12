@@ -1,15 +1,22 @@
 # Git hooks, installed with `lefthook install`.
 # Each command only runs when matching files are staged.
 pre-commit:
-  # One after the other: gofmt rewrites files that go vet then reads.
-  parallel: false
+  # One at a time, in priority order, stopping at the first failure: gofmt
+  # rewrites files that go vet then reads, and there's no point vetting a
+  # file gofmt can't parse.
+  piped: true
   commands:
     gofmt:
       priority: 1
       glob: "*.go"
       # Formats the staged Go files in place and stages the result
       # (stage_fixed). A file gofmt can't parse makes it fail, which stops
-      # the commit.
+      # the commit. Unstaged changes are set aside while it runs and put back
+      # after; if gofmt changed the same lines, lefthook stops with "conflict
+      # while merging unstaged changes" and doesn't commit. Nothing is lost
+      # (the unstaged change is still in the file): run `gofmt -w <file>`,
+      # stage it (`git add <file>`, or `git add -p <file>` for part of it)
+      # and commit again.
       run: gofmt -w {staged_files}
       stage_fixed: true
     go-vet:
