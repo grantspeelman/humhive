@@ -2,6 +2,8 @@
 
 How-to · 9 Dec 2026 · the iPhone part of the [packaging spike](packaging.md): Q2, Q3, Q4 and the backup save, repeated by hand in iPhone Safari. The Chromium results it repeats are in [results/](results/): [Q2](results/q2-chromium.md), [Q3](results/q3-chromium.md), [Q4](results/q4-chromium.md) and the [backup save](results/backup-chromium.md).
 
+**Interim finding, 12 Dec 2026:** in iPhone Safari, data an app saves in the frame is lost when Safari or the home-screen app is closed. See [results/storage-iphone.md](results/storage-iphone.md). Until that is resolved, check persistence by closing and reopening, not only by reloading.
+
 The spike server runs on your computer. The iPhone trusts the spike's throwaway CA and sends its lookups of the test names to the server's DNS resolver. You do each test on the phone and note what you see. The server logs everything that reaches it. At the end you run a report script, fill in the [results template](#results-template) and paste both back, so the results can be written up as `docs/spikes/results/*-iphone.md`.
 
 **Two ways to connect the phone:**
@@ -34,6 +36,7 @@ Allow 2 to 3 hours. Q4 is the longest part (about 150 page loads). It has a [sho
 12. [Collect the results](#12-collect-the-results)
 13. [Undo everything](#13-undo-everything)
 14. [Appendix: the Wi-Fi method](#appendix-the-wi-fi-method)
+15. [Appendix: the server in a Docker sandbox](#appendix-the-server-in-a-docker-sandbox)
 
 ## 1. What you need
 
@@ -48,7 +51,7 @@ Allow 2 to 3 hours. Q4 is the longest part (about 150 page loads). It has a [sho
 | Linux | Yes. Tested in a container, but not with a phone or a real tailnet. | Port 53 needs root or `cap_net_bind_service` (step 2), on the tailnet address too. Open the ports on `tailscale0` if a firewall is on. |
 | macOS | Should work; not tried. | No root needed: since 10.14, macOS lets any user listen on port 53. If the firewall is on, allow incoming connections for `spikeserver` when asked. Untested: macOS 15 and later ask for Local Network permission per app. If the phone cannot reach the server, check System Settings › Privacy & Security › Local Network for your terminal app. |
 | Windows | Not tried. | Go builds it. You would need to allow it through Windows Defender Firewall. Use Linux or macOS if you can. |
-| WSL2, a VM, Docker | Not by default. | Behind NAT the phone cannot reach the server. WSL2's mirrored networking mode (`networkingMode=mirrored` in `.wslconfig`) shares Windows's addresses and might work; untested. |
+| WSL2, a VM, Docker | Not by default. | Behind NAT the phone cannot reach the server. In a Docker sandbox (`sbx`) on a Linux host it works with the host forwarding the ports: see [Appendix: the server in a Docker sandbox](#appendix-the-server-in-a-docker-sandbox). WSL2's mirrored networking mode (`networkingMode=mirrored` in `.wslconfig`) shares Windows's addresses and might work; untested. |
 
 The Chromium scripts (`scripts/q2.js` and the others) need Linux and root, for a private mount namespace. The iPhone run uses only the server, so it needs neither.
 
@@ -126,6 +129,8 @@ The DNS queries come from the phone's own address: the Tailscale app on the phon
 
 On macOS, keep the computer awake: run `caffeinate -i` in another terminal.
 
+If the server runs inside a Docker sandbox (`sbx`), start it as in [Appendix: the server in a Docker sandbox](#appendix-the-server-in-a-docker-sandbox) instead.
+
 Find the line starting `phone:` in its output. It gives the setup page's address, the DNS set-up and the CA's SHA-256 fingerprint. Keep it in view for step 4.
 
 **Check it from the computer:**
@@ -200,7 +205,8 @@ In Safari, open **`https://spike.test:8443/`**.
   - the split DNS nameservers (step 5) and the Tailscale app's "Use Tailscale DNS settings";
   - Private Relay and any other VPN;
   - the access rule for UDP 53 (step 2);
-  - whether `dns.jsonl` gets queries from the phone.
+  - whether `dns.jsonl` gets queries from the phone;
+  - the CA, if `dns.jsonl` does get the queries. Safari may say it can't find the server when the certificate is the problem. The server's output then shows `TLS handshake error … unknown certificate`. Check step 4, in particular full trust (step 4.4).
 - **"This Connection Is Not Private":** the CA is not trusted; repeat step 4.4. If it still fails, tap Show Details and write down what it says.
 - **It loads for a long time, then fails:** the computer's firewall, or the tailnet's access rules. From the computer, this should print the page:
 
@@ -554,3 +560,47 @@ Use this if Tailscale is not an option. The phone and the computer share a Wi-Fi
    - A long load, then failure: the computer's firewall, or client isolation.
 8. **Q3:** for "server stopped", keep the phone on the Wi-Fi.
 9. **Undo:** restore the Wi-Fi DNS you wrote down, as in [section 13](#13-undo-everything), step 7.
+
+## Appendix: the server in a Docker sandbox
+
+Use this if the repository is in a Docker sandbox (`sbx`) on a Linux computer on the tailnet. The server runs in the sandbox; the computer forwards the ports from its tailnet address to it. Tried on 12 Dec 2026, with the Tailscale path. Everything else in the guide is the same, except:
+
+1. **Build** inside the sandbox as in [step 2](#2-build-and-start-the-server): `node scripts/vendor.js`, `go build -o bin/spikeserver .` and `sudo setcap 'cap_net_bind_service=+ep' bin/spikeserver`.
+2. **On the computer**, note its tailnet address (`<IP>`, as in the rest of the guide):
+
+   ```sh
+   TSIP=$(tailscale ip -4)
+   ```
+
+3. **Start the server** in the sandbox, listening on all of the sandbox's interfaces, with `<IP>` as the resolver's answer:
+
+   ```sh
+   ./bin/spikeserver -lan <IP> -https-addr 0.0.0.0:8443 -http-addr 0.0.0.0:8080 -setup-addr 0.0.0.0:8081 \
+     -dns-addr 0.0.0.0:53 -udp-addrs 0.0.0.0:3478,0.0.0.0:3479,0.0.0.0:8443 -logdir results/iphone
+   ```
+
+   Because the listen addresses are unspecified, the setup page address and the `phone:` line show `<IP>`, as they should.
+4. **Publish the ports** on the computer, from its tailnet address to the sandbox (`<sandbox>` is the sandbox's name):
+
+   ```sh
+   for p in 8080 8081 8443; do sbx port publish <sandbox> $TSIP:$p:$p/tcp4; done
+   for p in 53 3478 3479 8443; do sbx port publish <sandbox> $TSIP:$p:$p/udp4; done
+   sbx port ls <sandbox>
+   ```
+
+5. **Port 53.** The `sbx` daemon cannot bind a privileged port on the computer ("privileged ports require extra daemon privileges"). Lower the limit until the next reboot, then publish port 53 again:
+
+   ```sh
+   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
+   ```
+
+6. **If port 8443 on the computer is taken**, for example by `tailscaled` for Tailscale Serve (check with `sudo ss -ltnp 'sport = :8443'`), use 9443 instead, for TCP and UDP:
+   - publish `$TSIP:9443:9443/tcp4` and `$TSIP:9443:9443/udp4` in place of the two 8443 entries;
+   - start the server with `-https-addr 0.0.0.0:9443`, and `0.0.0.0:9443` as the last `-udp-addrs` entry;
+   - change 8443 to 9443 in the ufw rules and the tailnet access rules of step 2.
+
+   Every link the server makes follows the HTTPS port. Where the guide says `:8443`, type `:9443`, for example `https://spike.test:9443/` for the smoke check.
+7. **Logs.** The source address in the server's logs is the sandbox's forwarding address (`172.17.0.x`), not the phone's tailnet address. `dns.jsonl` shows the phone's queries arriving, but not from the phone's address.
+8. **Undo**, in addition to [section 13](#13-undo-everything), on the computer:
+   - `sbx port unpublish <sandbox> $TSIP:<port>:<port>/<tcp4 or udp4>` for each port you published;
+   - `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024`, if you changed it (a reboot also restores it).
