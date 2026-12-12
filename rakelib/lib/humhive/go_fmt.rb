@@ -6,17 +6,20 @@ require_relative "error"
 
 module Humhive
   class GoFmt
-    def initialize(files)
+    # files are relative to root, the repository root.
+    def initialize(files, root:)
       @files = files
+      @root = root
     end
 
     def run
       return if @files.empty?
 
       # gofmt -l prints the files it would change; a file it can't parse is
-      # reported on stderr and makes it exit non-zero.
+      # reported on stderr and makes it exit non-zero. Run from the root, so
+      # it names the files as they were given.
       begin
-        unformatted, errors, status = Open3.capture3("gofmt", "-l", *@files)
+        unformatted, errors, status = Open3.capture3("gofmt", "-l", *@files, chdir: @root, binmode: true)
       rescue Errno::ENOENT
         raise Error, "gofmt not found on PATH"
       end

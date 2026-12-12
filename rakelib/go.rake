@@ -13,14 +13,16 @@ require_relative "lib/humhive/go_vet"
 namespace :go do
   desc "Fail on Go files gofmt would change or can't parse (default: staged files)"
   task :fmt do |_task, args|
-    Humhive::GoFmt.new(Humhive::GoFiles.from(args.extras, base: Rake.original_dir)).run
+    root = Humhive::GoFiles.root(Rake.original_dir)
+    Humhive::GoFmt.new(Humhive::GoFiles.from(args.extras, base: Rake.original_dir, root:), root:).run
   rescue Humhive::Error => e
     abort e.message
   end
 
   desc "Run go vet on each package holding one of the Go files (default: staged files)"
   task :vet do |_task, args|
-    Humhive::GoVet.new(Humhive::GoFiles.from(args.extras, base: Rake.original_dir)).run
+    root = Humhive::GoFiles.root(Rake.original_dir)
+    Humhive::GoVet.new(Humhive::GoFiles.from(args.extras, base: Rake.original_dir, root:), root:).run
   rescue Humhive::Error => e
     abort e.message
   end
