@@ -1,6 +1,8 @@
 # `rake go:vet` (rakelib/go.rake): runs go vet on each package holding one of
 # the given Go files.
 
+require_relative "error"
+
 module Humhive
   class GoVet
     def initialize(files)
@@ -13,7 +15,7 @@ module Humhive
       dirs = @files.map { |file| File.dirname(file) }.uniq.select { |dir| Dir.exist?(dir) }
       failed = dirs.reject { |dir| vet(dir) }
 
-      abort "go vet failed in #{failed.join(', ')}" unless failed.empty?
+      raise Error, "go vet failed in #{failed.join(', ')}" unless failed.empty?
     end
 
     private
@@ -21,7 +23,7 @@ module Humhive
     def vet(dir)
       vetted = system("go", "vet", ".", chdir: dir)
       # system returns nil when the command can't be run at all.
-      abort "go not found on PATH" if vetted.nil?
+      raise Error, "go not found on PATH" if vetted.nil?
       vetted
     end
   end

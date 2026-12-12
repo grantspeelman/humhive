@@ -5,6 +5,7 @@
 # policy, SSH agent) only run where IS_SANDBOX=1.
 
 require "open3"
+require_relative "error"
 
 module Humhive
   class SandboxSmokeTest
@@ -206,6 +207,6 @@ module Humhive
     def section(title) = puts("# #{title}")
     def pass(message) = puts("ok - #{message}")
     def skip(message) = puts("skip - #{message}")
-    def fail!(message) = abort("FAIL: #{message}")
+    def fail!(message) = raise(Error, "FAIL: #{message}")
   end
 end

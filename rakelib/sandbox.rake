@@ -6,11 +6,14 @@
 # real sandbox (network policy, SSH agent) only run where IS_SANDBOX=1.
 # The checks are in lib/humhive/sandbox_smoke_test.rb.
 
+require_relative "lib/humhive/error"
 require_relative "lib/humhive/sandbox_smoke_test"
 
 namespace :sandbox do
   desc "Check the sandbox environment works (run inside the sandbox, from the workspace root)"
   task :smoke do
     Humhive::SandboxSmokeTest.new.run
+  rescue Humhive::Error => e
+    abort e.message
   end
 end
