@@ -1,11 +1,13 @@
-# Tests for the classes behind the Rake tasks (rakelib/lib/humhive/), in
-# test/. They use minitest, which ships with Ruby.
+# Specs for the classes behind the Rake tasks (rakelib/lib/humhive/), in
+# rakelib/test/. They use minitest's spec style; minitest ships with Ruby.
+# Rake only loads rakelib/*.rake, so nothing under rakelib/test/ is loaded
+# by rake itself.
 
 require "rake/testtask"
 
 Rake::TestTask.new(:test) do |t|
-  t.description = "Run the tests for the Rake tasks (test/)"
-  t.libs = ["test"]
-  t.pattern = "test/**/*_test.rb"
+  t.description = "Run the specs for the Rake tasks (rakelib/test/)"
+  t.libs = ["rakelib/test"]
+  t.pattern = "rakelib/test/**/*_spec.rb"
   t.warning = true
 end

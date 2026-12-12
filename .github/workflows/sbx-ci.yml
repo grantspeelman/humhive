@@ -8,9 +8,9 @@
 # exercise the microVM, the network policy or the credential proxy;
 # .sandbox/README.md says how to check those on your own machine. It checks:
 #   • the bash scripts (start.sh and the kit's), with bash -n and ShellCheck;
-#     the Ruby files (Rakefile, rakelib/, test/) are checked with ruby -wc,
-#     and the Go hook tasks' tests run (rake test), in the smoke test step,
-#     where mise has installed Ruby;
+#     the Ruby files the smoke test loads (Rakefile, rakelib/ but not its
+#     specs) are checked with ruby -wc in the smoke test step, where mise has
+#     installed Ruby (tooling.yml checks all of them and runs the specs);
 #   • both descriptors (the main kit and the GitHub credential kit), by
 #     building them with Docker Buildx and the docker/sandbox-kit:3 frontend,
 #     which validates them;
@@ -30,7 +30,8 @@ on:
   # about 320 MB, as the browsers stage isn't cached without a BuildKit cache. The secret scan is not here: it is
   # in secret-scan.yml, which runs on every PR and push. Paths: everything the
   # build and the smoke test read (the kit's COPY sources, the mise files, the
-  # Rake tasks in Rakefile, rakelib/ and test/, and lefthook.yml and
+  # Rake tasks in Rakefile and rakelib/ (not its specs, which tooling.yml
+  # checks), and lefthook.yml and
   # spikes/packaging/, which setup.sh and the smoke test use).
   # Caveat: if `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` are ever made
   # required status checks, a path-filtered workflow stays pending on PRs that
@@ -46,7 +47,7 @@ on:
       - "lefthook.yml"
       - "Rakefile"
       - "rakelib/**"
-      - "test/**"
+      - "!rakelib/test/**"
       - "spikes/packaging/**"
   pull_request:
     paths:
@@ -58,7 +59,7 @@ on:
       - "lefthook.yml"
       - "Rakefile"
       - "rakelib/**"
-      - "test/**"
+      - "!rakelib/test/**"
       - "spikes/packaging/**"
 
 permissions:
@@ -127,19 +128,18 @@ jobs:
           # sandbox start. Then each Ruby file must parse with no warnings
           # (ruby -wc prints them but still exits 0, so compare its output),
           # and each JavaScript file the tasks run must parse (node --check).
-          # rake test runs the tests for the Go hook tasks (test/).
+          # The specs (rakelib/test/) run in tooling.yml.
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e WORKSPACE_DIR=/workspace -v "$PWD:/workspace" -w /workspace \
             --entrypoint bash sbx-test:ci -c '
               set -euo pipefail
               /usr/local/libexec/sbx-humhive/setup.sh "$PWD"
-              find Rakefile rakelib test -type f \( -name Rakefile -o -name "*.rake" -o -name "*.rb" \) -print0 |
+              find Rakefile rakelib -path rakelib/test -prune -o -type f \( -name Rakefile -o -name "*.rake" -o -name "*.rb" \) -print0 |
                 while IFS= read -r -d "" f; do
                   out="$(ruby -wc "$f" 2>&1)" || true
                   echo "$f: $out"
                   [ "$out" = "Syntax OK" ] || { echo "$f has Ruby warnings or errors" >&2; exit 1; }
                 done
               find rakelib -name "*.js" -print0 | xargs -0 -r -n1 node --check
-              rake test
               rake sandbox:smoke
             '

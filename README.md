@@ -49,10 +49,10 @@ mise install && mise exec -- lefthook install
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
 The first run downloads Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
-The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them. The git
-hooks run them with `rake`, so they need mise's Ruby on PATH: activate mise in your shell
-(`mise activate`, or its shims) before committing. A system Ruby's `rake`, such as macOS's
-`/usr/bin/rake`, is too old and stops with a message saying so.
+The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
+runs their specs (`rakelib/test/`). The git hooks run them with `rake`, so they need mise's Ruby
+on PATH: activate mise in your shell (`mise activate`, or its shims) before committing. A system
+Ruby's `rake`, such as macOS's `/usr/bin/rake`, is too old and stops with a message saying so.
 
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.

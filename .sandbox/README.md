@@ -18,6 +18,7 @@ What's here:
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
+| `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/` or the mise files change. |
 
 The folder is `.sandbox/`, not `.sbx/`: sbx puts `.sbx` in the agent's global
 gitignore inside the sandbox, so new files under a `.sbx/` folder couldn't be
@@ -517,10 +518,11 @@ available or free (the arm64 leg then needs paid arm64 runners, or it sits
 queued). The job has a 30-minute run timeout. The two jobs show as `kit (ubuntu-24.04)` and
 `kit (ubuntu-24.04-arm)`, and one failing doesn't cancel the other. It runs only when `.sandbox/`,
 the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `Rakefile`,
-`rakelib/` or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
+`rakelib/` (except its specs in `rakelib/test/`) or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
 path-filtered workflow stays pending on PRs that skip it; the ruleset
 currently requires none.) A separate workflow,
-`secret-scan.yml`, scans the full history with gitleaks on every PR and push.
+`secret-scan.yml`, scans the full history with gitleaks on every PR and push,
+and `tooling.yml` checks the Rake tasks' Ruby files and runs their specs.
 **It doesn't exercise the microVM**: no network
 policy, credential proxy or SSH-agent checks. GitHub's Linux
 runners have KVM, but sbx needs a Docker sign-in and Docker doesn't document
