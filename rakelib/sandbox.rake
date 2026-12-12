@@ -20,22 +20,8 @@ module Humhive
     # The browser zips baked into the image when it was built.
     BROWSER_CACHE = "/usr/local/share/sbx-humhive/browser-cache"
 
-    # Launches both browsers: the spike scripts use full Chromium in new
-    # headless mode (channel "chromium"); the default headless launch uses the
-    # headless shell.
-    LAUNCH_CHROMIUM = <<~JS
-      const { chromium } = require("playwright");
-      (async () => {
-        for (const opts of [{}, { channel: "chromium" }]) {
-          const b = await chromium.launch(opts);
-          const p = await b.newPage();
-          await p.goto("data:text/html,<title>ok</title>");
-          if ((await p.title()) !== "ok") throw new Error("page did not load");
-          console.log("  " + (opts.channel || "headless shell") + " " + b.version());
-          await b.close();
-        }
-      })().catch((e) => { console.error(e); process.exit(1); });
-    JS
+    # Launches both browsers headless; see the comment at the top of the file.
+    LAUNCH_CHROMIUM = File.join(__dir__, "sandbox", "launch_chromium.js")
 
     def run
       check_overlay
@@ -173,7 +159,7 @@ module Humhive
       end
       pass "Chromium, headless shell and ffmpeg installed"
 
-      fail! "Chromium doesn't launch headless" unless system("node", "-e", LAUNCH_CHROMIUM)
+      fail! "Chromium doesn't launch headless" unless system("node", LAUNCH_CHROMIUM)
       pass "Chromium launches headless"
     end
 
