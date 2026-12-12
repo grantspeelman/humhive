@@ -1,5 +1,6 @@
 # Humhive's project scripts, as Rake tasks. Rake loads every rakelib/*.rake
-# file on its own; `rake -T` lists the tasks.
+# file on its own; `rake -T` lists the tasks. The .rake files are thin: each
+# task calls a class in rakelib/lib/humhive/, loaded with require_relative.
 #
 # Scripts are Ruby (stdlib only). Bash is kept for what runs before mise has
 # installed Ruby (the sandbox kit's hooks, .claude/hooks/session-start.sh) and

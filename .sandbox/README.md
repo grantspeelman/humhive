@@ -15,7 +15,7 @@ What's here:
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
 | `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node, Playwright and Ruby through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
-| `rakelib/sandbox.rake` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
+| `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
 

@@ -129,11 +129,12 @@ jobs:
             --entrypoint bash sbx-test:ci -c '
               set -euo pipefail
               /usr/local/libexec/sbx-humhive/setup.sh "$PWD"
-              for f in Rakefile rakelib/*.rake; do
-                out="$(ruby -wc "$f" 2>&1)" || true
-                echo "$f: $out"
-                [ "$out" = "Syntax OK" ] || { echo "$f has Ruby warnings or errors" >&2; exit 1; }
-              done
+              find Rakefile rakelib -type f \( -name Rakefile -o -name "*.rake" -o -name "*.rb" \) -print0 |
+                while IFS= read -r -d "" f; do
+                  out="$(ruby -wc "$f" 2>&1)" || true
+                  echo "$f: $out"
+                  [ "$out" = "Syntax OK" ] || { echo "$f has Ruby warnings or errors" >&2; exit 1; }
+                done
               find rakelib -name "*.js" -print0 | xargs -0 -r -n1 node --check
               rake sandbox:smoke
             '

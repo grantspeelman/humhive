@@ -1,0 +1,28 @@
+# `rake go:vet` (rakelib/go.rake): runs go vet on each package holding one of
+# the given Go files.
+
+module Humhive
+  class GoVet
+    def initialize(files)
+      @files = files
+    end
+
+    def run
+      # go vet runs inside each package's directory, so it finds the right
+      # module wherever it lives (for example backend/ with its own go.mod).
+      dirs = @files.map { |file| File.dirname(file) }.uniq.select { |dir| Dir.exist?(dir) }
+      failed = dirs.reject { |dir| vet(dir) }
+
+      abort "go vet failed in #{failed.join(', ')}" unless failed.empty?
+    end
+
+    private
+
+    def vet(dir)
+      vetted = system("go", "vet", ".", chdir: dir)
+      # system returns nil when the command can't be run at all.
+      abort "go not found on PATH" if vetted.nil?
+      vetted
+    end
+  end
+end

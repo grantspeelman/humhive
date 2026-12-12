@@ -1,0 +1,211 @@
+# The checks behind `rake sandbox:smoke` (rakelib/sandbox.rake): that the
+# Docker Sandbox environment (.sandbox/) is fit for humhive. Each check prints
+# "ok - ...", or "skip - ..." where it doesn't apply, and the first failure
+# exits 1 with "FAIL: ...". The checks that need a real sandbox (network
+# policy, SSH agent) only run where IS_SANDBOX=1.
+
+require "open3"
+
+module Humhive
+  class SandboxSmokeTest
+    LIB = "/usr/local/libexec/sbx-humhive"
+    # The browser zips baked into the image when it was built.
+    BROWSER_CACHE = "/usr/local/share/sbx-humhive/browser-cache"
+
+    # Launches both browsers headless; see rakelib/sandbox/launch_chromium.js.
+    LAUNCH_CHROMIUM = File.expand_path("../../sandbox/launch_chromium.js", __dir__)
+
+    def run
+      check_overlay
+      check_git
+      check_pager
+      check_setup
+      check_project
+      check_boundary
+      puts "all smoke tests passed"
+    end
+
+    private
+
+    def check_overlay
+      fail! "the kit's overlay isn't installed (#{LIB}/setup.sh missing)" unless File.executable?("#{LIB}/setup.sh")
+      pass "kit overlay installed"
+    end
+
+    def check_git
+      section "git over HTTPS"
+      unless output("git", "ls-remote", "--get-url", "git@github.com:octo/repo.git") == "https://github.com/octo/repo.git"
+        fail! "git doesn't rewrite GitHub SSH remotes to HTTPS"
+      end
+      pass "GitHub SSH remotes go over HTTPS"
+
+      credential = output({ "GIT_TERMINAL_PROMPT" => "0" }, "git", "credential", "fill",
+                          stdin_data: "protocol=https\nhost=github.com\n\n", err: File::NULL)
+      fail! "git has no credential helper for github.com" unless credential.lines(chomp: true).include?("username=x-access-token")
+      pass "git has the proxy-managed credential helper for github.com"
+
+      name = output("git", "config", "user.name")
+      email = output("git", "config", "user.email")
+      if !name.empty? && !email.empty?
+        pass "git identity set (#{name})"
+      elsif in_sandbox?
+        fail! "no git user.name/user.email (commits would be agent@...docker.internal). Set your host's git identity " \
+              "and recreate, or from the host: sbx exec <sandbox> git config --global user.name 'Your Name'; " \
+              "sbx exec <sandbox> git config --global user.email you@example.com"
+      else
+        skip "git identity (not set here; sbx supplies it inside a sandbox)"
+      end
+    end
+
+    def check_pager
+      section "pager"
+      pager = which("pager")
+      fail! "the kit's pager isn't first on PATH (#{pager || 'none'})" unless pager == "/usr/local/bin/pager"
+      fail! "pager doesn't run" unless output("pager", stdin_data: "x\n") == "x"
+      pass "pager runs"
+
+      git_pager, status = Open3.capture2("git", "var", "GIT_PAGER")
+      fail! "git var GIT_PAGER failed" unless status.success?
+      git_pager = git_pager.chomp
+      # git runs its pager through the shell.
+      unless output("sh", "-c", git_pager, stdin_data: "x\n") == "x"
+        fail! "git's pager (#{git_pager}) doesn't run; check GIT_PAGER, PAGER and core.pager"
+      end
+      pass "git's pager (#{git_pager}) runs"
+    end
+
+    def check_setup
+      section "dependency setup"
+      fail! "setup.sh failed" unless system("#{LIB}/setup.sh", Dir.pwd)
+      pass "setup.sh ran"
+
+      log, status = Open3.capture2e("#{LIB}/setup.sh", Dir.pwd)
+      unless status.success?
+        warn log
+        fail! "setup.sh failed on a second run"
+      end
+      if log.include?("dependencies installed")
+        warn log
+        fail! "setup.sh reinstalled dependencies with nothing changed"
+      end
+      pass "setup.sh is idempotent"
+    end
+
+    def check_project
+      section "project"
+      # Expected versions come from their source of truth, mise.toml.
+      pins = mise_pins
+      want = %w[go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
+      if want.values.any?(&:nil?)
+        fail! "couldn't read the pinned versions (#{want.map { |tool, version| "#{tool}='#{version}'" }.join(' ')})"
+      end
+
+      go = output("go", "version", err: %i[child out])
+      fail! "go is '#{go}', want go#{want['go']} (mise.toml)" unless go.split[2] == "go#{want['go']}"
+      pass "go #{want['go']}"
+
+      lefthook = output("lefthook", "version", err: %i[child out])
+      fail! "lefthook is '#{lefthook}', want #{want['lefthook']} (mise.toml)" unless lefthook == want["lefthook"]
+      pass "lefthook #{want['lefthook']}"
+
+      node = output("node", "--version", err: %i[child out])
+      fail! "node is '#{node}', want v#{want['node']}" unless node == "v#{want['node']}"
+      pass "node #{want['node']}"
+
+      # The Ruby running this task (and every Rake task), and the one on PATH.
+      fail! "rake runs on ruby #{RUBY_VERSION}, want #{want['ruby']} (mise.toml)" unless RUBY_VERSION == want["ruby"]
+      ruby = output("ruby", "-e", "print RUBY_VERSION", err: %i[child out])
+      fail! "ruby is '#{ruby}', want #{want['ruby']} (mise.toml)" unless ruby == want["ruby"]
+      pass "ruby #{want['ruby']}"
+
+      check_playwright(want["npm:playwright"])
+
+      # The packaging spike's Go server vets and builds (it has no dependencies).
+      spike = "spikes/packaging"
+      unless system("go", "vet", "./...", chdir: spike) && system("go", "build", "-o", File::NULL, ".", chdir: spike)
+        fail! "spikes/packaging doesn't vet and build"
+      end
+      pass "spikes/packaging vets and builds"
+
+      hook = ".git/hooks/pre-commit"
+      fail! "lefthook's git hooks aren't installed" unless File.executable?(hook) && File.read(hook).include?("lefthook")
+      pass "git hooks installed"
+    end
+
+    # Playwright from the overlay, as the spike scripts load it, and its Chromium.
+    def check_playwright(want)
+      got, status = Open3.capture2("node", "-p", "require('playwright/package.json').version")
+      fail! "require('playwright') doesn't resolve" unless status.success?
+      fail! "playwright is #{got.chomp}, want #{want}" unless got.chomp == want
+      pass "playwright #{want}"
+
+      # The zips baked into the image at build time, and the browsers installed
+      # from them (setup.sh above; there is no network at start).
+      fail! "the baked browser cache #{BROWSER_CACHE} has no zips" if Dir.glob("#{BROWSER_CACHE}/builds/**/*.zip").empty?
+      pass "baked browser zips present"
+
+      %w[chromium chromium_headless_shell ffmpeg].each do |browser|
+        if Dir.glob(File.join(Dir.home, ".cache/ms-playwright/#{browser}-*")).empty?
+          fail! "#{browser} isn't installed in ~/.cache/ms-playwright"
+        end
+      end
+      pass "Chromium, headless shell and ffmpeg installed"
+
+      fail! "Chromium doesn't launch headless" unless system("node", LAUNCH_CHROMIUM)
+      pass "Chromium launches headless"
+    end
+
+    def check_boundary
+      section "sandbox boundary"
+      unless in_sandbox?
+        skip "SSH agent and network policy (not in a sandbox)"
+        return
+      end
+
+      ssh_agent = ENV.fetch("SSH_AUTH_SOCK", "")
+      fail! "an SSH agent is forwarded (SSH_AUTH_SOCK=#{ssh_agent})" unless ssh_agent.empty?
+      pass "no SSH agent"
+
+      # The proxy answers a blocked host with HTTP 403, which curl -f treats as
+      # a failure, so a 403 and a refused connection both count as blocked.
+      if system("curl", "-fsS", "--max-time", "15", "-o", File::NULL, "https://example.com/", err: File::NULL)
+        fail! "example.com is reachable: is the host-wide policy deny-all? (sbx policy ls)"
+      end
+      pass "a host outside the allowlist is blocked"
+    end
+
+    # The tool versions pinned in mise.toml's [tools] table, by tool name:
+    # lines like `go = "1.27.4"` or `"npm:playwright" = "1.63.0"`.
+    def mise_pins
+      table = nil
+      File.foreach("mise.toml").each_with_object({}) do |line, pins|
+        if (header = line.match(/\A\s*\[([^\]]+)\]/))
+          table = header[1].strip
+        elsif table == "tools" && (pin = line.match(/\A\s*"?([\w:.-]+)"?\s*=\s*"([^"]*)"/))
+          pins[pin[1]] = pin[2]
+        end
+      end
+    end
+
+    # A command's standard output, without the trailing newline, or "" when the
+    # command isn't found.
+    def output(*command, **options)
+      out, _status = Open3.capture2(*command, **options)
+      out.chomp
+    rescue SystemCallError
+      ""
+    end
+
+    # The first executable called name on PATH, like `command -v`.
+    def which(name)
+      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
+         .find { |path| File.file?(path) && File.executable?(path) }
+    end
+
+    def in_sandbox? = ENV["IS_SANDBOX"] == "1"
+    def section(title) = puts("# #{title}")
+    def pass(message) = puts("ok - #{message}")
+    def skip(message) = puts("skip - #{message}")
+    def fail!(message) = abort("FAIL: #{message}")
+  end
+end

@@ -1,7 +1,7 @@
 // Launches both Playwright browsers for `rake sandbox:smoke`
-// (rakelib/sandbox.rake): the spike scripts use full Chromium in new headless
-// mode (channel "chromium"); the default headless launch uses the headless
-// shell. Each loads a page and prints its version; any failure exits 1.
+// (rakelib/lib/humhive/sandbox_smoke_test.rb): the spike scripts use full
+// Chromium in new headless mode (channel "chromium"); the default headless
+// launch uses the headless shell. Each loads a page and prints its version; any failure exits 1.
 // require("playwright") resolves through ~/.node_modules, which the kit's
 // setup.sh links to mise's Playwright package.
 const { chromium } = require("playwright");
