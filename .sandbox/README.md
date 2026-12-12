@@ -209,6 +209,10 @@ add only what the log shows; the allowlist isn't widened ahead of time.
   have changed since, it says so and offers to recreate the sandbox (default
   no; without a terminal it only warns). A sandbox keeps the kits it was
   created with.
+- **Sandboxes created before the Rake tasks** (the kit without `ruby` and
+  `rake` links) need recreating with `.sandbox/start.sh --reset`. The git
+  hooks now run `rake go:fmt` and `rake go:vet`, and an old sandbox has no
+  `rake` on PATH, so every commit that stages a `.go` file fails there.
 - **`--reset`** recreates the sandbox. First it fetches the agent's branches
   and saves every branch with commits that aren't on `origin` as a local
   branch `sbx/<sandbox>/<branch>`, because `sbx rm` deletes the
