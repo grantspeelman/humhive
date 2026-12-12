@@ -9,3 +9,11 @@ node = "26.13.1"
 # Playwright (what the spike results were recorded with). Its package integrity
 # hashes live in .mise/locks/npm-playwright/, pinned by a digest in mise.lock.
 "npm:playwright" = "1.63.0"
+# Ruby runs the project's scripts as Rake tasks (Rakefile, rakelib/; `rake -T`
+# lists them). mise installs a precompiled build from github.com/jdx/ruby
+# rather than compiling from source. mise.lock has Ruby for linux-x64,
+# linux-arm64, macos-arm64 and windows-x64 only: macos-x64 and the musl
+# platforms have no precompiled build, and locking their source build needs
+# cache.ruby-lang.org, which the sandbox that ran `mise lock` couldn't reach.
+# Lock them with `mise lock ruby` from somewhere that can.
+ruby = "4.0.10"

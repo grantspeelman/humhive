@@ -62,12 +62,13 @@ COPY --chmod=0755 files/ /out/usr/local/libexec/sbx-humhive/
 RUN mkdir -p /out/usr/local/bin \
  && ln -s /usr/local/libexec/sbx-humhive/pager /out/usr/local/bin/pager
 
-# ---- mise: installs Go, lefthook, Node and Playwright per mise.toml --------
+# ---- mise: installs Go, lefthook, Node, Playwright and Ruby per mise.toml --
 # None of them is baked in. setup.sh runs `mise install --locked` from the
 # workspace, so mise.toml stays the one place their versions live, and
 # mise.lock holds their checksums: SHA-256 for Go (dl.google.com), lefthook
-# (its GitHub release) and Node (nodejs.org, the same values as the release's
-# SHASUMS256.txt), and, for Playwright, a digest of .mise/locks/npm-playwright/
+# (its GitHub release), Node (nodejs.org, the same values as the release's
+# SHASUMS256.txt) and Ruby (a precompiled build from github.com/jdx/ruby's
+# releases), and, for Playwright, a digest of .mise/locks/npm-playwright/
 # whose aube-lock.yaml records the sha512 integrity of every npm tarball.
 # mise itself is the release binary, pinned here. Checksums: the release's
 # SHASUMS256.txt, https://github.com/jdx/mise/releases/download/v2026.12.2/SHASUMS256.txt
@@ -87,11 +88,12 @@ RUN case "$TARGETARCH" in \
  && install -m 0755 /tmp/mise/bin/mise /out/usr/local/bin/mise \
  && rm -rf /tmp/mise /tmp/mise.tar.gz
 
-# `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx` and `playwright` on PATH: each link runs the tool through mise
-# for the current directory (see files/mise-shim), because a mixin can't
-# change the workload's PATH. Git hooks that call lefthook, gofmt or go go
-# through these too.
-RUN for t in go gofmt lefthook node npm npx playwright; do \
+# `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`, `playwright`, `ruby` and
+# `rake` on PATH: each link runs the tool through mise for the current
+# directory (see files/mise-shim), because a mixin can't change the
+# workload's PATH. The git hooks' lefthook, gofmt and go go through these
+# too.
+RUN for t in go gofmt lefthook node npm npx playwright ruby rake; do \
       ln -s /usr/local/libexec/sbx-humhive/mise-shim "/out/usr/local/bin/$t"; \
     done
 
