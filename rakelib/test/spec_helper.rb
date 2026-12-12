@@ -72,7 +72,7 @@ module SpecHelpers
   def git(*args, repo: dir)
     out, err, status = Open3.capture3("git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
                                       *args, chdir: repo)
-    _(status.success?).must_equal true, "git #{args.join(' ')} failed:\n#{err}"
+    assert status.success?, "git #{args.join(' ')} failed:\n#{err}"
     out
   end
 

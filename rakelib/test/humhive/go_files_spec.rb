@@ -97,7 +97,8 @@ describe Humhive::GoFiles do
       def must_be_the_unusual_names(root, files)
         _(files.sort).must_equal ["héllo.go", "with space.go"]
         _(files.map(&:encoding).uniq).must_equal [Encoding::UTF_8]
-        _(files.all?(&:valid_encoding?)).must_equal true
+        # Any name that isn't valid in its encoding, listed if this fails.
+        _(files.reject(&:valid_encoding?)).must_be_empty
         files.each { |file| _(File.join(root, file)).path_must_exist }
       end
 
