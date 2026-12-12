@@ -10,7 +10,6 @@ require "tmpdir"
 
 require_relative "../lib/humhive/error"
 require_relative "../lib/humhive/go_files"
-require_relative "../lib/humhive/go_fmt"
 require_relative "../lib/humhive/go_vet"
 
 # Run from a git hook, git points these at the repository being committed to;
@@ -25,10 +24,8 @@ ENV["GIT_CONFIG_GLOBAL"] = File::NULL
 ENV["GIT_CONFIG_NOSYSTEM"] = "1"
 
 module SpecHelpers
-  # Go source gofmt leaves alone, would change, and can't parse.
+  # A minimal Go source file.
   def formatted = "package demo\n\nfunc Demo() {}\n"
-  def unformatted = "package demo\n\nfunc  Demo( ) {  }\n"
-  def unparseable = "package demo\n\nfunc {\n"
 
   # A new empty directory for this spec (its real path: git resolves
   # symlinks, and macOS's /var is /private/var), removed after it.

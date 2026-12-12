@@ -91,8 +91,8 @@ RUN case "$TARGETARCH" in \
 # `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`, `playwright`, `ruby` and
 # `rake` on PATH: each link runs the tool through mise for the current
 # directory (see files/mise-shim), because a mixin can't change the
-# workload's PATH. Git hooks that call lefthook or rake (whose tasks run gofmt
-# and go) go through these too.
+# workload's PATH. Git hooks that call lefthook, gofmt or rake (whose go:vet
+# task runs go) go through these too.
 RUN for t in go gofmt lefthook node npm npx playwright ruby rake; do \
       ln -s /usr/local/libexec/sbx-humhive/mise-shim "/out/usr/local/bin/$t"; \
     done

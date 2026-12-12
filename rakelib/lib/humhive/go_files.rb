@@ -1,4 +1,4 @@
-# Which Go files the go:fmt and go:vet tasks (rakelib/go.rake) check, as
+# Which Go files the go:vet task (rakelib/go.rake) checks, as
 # paths relative to a root directory.
 
 require "open3"

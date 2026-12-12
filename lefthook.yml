@@ -1,14 +1,21 @@
 # Git hooks, installed with `lefthook install`.
-# Each command only runs when matching files are staged. The commands are Rake
-# tasks (rakelib/go.rake); with no file arguments they check the staged files.
+# Each command only runs when matching files are staged.
 pre-commit:
-  parallel: true
+  # One after the other: gofmt rewrites files that go vet then reads.
+  parallel: false
   commands:
     gofmt:
+      priority: 1
       glob: "*.go"
-      # Fails on unformatted files and on files gofmt cannot parse.
-      run: rake go:fmt
+      # Formats the staged Go files in place and stages the result
+      # (stage_fixed). A file gofmt can't parse makes it fail, which stops
+      # the commit.
+      run: gofmt -w {staged_files}
+      stage_fixed: true
     go-vet:
+      priority: 2
       glob: "*.go"
-      # Vets only the packages being committed, each from its own module.
+      # Vets only the packages being committed, each from its own module
+      # (rake go:vet, rakelib/go.rake; with no arguments it checks the staged
+      # files).
       run: rake go:vet

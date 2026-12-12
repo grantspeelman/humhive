@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Ruby (Rake, minitest) and Go (gofmt and go vet, which the specs run),
+      # Ruby (Rake, minitest) and Go (go vet, which the specs run),
       # at the versions in mise.toml. With mise.lock present the action
       # installs with --locked, so the downloads are checked against it.
       - name: Install Ruby and Go with mise
