@@ -1,5 +1,5 @@
 # Specs for the classes behind the Rake tasks (rakelib/lib/humhive/), in
-# rakelib/test/. They use minitest's spec style; minitest ships with Ruby.
+# rakelib/test/; give each new class one. They use minitest's spec style; minitest ships with Ruby.
 # Rake only loads rakelib/*.rake, so nothing under rakelib/test/ is loaded
 # by rake itself.
 

@@ -50,10 +50,13 @@ Claude Code cloud sessions do this automatically (see `.claude/hooks/session-sta
 The first run downloads Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
-runs their specs (`rakelib/test/`). The pre-commit hook formats the staged Go files with
-`gofmt -w` (and stages the result) and runs `rake go:vet`, so it needs mise's Go and Ruby on PATH:
-activate mise in your shell (`mise activate`, or its shims) before committing. A system Ruby's
-`rake`, such as macOS's `/usr/bin/rake`, is too old and stops with a message saying so.
+runs their specs (`rakelib/test/`). They need mise's Ruby on PATH: activate mise in your shell
+(`mise activate`, or its shims). A system Ruby's `rake`, such as macOS's `/usr/bin/rake`, is too old
+and stops with a message saying so.
+
+The pre-commit hook formats the staged Go files with `gofmt -w` (and stages the result), then runs
+`go vet` in each Go module with staged files (`lefthook.yml` has an entry per module), so it needs
+mise's Go on PATH.
 
 If gofmt changes lines you also changed but didn't stage, lefthook stops with "conflict while
 merging unstaged changes" and doesn't commit; nothing is lost. Run `gofmt -w <file>`, stage it

@@ -211,9 +211,10 @@ add only what the log shows; the allowlist isn't widened ahead of time.
   no; without a terminal it only warns). A sandbox keeps the kits it was
   created with.
 - **Sandboxes created before the Rake tasks** (the kit without `ruby` and
-  `rake` links) need recreating with `.sandbox/start.sh --reset`. The go
-  vet git hook now runs `rake go:vet`, and an old sandbox has no `rake` on
-  PATH, so every commit that stages a `.go` file fails there.
+  `rake` links) have no `rake` on PATH, so `rake sandbox:smoke` and the other
+  Rake tasks need a sandbox recreated with `.sandbox/start.sh --reset`. The
+  git hooks only use `gofmt`, `go` and `lefthook`, which the older kit has
+  too.
 - **`--reset`** recreates the sandbox. First it fetches the agent's branches
   and saves every branch with commits that aren't on `origin` as a local
   branch `sbx/<sandbox>/<branch>`, because `sbx rm` deletes the
@@ -496,9 +497,10 @@ an older `sbx/humhive/add-sbx-sandbox` unchanged; and lefthook 2.2.4 in the
 sandbox rejected a commit of a badly formatted staged `.go` file (gofmt hook,
 HEAD unmoved), then after `gofmt -w` the commit passed with both the gofmt
 and go vet hooks run. That was before the gofmt hook started formatting
-files itself and the go vet hook and the smoke test became Rake tasks. CI passes on
+files itself, go vet started running per module, and the smoke test became
+a Rake task. CI passes on
 amd64 and arm64 (`ubuntu-24.04-arm`, see below). Not tried yet:
-the current hooks (`gofmt -w` and `rake go:vet`) and smoke test
+the current hooks (`gofmt -w`, and `go vet ./...` per module) and smoke test
 (`rake sandbox:smoke`) in a sandbox built from the current kit (they were run
 in an older one, through links to the shim), `start.sh` on real macOS
 (bash 3.2 was only run against a stubbed sbx), an arm64 sandbox start on real sbx,
@@ -578,7 +580,8 @@ a pin means changing the version and every checksum next to it together.
   running `mise install`, and exit 127 if there is none.
 - `setup.sh` also runs `lefthook install` (rewrites `.git/hooks` the same way
   each time) so commits in the sandbox format the staged Go files
-  (`gofmt -w`, staging the result) and run `go vet` (`rake go:vet`).
+  (`gofmt -w`, staging the result) and run `go vet ./...` in each Go module
+  with staged files.
 - **Playwright's browsers** are the part mise can't do, so they are split
   across build and start:
   - *Image build* (network open): a separate `browsers` stage in the

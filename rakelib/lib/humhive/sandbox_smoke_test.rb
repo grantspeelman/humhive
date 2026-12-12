@@ -6,6 +6,7 @@
 
 require "open3"
 require_relative "error"
+require_relative "mise_pins"
 
 module Humhive
   class SandboxSmokeTest
@@ -95,7 +96,7 @@ module Humhive
     def check_project
       section "project"
       # Expected versions come from their source of truth, mise.toml.
-      pins = mise_pins
+      pins = MisePins.read("mise.toml")
       want = %w[go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
       if want.values.any?(&:nil?)
         fail! "couldn't read the pinned versions (#{want.map { |tool, version| "#{tool}='#{version}'" }.join(' ')})"
@@ -173,19 +174,6 @@ module Humhive
         fail! "example.com is reachable: is the host-wide policy deny-all? (sbx policy ls)"
       end
       pass "a host outside the allowlist is blocked"
-    end
-
-    # The tool versions pinned in mise.toml's [tools] table, by tool name:
-    # lines like `go = "1.27.4"` or `"npm:playwright" = "1.63.0"`.
-    def mise_pins
-      table = nil
-      File.foreach("mise.toml").each_with_object({}) do |line, pins|
-        if (header = line.match(/\A\s*\[([^\]]+)\]/))
-          table = header[1].strip
-        elsif table == "tools" && (pin = line.match(/\A\s*"?([\w:.-]+)"?\s*=\s*"([^"]*)"/))
-          pins[pin[1]] = pin[2]
-        end
-      end
     end
 
     # A command's standard output, without the trailing newline, or "" when the

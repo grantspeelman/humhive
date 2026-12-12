@@ -19,10 +19,15 @@ pre-commit:
       # and commit again.
       run: gofmt -w {staged_files}
       stage_fixed: true
-    go-vet:
+
+    # go vet works on packages, inside a Go module, not on single files, so
+    # each Go module gets its own entry: `root` runs it in the module's
+    # directory, and it only runs when a Go file under that directory is
+    # staged (with `root` set, lefthook only considers files under it, and
+    # "*.go" matches them at any depth). Add an entry like this one for each
+    # new module (a directory with a go.mod).
+    go-vet-packaging:
       priority: 2
+      root: spikes/packaging/
       glob: "*.go"
-      # Vets only the packages being committed, each from its own module
-      # (rake go:vet, rakelib/go.rake; with no arguments it checks the staged
-      # files).
-      run: rake go:vet
+      run: go vet ./...

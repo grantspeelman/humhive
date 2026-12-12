@@ -36,16 +36,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # Ruby (Rake, minitest) and Go (go vet, which the specs run),
-      # at the versions in mise.toml. With mise.lock present the action
-      # installs with --locked, so the downloads are checked against it.
-      - name: Install Ruby and Go with mise
+      # Ruby (Rake, minitest), at the version in mise.toml. With mise.lock
+      # present the action installs with --locked, so the download is
+      # checked against it.
+      - name: Install Ruby with mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.2
           # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
           sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
-          install_args: ruby go
+          install_args: ruby
           cache: false
 
       # ruby -wc prints warnings but still exits 0, so compare its output.
@@ -58,15 +58,5 @@ jobs:
               [ "$out" = "Syntax OK" ] || { echo "$f has Ruby warnings or errors" >&2; exit 1; }
             done
 
-      # The runner sets LANG; with no locale Ruby reads subprocess output as
-      # US-ASCII, as it can in a git hook. The specs also cover that case
-      # themselves (with_default_external), so this checks it end to end.
-      # The first command checks that unsetting the locale did that.
-      - name: Specs, with no locale
-        run: |
-          env -u LANG -u LC_ALL -u LC_CTYPE ruby -e '
-            enc = Encoding.default_external
-            abort "Expected Ruby to default to US-ASCII with no locale, got #{enc}; the specs would not run without a UTF-8 locale" unless enc == Encoding::US_ASCII
-            puts "Ruby default encoding with no locale: #{enc}"
-          '
-          env -u LANG -u LC_ALL -u LC_CTYPE rake test
+      - name: Specs
+        run: rake test
