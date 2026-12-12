@@ -16,8 +16,9 @@ What's here:
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
 | `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node, Playwright and Ruby through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
+| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the three workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
-| `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
+| `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/` or the mise files change. |
 
 The folder is `.sandbox/`, not `.sbx/`: sbx puts `.sbx` in the agent's global
@@ -151,11 +152,13 @@ default branch, require a pull request, block force pushes and deletion, and
 add **no bypass**. A bypass for you also covers the token, since the token acts
 as you. That means every change, from the host too, lands through a PR.
 
-If the ruleset requires status checks from an older CI (for example a dev
-container workflow's `image` or `smoke` jobs), change the required checks to
-this setup's jobs, `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` from
-`.github/workflows/sbx-ci.yml`, or no PR can
-merge once the old workflow is gone.
+In the ruleset, require one status check: `ci`, the last job of
+`.github/workflows/ci.yml`, which passes only if every other CI job passed
+or was skipped because its paths didn't change. Pick **GitHub Actions** as
+its source, so no other app can report a check named `ci`. If the ruleset
+requires status checks from an older CI (for example a dev container
+workflow's `image` or `smoke` jobs, or `kit (ubuntu-24.04)`), replace them
+with `ci`, or no PR can merge once the old jobs are gone.
 
 ### 5. Start the sandbox
 
@@ -509,29 +512,32 @@ in an older one, through links to the shim), `start.sh` on real macOS
 
 ## What CI checks
 
-`.github/workflows/sbx-ci.yml` builds the kit with Docker Buildx (which
-validates the descriptor), copies its overlay onto Docker's published shell
-workload, runs the kit's `setup.sh` (which installs Ruby among the rest)
-and then `rake sandbox:smoke` in plain Docker, on both amd64
-(`ubuntu-24.04`) and arm64 (GitHub's hosted `ubuntu-24.04-arm` runner), each
-natively, so the arm64 browser hashes and install path are covered. The arm64
-runner is free for public repositories; on a private one it may not be
-available or free (the arm64 leg then needs paid arm64 runners, or it sits
-queued). The job has a 30-minute run timeout. The two jobs show as `kit (ubuntu-24.04)` and
-`kit (ubuntu-24.04-arm)`, and one failing doesn't cancel the other. It runs only when `.sandbox/`,
-the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `Rakefile`,
-`rakelib/` (except its specs in `rakelib/test/`) or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
-path-filtered workflow stays pending on PRs that skip it; the ruleset
-currently requires none.) A separate workflow,
-`secret-scan.yml`, scans the full history with gitleaks on every PR and push,
-and `tooling.yml` checks the Rake tasks' Ruby files and runs their specs.
-**It doesn't exercise the microVM**: no network
-policy, credential proxy or SSH-agent checks. GitHub's Linux
-runners have KVM, but sbx needs a Docker sign-in and Docker doesn't document
-local sandboxes there. `sbx kit validate --offline` is documented as needing
-neither the daemon nor a sign-in, but sbx v0.54.1 refused this kit without
-them ("is a v3 source kit and this load path has no kit builder
-configured"), so CI doesn't run it either. Run these on your machine:
+`.github/workflows/ci.yml` runs on every PR, push to main and merge queue
+and calls the workflows below; its last job, `ci`, is the one required
+status check and fails unless every other job succeeded (or was skipped
+because its paths didn't change). `.github/workflows/sbx-ci.yml` builds the
+kit with Docker Buildx (which validates the descriptor), copies its overlay
+onto Docker's published shell workload, runs the kit's `setup.sh` (which
+installs Ruby among the rest) and then `rake sandbox:smoke` in plain Docker,
+on both amd64 (`ubuntu-24.04`) and arm64 (GitHub's hosted `ubuntu-24.04-arm`
+runner), each natively, so the arm64 browser hashes and install path are
+covered. The arm64 runner is free for public repositories; on a private one
+it may not be available or free (the arm64 leg then needs paid arm64
+runners, or it sits queued). The job has a 30-minute run timeout. The two
+jobs show as `sbx / kit (ubuntu-24.04)` and `sbx / kit (ubuntu-24.04-arm)`,
+and one failing doesn't cancel the other. `ci.yml` runs it only when
+`.sandbox/`, `ci.yml` or `sbx-ci.yml`, `mise.toml`, `mise.lock`, `.mise/`,
+`lefthook.yml`, `Rakefile`, `rakelib/` (except its specs in `rakelib/test/`)
+or `spikes/packaging/` change. `ci.yml` also calls `secret-scan.yml`, which
+scans the full history with gitleaks on every run, and `tooling.yml`, which
+checks the Rake tasks' Ruby files and runs their specs. **It doesn't
+exercise the microVM**: no network policy, credential proxy or SSH-agent
+checks. GitHub's Linux runners have KVM, but sbx needs a Docker sign-in and
+Docker doesn't document local sandboxes there. `sbx kit validate --offline`
+is documented as needing neither the daemon nor a sign-in, but sbx v0.54.1
+refused this kit without them ("is a v3 source kit and this load path has no
+kit builder configured"), so CI doesn't run it either. Run these on your
+machine:
 
 ```console
 sbx kit validate ./.sandbox/humhive

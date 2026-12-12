@@ -1,0 +1,137 @@
+# The one workflow that runs on pushes to main, on pull requests and in a merge
+# queue. It calls the other workflows (sbx-ci.yml, tooling.yml,
+# secret-scan.yml), which only run when called from here, and ends with the
+# `ci` job, which passes only if every other job did. Make `ci` the ruleset's
+# one required status check.
+#
+# It has no path filters, so `ci` always reports: a path-filtered workflow that
+# is skipped leaves a required check pending forever. The `changes` job works
+# out which paths changed instead, and the sbx and tooling jobs are skipped
+# when theirs didn't.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # So the required `ci` check also reports for a merge queue.
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # On pull requests paths-filter lists the changed files with the API.
+      pull-requests: read
+    outputs:
+      sbx: ${{ steps.filter.outputs.sbx }}
+      tooling: ${{ steps.filter.outputs.tooling }}
+    steps:
+      # On a push or in a merge queue paths-filter diffs two commits with git
+      # (the push's `before` and the pushed commit; the queue's base_sha and
+      # head_sha), so it needs the history: without credentials it couldn't
+      # fetch a missing commit from a private repo. Pull requests need no
+      # checkout: with the default token, paths-filter lists the PR's files
+      # through the GitHub API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          # On a push, diff exactly the pushed range, before..sha. Both are
+          # empty otherwise: on pull requests paths-filter uses the API (and
+          # warns about a ref it ignores), and in a merge queue it defaults to
+          # the queue's base_sha and head_sha.
+          ref: ${{ github.event_name == 'push' && github.sha || '' }}
+          # A push that creates the branch has an all-zero `before`, which isn't
+          # a commit to diff against, so leave base empty then.
+          base: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '' }}
+          # With the default ('some'), a negated pattern like !rakelib/test/**
+          # matches every other file. 'some-with-excludes' makes it an exclusion,
+          # as in GitHub's own `paths` filter.
+          predicate-quantifier: some-with-excludes
+          filters: |
+            # Everything the kit build and the smoke test read: the kit's COPY
+            # sources, the mise files, the Rake tasks in Rakefile and rakelib/
+            # (not its specs, which tooling checks), and lefthook.yml and
+            # spikes/packaging/, which setup.sh and the smoke test use.
+            sbx:
+              - ".sandbox/**"
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/sbx-ci.yml"
+              - "mise.toml"
+              - "mise.lock"
+              - ".mise/**"
+              - "lefthook.yml"
+              - "Rakefile"
+              - "rakelib/**"
+              - "!rakelib/test/**"
+              - "spikes/packaging/**"
+            # The Rake tasks, their specs and the toolchain pins.
+            tooling:
+              - "Rakefile"
+              - "rakelib/**"
+              - "mise.toml"
+              - "mise.lock"
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/tooling.yml"
+
+  secret-scan:
+    uses: ./.github/workflows/secret-scan.yml
+
+  sbx:
+    needs: changes
+    if: needs.changes.outputs.sbx == 'true'
+    uses: ./.github/workflows/sbx-ci.yml
+
+  tooling:
+    needs: changes
+    if: needs.changes.outputs.tooling == 'true'
+    uses: ./.github/workflows/tooling.yml
+
+  ci:
+    name: ci
+    if: always()
+    # Every CI job that must pass before merge is listed here. A new job must be
+    # added to this list when it is introduced, or it does not gate merging.
+    needs: [changes, secret-scan, sbx, tooling]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      # The rule: every needed job must have succeeded, except that sbx and
+      # tooling may also be skipped (their paths didn't change). changes and
+      # secret-scan always run, so they must succeed; a failed, cancelled or
+      # missing result anywhere fails the gate. If changes fails, sbx and
+      # tooling are skipped, but the gate still fails on changes.
+      - name: Require every needed job to have succeeded
+        run: |
+          {
+            echo "## CI gate"
+            echo
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! jq -e '
+            ["sbx", "tooling"] as $may_skip
+            | length > 0
+              and .changes.result == "success"
+              and .["secret-scan"].result == "success"
+              and all(to_entries[];
+                .value.result == "success"
+                or (.value.result == "skipped" and (.key | IN($may_skip[]))))
+          ' <<<"$NEEDS" >/dev/null; then
+            echo "A needed job did not succeed." >&2
+            exit 1
+          fi
