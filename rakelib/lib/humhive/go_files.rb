@@ -39,21 +39,32 @@ module Humhive
     # Any other failure (say, a repository git won't use because someone else
     # owns it) is an error, not "no repository".
     def self.repository_root(dir)
-      utf8(git(dir, "rev-parse", "--show-toplevel")).chomp
-    rescue Error => e
-      raise unless e.message.include?("not a git repository")
+      out, err, status = capture_git(dir, "rev-parse", "--show-toplevel")
+      return utf8(out).chomp if status.success?
+      # git's own message, not the error's, which names dir.
+      return nil if err.start_with?("fatal: not a git repository")
+
+      raise failure(dir, "rev-parse", err)
     end
 
-    # git's output as bytes, whatever the locale: a non-ASCII file name would
-    # otherwise be invalid in, say, US-ASCII, the default with no LANG set.
-    # LC_ALL=C keeps git's messages in English, so repository_root can tell
-    # "not a git repository" apart. A failure raises Error with git's message.
+    # git's output; a failure raises Error with git's message.
     def self.git(dir, *args)
-      out, err, status = Open3.capture3({ "LC_ALL" => "C" }, "git", *args, chdir: dir, binmode: true)
-      return out if status.success?
+      out, err, status = capture_git(dir, *args)
+      raise failure(dir, args.first, err) unless status.success?
 
-      message = err.force_encoding(Encoding::UTF_8).scrub.strip
-      raise Error, "git #{args.first} failed in #{dir}: #{message}"
+      out
+    end
+
+    # git's output and messages as bytes, whatever the locale: a non-ASCII
+    # file name would otherwise be invalid in, say, US-ASCII, the default with
+    # no LANG set. LC_ALL=C keeps git's messages in English, so
+    # repository_root can tell "not a git repository" apart.
+    def self.capture_git(dir, *args)
+      Open3.capture3({ "LC_ALL" => "C" }, "git", *args, chdir: dir, binmode: true)
+    end
+
+    def self.failure(dir, command, err)
+      Error.new("git #{command} failed in #{dir}: #{err.force_encoding(Encoding::UTF_8).scrub.strip}")
     end
 
     # File names are bytes to git and the file system; read them as UTF-8,
@@ -65,6 +76,6 @@ module Humhive
       name
     end
 
-    private_class_method :relative, :staged, :repository_root, :git, :utf8
+    private_class_method :relative, :staged, :repository_root, :git, :capture_git, :failure, :utf8
   end
 end

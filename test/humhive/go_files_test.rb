@@ -50,6 +50,20 @@ class GoFilesTest < Minitest::Test
     end
   end
 
+  # Only git's own message decides "no repository", not a path that happens
+  # to contain the same words.
+  def test_repository_in_a_directory_named_like_the_message
+    in_tmpdir do |tmp|
+      dir = git_repo(File.join(tmp, "not a git repository").tap { |path| FileUtils.mkdir_p(path) })
+
+      with_env("GIT_TEST_ASSUME_DIFFERENT_OWNER" => "1") do
+        error = assert_raises(Humhive::Error) { Humhive::GoFiles.find(["a.go"], base: dir) }
+
+        assert_match(/dubious ownership/, error.message)
+      end
+    end
+  end
+
   def test_unreadable_index
     in_tmpdir do |dir|
       git_repo(dir)
