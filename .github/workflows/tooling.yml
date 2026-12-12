@@ -1,25 +1,12 @@
 # Checks the project's Rake tasks (Rakefile, rakelib/): every Ruby file
 # parses with no warnings, and the specs in rakelib/test/ pass. Quick, and
-# separate from sbx-ci.yml, which builds the sandbox kit.
+# separate from sbx-ci.yml, which builds the sandbox kit. Called by ci.yml,
+# which runs it only when the tasks, their specs or the toolchain pins change
+# (the path list is there).
 name: tooling
 
 on:
-  # Only when the tasks, their specs or the toolchain pins change.
-  push:
-    branches: [main]
-    paths:
-      - "Rakefile"
-      - "rakelib/**"
-      - "mise.toml"
-      - "mise.lock"
-      - ".github/workflows/tooling.yml"
-  pull_request:
-    paths:
-      - "Rakefile"
-      - "rakelib/**"
-      - "mise.toml"
-      - "mise.lock"
-      - ".github/workflows/tooling.yml"
+  workflow_call:
 
 permissions:
   contents: read

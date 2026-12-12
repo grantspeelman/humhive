@@ -21,46 +21,14 @@
 # browser hashes and the arm64 install path are exercised too. arm64 uses
 # GitHub's hosted arm64 Linux runner (ubuntu-24.04-arm). It is free for public
 # repositories; on a private repository it may not be available or free.
-# The secret scan is not here: it moved to secret-scan.yml.
+# Called by ci.yml, which runs it only when something the kit or its toolchain
+# depends on changes (the path list is there), so unrelated PRs skip the
+# build. A kit-path PR on a hosted runner downloads about 320 MB, as the
+# browsers stage isn't cached without a BuildKit cache.
 name: sbx
 
 on:
-  # Only when something the kit or its toolchain depends on changes, so
-  # unrelated PRs skip the build. A kit-path PR on a hosted runner downloads
-  # about 320 MB, as the browsers stage isn't cached without a BuildKit cache. The secret scan is not here: it is
-  # in secret-scan.yml, which runs on every PR and push. Paths: everything the
-  # build and the smoke test read (the kit's COPY sources, the mise files, the
-  # Rake tasks in Rakefile and rakelib/ (not its specs, which tooling.yml
-  # checks), and lefthook.yml and
-  # spikes/packaging/, which setup.sh and the smoke test use).
-  # Caveat: if `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` are ever made
-  # required status checks, a path-filtered workflow stays pending on PRs that
-  # skip it. The ruleset currently requires no status checks.
-  push:
-    branches: [main]
-    paths:
-      - ".sandbox/**"
-      - ".github/workflows/sbx-ci.yml"
-      - "mise.toml"
-      - "mise.lock"
-      - ".mise/**"
-      - "lefthook.yml"
-      - "Rakefile"
-      - "rakelib/**"
-      - "!rakelib/test/**"
-      - "spikes/packaging/**"
-  pull_request:
-    paths:
-      - ".sandbox/**"
-      - ".github/workflows/sbx-ci.yml"
-      - "mise.toml"
-      - "mise.lock"
-      - ".mise/**"
-      - "lefthook.yml"
-      - "Rakefile"
-      - "rakelib/**"
-      - "!rakelib/test/**"
-      - "spikes/packaging/**"
+  workflow_call:
 
 permissions:
   contents: read
