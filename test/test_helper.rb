@@ -18,6 +18,10 @@ require_relative "../rakelib/lib/humhive/go_vet"
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX
 ].each { |name| ENV.delete(name) }
+# Every git command, the tests' and the code's, ignores the user's and the
+# system's config (a global safe.directory, say, would change the results).
+ENV["GIT_CONFIG_GLOBAL"] = File::NULL
+ENV["GIT_CONFIG_NOSYSTEM"] = "1"
 
 module TestHelpers
   FORMATTED = "package demo\n\nfunc Demo() {}\n"
@@ -55,11 +59,10 @@ module TestHelpers
     dir
   end
 
-  # Runs git in dir, without the user's or system config, and fails the test
-  # if it fails. Returns its standard output.
+  # Runs git in dir and fails the test if it fails. Returns its standard
+  # output.
   def git(dir, *args)
-    env = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1" }
-    out, err, status = Open3.capture3(env, "git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+    out, err, status = Open3.capture3("git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
                                       *args, chdir: dir)
     assert status.success?, "git #{args.join(' ')} failed:\n#{err}"
     out
@@ -74,12 +77,18 @@ module TestHelpers
   end
 
   # Runs the block with PATH set to path, restoring it afterwards.
-  def with_path(path)
-    old = ENV.fetch("PATH", nil)
-    ENV["PATH"] = path
+  def with_path(path, &)
+    with_env("PATH" => path, &)
+  end
+
+  # Runs the block with the given environment variables set, restoring them
+  # afterwards.
+  def with_env(vars)
+    old = vars.keys.to_h { |name| [name, ENV.fetch(name, nil)] }
+    ENV.update(vars)
     yield
   ensure
-    ENV["PATH"] = old
+    ENV.update(old)
   end
 
   # Runs the block with Ruby's default external encoding set to encoding, as

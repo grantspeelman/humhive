@@ -31,24 +31,29 @@ module Humhive
     # -z: NUL-separated and never quoted, whatever core.quotePath says.
     # Added, copied, modified or renamed; a deleted file has nothing to check.
     def self.staged(root)
-      out, status = git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--", "*.go")
-      raise Error, "git diff --cached failed in #{root}" unless status.success?
-
+      out = git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--", "*.go")
       out.split("\0").map { |path| utf8(path) }
     end
 
-    # The root of the git repository dir is in, or nil outside one.
+    # The root of the git repository dir is in, or nil when dir isn't in one.
+    # Any other failure (say, a repository git won't use because someone else
+    # owns it) is an error, not "no repository".
     def self.repository_root(dir)
-      out, status = git(dir, "rev-parse", "--show-toplevel")
-      utf8(out).chomp if status.success?
+      utf8(git(dir, "rev-parse", "--show-toplevel")).chomp
+    rescue Error => e
+      raise unless e.message.include?("not a git repository")
     end
 
     # git's output as bytes, whatever the locale: a non-ASCII file name would
     # otherwise be invalid in, say, US-ASCII, the default with no LANG set.
-    # git's own error messages are dropped; callers say what failed.
+    # LC_ALL=C keeps git's messages in English, so repository_root can tell
+    # "not a git repository" apart. A failure raises Error with git's message.
     def self.git(dir, *args)
-      out, _err, status = Open3.capture3("git", *args, chdir: dir, binmode: true)
-      [out, status]
+      out, err, status = Open3.capture3({ "LC_ALL" => "C" }, "git", *args, chdir: dir, binmode: true)
+      return out if status.success?
+
+      message = err.force_encoding(Encoding::UTF_8).scrub.strip
+      raise Error, "git #{args.first} failed in #{dir}: #{message}"
     end
 
     # File names are bytes to git and the file system; read them as UTF-8,

@@ -34,6 +34,33 @@ class GoFilesTest < Minitest::Test
     end
   end
 
+  # A repository git refuses to use is an error with git's reason, not "no
+  # repository", for explicit files as well as staged ones.
+  def test_repository_owned_by_someone_else
+    in_tmpdir do |dir|
+      git_repo(dir)
+
+      with_env("GIT_TEST_ASSUME_DIFFERENT_OWNER" => "1") do
+        [["a.go"], []].each do |file_args|
+          error = assert_raises(Humhive::Error) { Humhive::GoFiles.find(file_args, base: dir) }
+
+          assert_match(/\Agit rev-parse failed in #{Regexp.escape(dir)}: fatal: detected dubious ownership/, error.message)
+        end
+      end
+    end
+  end
+
+  def test_unreadable_index
+    in_tmpdir do |dir|
+      git_repo(dir)
+      File.write(File.join(dir, ".git/index"), "not an index")
+
+      error = assert_raises(Humhive::Error) { Humhive::GoFiles.find([], base: dir) }
+
+      assert_match(/\Agit diff failed in #{Regexp.escape(dir)}: fatal: .*index/, error.message)
+    end
+  end
+
   def test_staged_go_files_only
     in_tmpdir do |dir|
       git_repo(dir)
