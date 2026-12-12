@@ -60,7 +60,8 @@ mise's Go on PATH.
 
 If gofmt changes lines you also changed but didn't stage, lefthook stops with "conflict while
 merging unstaged changes" and doesn't commit; nothing is lost. Run `gofmt -w <file>`, stage it
-(`git add <file>`, or `git add -p <file>` for part of it) and commit again.
+(`git add <file>`, or `git add -p <file>` for part of it) and commit again. If gofmt's realignment
+spans staged and unstaged lines, `git add -p` may need the hunk edited by hand (`e`).
 
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.

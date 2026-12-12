@@ -16,18 +16,22 @@ pre-commit:
       # while merging unstaged changes" and doesn't commit. Nothing is lost
       # (the unstaged change is still in the file): run `gofmt -w <file>`,
       # stage it (`git add <file>`, or `git add -p <file>` for part of it)
-      # and commit again.
+      # and commit again. If gofmt's realignment spans staged and unstaged
+      # lines, `git add -p` may need the hunk edited by hand (`e`).
       run: gofmt -w {staged_files}
       stage_fixed: true
 
     # go vet works on packages, inside a Go module, not on single files, so
     # each Go module gets its own entry: `root` runs it in the module's
-    # directory, and it only runs when a Go file under that directory is
-    # staged (with `root` set, lefthook only considers files under it, and
-    # "*.go" matches them at any depth). Add an entry like this one for each
-    # new module (a directory with a go.mod).
+    # directory, and the globs (repo-relative) make it run only when a Go
+    # file in that directory or below is staged. Both globs are needed:
+    # "dir/**/*.go" doesn't match files directly in dir. `root` alone isn't
+    # enough, as it matches by prefix (spikes/packaging2/ would count). Add
+    # an entry like this one for each new module (a directory with a go.mod).
     go-vet-packaging:
       priority: 2
       root: spikes/packaging/
-      glob: "*.go"
+      glob:
+        - "spikes/packaging/*.go"
+        - "spikes/packaging/**/*.go"
       run: go vet ./...
