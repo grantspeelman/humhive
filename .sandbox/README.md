@@ -14,8 +14,8 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node and Playwright through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
-| `.sandbox/smoke-test.sh` | Checks the environment works. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node, Playwright and Ruby through mise when `mise.toml`, `mise.lock` or `.mise/locks/` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
+| `rakelib/sandbox.rake` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR and push. |
 
@@ -183,7 +183,7 @@ for the first minute. Its log:
 `sbx exec humhive cat /var/log/sbx-kit-startup.log`. Check the environment:
 
 ```console
-sbx exec humhive bash -c 'cd "$WORKSPACE_DIR" && .sandbox/smoke-test.sh'
+sbx exec humhive bash -c 'cd "$WORKSPACE_DIR" && rake sandbox:smoke'
 ```
 
 First-run checklist: after a sandbox start, check
@@ -350,13 +350,14 @@ With `deny-all`, the sandbox reaches only what the agent's kit and this kit
 allow. This kit allows:
 
 - `github.com`, `api.github.com`, `codeload.github.com` (port 443 only, so no
-  SSH)
+  SSH). GitHub release downloads start at `github.com`.
 - `dl.google.com` (443): mise downloads Go here, checked against the SHA-256
   in `mise.lock`.
 - `release-assets.githubusercontent.com` (443): GitHub's release downloads
-  redirect here; mise installs lefthook from its GitHub release (checksum and
-  GitHub attestation recorded in `mise.lock`). `mise install --locked` checks
-  the download against the pinned SHA-256. On mise 2026.10.10 it didn't
+  redirect here; mise installs lefthook from its GitHub release, and Ruby as
+  a precompiled build from `github.com/jdx/ruby`'s releases (checksum and
+  GitHub attestation recorded in `mise.lock` for both). `mise install
+  --locked` checks the download against the pinned SHA-256. On mise 2026.10.10 it didn't
   re-run the attestation check (`locked_verify_provenance` is off by
   default), but that is unconfirmed on the pinned 2026.12.2, where `--locked`
   did run a Sigstore check for `npm:playwright`. If lefthook's attestation
@@ -388,8 +389,8 @@ Nothing else: no wildcards. Only mise and the Chromium zips are downloaded
 when the overlay is built, on the builder's network (`cdn.playwright.dev`, with
 its redirects to `storage.googleapis.com` and
 `playwright.download.prss.microsoft.com`, is a build-time host only, so none of
-them is allowed here). Go, lefthook, Node and Playwright are fetched when the
-sandbox starts, which is why `dl.google.com`,
+them is allowed here). Go, lefthook, Node, Playwright and Ruby are fetched
+when the sandbox starts, which is why `github.com`, `dl.google.com`,
 `release-assets.githubusercontent.com`, `nodejs.org` and `registry.npmjs.org`
 are above. A bare `playwright install` inside the sandbox fails by design:
 use the pre-installed browsers.
@@ -488,10 +489,13 @@ local `sbx/humhive/<branch>` branches (one with an unpushed commit that only
 existed inside the sandbox, one whose remote branch had been deleted) and left
 an older `sbx/humhive/add-sbx-sandbox` unchanged; and lefthook 2.2.4 in the
 sandbox rejected a commit of a badly formatted staged `.go` file (gofmt hook,
-HEAD unmoved), then after `gofmt -w` the commit passed with both gofmt and
-`scripts/go-vet-staged.sh` run. CI passes on
+HEAD unmoved), then after `gofmt -w` the commit passed with both the gofmt
+and go vet hooks run. That was before the hooks and the smoke test became
+Rake tasks. CI passes on
 amd64 and arm64 (`ubuntu-24.04-arm`, see below). Not tried yet:
-`start.sh` on real macOS
+the Rake versions of the hooks and smoke test (`rake go:fmt`, `rake go:vet`,
+`rake sandbox:smoke`) in a sandbox built from the current kit (they were run
+in an older one, through links to the shim), `start.sh` on real macOS
 (bash 3.2 was only run against a stubbed sbx), an arm64 sandbox start on real sbx,
 `sbx kit validate --offline`, and copilot (or another agent with its own
 `github` credential) together with the `-github` kit.
@@ -500,15 +504,16 @@ amd64 and arm64 (`ubuntu-24.04-arm`, see below). Not tried yet:
 
 `.github/workflows/sbx-ci.yml` builds the kit with Docker Buildx (which
 validates the descriptor), copies its overlay onto Docker's published shell
-workload, and runs `.sandbox/smoke-test.sh` in plain Docker, on both amd64
+workload, runs the kit's `setup.sh` (which installs Ruby among the rest)
+and then `rake sandbox:smoke` in plain Docker, on both amd64
 (`ubuntu-24.04`) and arm64 (GitHub's hosted `ubuntu-24.04-arm` runner), each
 natively, so the arm64 browser hashes and install path are covered. The arm64
 runner is free for public repositories; on a private one it may not be
 available or free (the arm64 leg then needs paid arm64 runners, or it sits
 queued). The job has a 30-minute run timeout. The two jobs show as `kit (ubuntu-24.04)` and
 `kit (ubuntu-24.04-arm)`, and one failing doesn't cancel the other. It runs only when `.sandbox/`,
-the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `scripts/`
-or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
+the workflow, `mise.toml`, `mise.lock`, `.mise/`, `lefthook.yml`, `Rakefile`,
+`rakelib/` or `spikes/packaging/` change. (If the two `kit` jobs are ever made required status checks, a
 path-filtered workflow stays pending on PRs that skip it; the ruleset
 currently requires none.) A separate workflow,
 `secret-scan.yml`, scans the full history with gitleaks on every PR and push.
@@ -540,19 +545,19 @@ a pin means changing the version and every checksum next to it together.
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
 | Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` when the image is built and again at sandbox start before the installer unpacks them |
-| Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Go, lefthook and Node (Node's match nodejs.org's `SHASUMS256.txt`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
+| Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's match the digests GitHub lists for the `jdx/ruby` release assets, and cover linux-x64, linux-arm64, macos-arm64 and windows-x64 only: see `mise.toml`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
-- **Go, lefthook, Node and Playwright** are not in the overlay. `setup.sh`
+- **Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
   runs `mise install --locked` on every start (skipped when `mise.toml`,
   `mise.lock` and `.mise/locks/` are unchanged), so `mise.toml` stays the one
   place their versions live. `mise.lock` pins each download's SHA-256 (Go's
-  from Go's own release listing; lefthook's from its GitHub release; Node's
-  from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
+  from Go's own release listing; lefthook's and Ruby's from their GitHub
+  releases; Node's from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
   which mise checks before installing (an edited `aube-lock.yaml` fails
   `mise install --locked` with "digest mismatch"; the sidecar's `package.json`
   is regenerated and isn't integrity-checked). After changing `mise.toml`, run `mise lock` and commit
-  `mise.lock` and `.mise/`. `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx` and
-  `playwright` are links in `/usr/local/bin` that
+  `mise.lock` and `.mise/`. `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`,
+  `playwright`, `ruby` and `rake` are links in `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in
   any shell and from git hooks, but only inside the repo. The links look up
   the real binary (`mise which`), fall back to `mise install --locked --yes`
@@ -560,12 +565,14 @@ a pin means changing the version and every checksum next to it together.
   itself works and nothing can loop back into the link. If the tool can't be
   found they exit 127 with either "mise install --locked failed" or "not
   provided by mise.toml" (both mention `mise trust` for an untrusted checkout).
-  `node`, `npm` and `npx` differ so they can't shadow a workload's own Node:
-  where mise doesn't provide them for the current directory they run the next
+  `node`, `npm`, `npx`, `ruby` and `rake` differ so they can't shadow a
+  workload's own Node or Ruby: where mise doesn't provide them for the
+  current directory they run the next
   real executable of that name on PATH (never the link itself), without
   running `mise install`, and exit 127 if there is none.
 - `setup.sh` also runs `lefthook install` (rewrites `.git/hooks` the same way
-  each time) so commits in the sandbox run gofmt and `go vet`.
+  each time) so commits in the sandbox run gofmt and `go vet` (the Rake
+  tasks `go:fmt` and `go:vet`).
 - **Playwright's browsers** are the part mise can't do, so they are split
   across build and start:
   - *Image build* (network open): a separate `browsers` stage in the
@@ -602,7 +609,7 @@ a pin means changing the version and every checksum next to it together.
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test checks each version (all four against `mise.toml`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
+- The smoke test (`rake sandbox:smoke`) checks each version (all five against `mise.toml`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), and runs `go vet` and `go build` in `spikes/packaging`.
 - `spikes/packaging` has no Go dependencies (no `go.sum`), so there is no

@@ -7,13 +7,15 @@
 # source kit and this load path has no kit builder configured"). So it doesn't
 # exercise the microVM, the network policy or the credential proxy;
 # .sandbox/README.md says how to check those on your own machine. It checks:
-#   • the scripts (start.sh, the smoke test, the kit's), with bash -n and
-#     ShellCheck;
+#   • the bash scripts (start.sh and the kit's), with bash -n and ShellCheck;
+#     the Rake tasks (Rakefile, rakelib/) are checked with ruby -wc in the
+#     smoke test step, where mise has installed Ruby;
 #   • both descriptors (the main kit and the GitHub credential kit), by
 #     building them with Docker Buildx and the docker/sandbox-kit:3 frontend,
 #     which validates them;
 #   • the toolchain and scripts, by copying the kit's overlay onto Docker's
-#     published shell workload and running the smoke test in plain Docker.
+#     published shell workload and running the smoke test (rake sandbox:smoke)
+#     in plain Docker.
 # Every one of those runs on amd64 and on arm64, each natively, so the arm64
 # browser hashes and the arm64 install path are exercised too. arm64 uses
 # GitHub's hosted arm64 Linux runner (ubuntu-24.04-arm). It is free for public
@@ -26,9 +28,9 @@ on:
   # unrelated PRs skip the build. A kit-path PR on a hosted runner downloads
   # about 320 MB, as the browsers stage isn't cached without a BuildKit cache. The secret scan is not here: it is
   # in secret-scan.yml, which runs on every PR and push. Paths: everything the
-  # build and the smoke test read (the kit's COPY sources, the mise files, and
-  # lefthook.yml, scripts/ and spikes/packaging/, which setup.sh and the smoke
-  # test use).
+  # build and the smoke test read (the kit's COPY sources, the mise files, the
+  # Rake tasks in Rakefile and rakelib/, and lefthook.yml and
+  # spikes/packaging/, which setup.sh and the smoke test use).
   # Caveat: if `kit (ubuntu-24.04)` and `kit (ubuntu-24.04-arm)` are ever made
   # required status checks, a path-filtered workflow stays pending on PRs that
   # skip it. The ruleset currently requires no status checks.
@@ -41,7 +43,8 @@ on:
       - "mise.lock"
       - ".mise/**"
       - "lefthook.yml"
-      - "scripts/**"
+      - "Rakefile"
+      - "rakelib/**"
       - "spikes/packaging/**"
   pull_request:
     paths:
@@ -51,7 +54,8 @@ on:
       - "mise.lock"
       - ".mise/**"
       - "lefthook.yml"
-      - "scripts/**"
+      - "Rakefile"
+      - "rakelib/**"
       - "spikes/packaging/**"
 
 permissions:
@@ -84,10 +88,10 @@ jobs:
 
       - name: Check scripts
         run: |
-          for f in .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh; do bash -n "$f"; done
+          for f in .sandbox/start.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh; do bash -n "$f"; done
           # ShellCheck comes with GitHub's amd64 Ubuntu runners; install it if the arm64 image lacks it.
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck; }
-          shellcheck --severity=warning .sandbox/start.sh .sandbox/smoke-test.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh
+          shellcheck --severity=warning .sandbox/start.sh "$KIT"/files/* "$KIT"/playwright/install-browsers.sh
 
       - name: Build the kit (validates the descriptor)
         run: docker buildx build -f "$KIT/humhive.yaml" "$KIT"
@@ -115,6 +119,19 @@ jobs:
       - name: Smoke test
         run: |
           # The runner's uid, so the checkout is writable and git trusts it.
+          # The smoke test is a Rake task, so it needs Ruby, which mise
+          # installs: setup.sh (the kit's startup hook) runs first, as at
+          # sandbox start. Then each Ruby file must parse with no warnings
+          # (ruby -wc prints them but still exits 0, so compare its output).
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e WORKSPACE_DIR=/workspace -v "$PWD:/workspace" -w /workspace \
-            --entrypoint bash sbx-test:ci .sandbox/smoke-test.sh
+            --entrypoint bash sbx-test:ci -c '
+              set -euo pipefail
+              /usr/local/libexec/sbx-humhive/setup.sh "$PWD"
+              for f in Rakefile rakelib/*.rake; do
+                out="$(ruby -wc "$f" 2>&1)" || true
+                echo "$f: $out"
+                [ "$out" = "Syntax OK" ] || { echo "$f has Ruby warnings or errors" >&2; exit 1; }
+              done
+              rake sandbox:smoke
+            '

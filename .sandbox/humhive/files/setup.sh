@@ -53,23 +53,23 @@ status=0
 #                   node_modules or .venv is reinstalled even if the hash matches
 #   deps_install    the lockfile-respecting install command
 
-# Go, lefthook, Node and Playwright come from mise.toml, installed through mise
+# Go, lefthook, Node, Playwright and Ruby come from mise.toml, installed through mise
 # at the exact versions and checksums in mise.lock (--locked refuses anything
 # not in it). mise.lock also pins a digest of .mise/locks/, which holds the npm
 # integrity hashes for Playwright.
 deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml)
 deps_ready() {
     local t
-    for t in go lefthook node playwright; do mise which "$t" >/dev/null 2>&1 || return 1; done
+    for t in go lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
 }
 deps_install() {
     # mise refuses a config it hasn't been told to trust.
     mise trust --quiet mise.toml || return 1
     mise install --locked --yes || return 1
-    # The git hooks (gofmt, go vet on staged files), installed from the
-    # checked-out branch's lefthook.yml. They live in this sandbox's .git/hooks
-    # and so only run here, not on your host. Rewrites .git/hooks only, and
-    # does the same thing every time it runs.
+    # The git hooks (Rake tasks running gofmt and go vet on staged files),
+    # installed from the checked-out branch's lefthook.yml. They live in this
+    # sandbox's .git/hooks and so only run here, not on your host. Rewrites
+    # .git/hooks only, and does the same thing every time it runs.
     lefthook install || return 1
 }
 # spikes/packaging has no Go dependencies (no go.sum), so there is no

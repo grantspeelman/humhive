@@ -1,20 +1,22 @@
 #!/bin/sh
-# Stands in for go, gofmt, lefthook, node, npm, npx and playwright (symlinks to this file in
-# /usr/local/bin): runs the tool of the name it was called by through mise,
-# which picks the version from the mise.toml of the current directory. A
-# mixin can't change the workload's PATH or activate mise in the agent's
-# shell, so this is how the pinned tools get on PATH, for git hooks too.
+# Stands in for go, gofmt, lefthook, node, npm, npx, playwright, ruby and rake
+# (symlinks to this file in /usr/local/bin): runs the tool of the name it was
+# called by through mise, which picks the version from the mise.toml of the
+# current directory. A mixin can't change the workload's PATH or activate
+# mise in the agent's shell, so this is how the pinned tools get on PATH, for
+# git hooks too.
 # It finds the binary with `mise which`; if that fails it runs
 # `mise install --locked --yes` (needs the hosts in the kit's network policy)
 # and looks again, then runs the result with `mise exec` on its absolute
 # path. The config is trusted by setup.sh.
 #
-# node, npm and npx are different: they sit on PATH for every directory, so
-# they must not break a workload's own Node. Where no mise config pins node
-# for the current directory (outside the repo, or a dir whose mise config has
-# no node), they run the next real executable of that name on PATH instead,
-# and never run `mise install` there. With none, they exit 127. Where a config
-# pins node but it isn't installed yet, they install it like the other tools.
+# node, npm, npx, ruby and rake are different: they sit on PATH for every
+# directory, so they must not break a workload's own Node or Ruby. Where no
+# mise config pins their language (node, or ruby) for the current directory
+# (outside the repo, or a dir whose mise config doesn't pin it), they run the
+# next real executable of that name on PATH instead, and never run
+# `mise install` there. With none, they exit 127. Where a config pins it but
+# it isn't installed yet, they install it like the other tools.
 # humhive-mise-shim-marker
 set -eu
 
@@ -27,14 +29,19 @@ tool="$(basename "$0")"
 resolve() { mise which "$tool" 2>/dev/null; }
 real="$(resolve)" || real=""
 case "$tool" in
-node|npm|npx)
-    # npm and npx come with node, so node is the tool mise has to pin.
+node|npm|npx|ruby|rake)
+    # npm and npx come with node, and rake with ruby, so node or ruby is the
+    # tool mise has to pin.
+    case "$tool" in
+    ruby|rake) pinned=ruby ;;
+    *) pinned=node ;;
+    esac
     # `mise ls --current` prints a line for a tool the cwd's config pins, even
-    # one not installed yet, and for an untrusted config that pins node too
+    # one not installed yet, and for an untrusted config that pins it too
     # (that goes to the install path below, which fails with the `mise trust`
-    # hint). It prints nothing for a dir whose config doesn't pin node, or that
-    # has none, and those fall back to the next node on PATH.
-    if [ -z "$real" ] && [ -z "$(mise ls --current node 2>/dev/null)" ]; then
+    # hint). It prints nothing for a dir whose config doesn't pin it, or that
+    # has none, and those fall back to the next one of that name on PATH.
+    if [ -z "$real" ] && [ -z "$(mise ls --current "$pinned" 2>/dev/null)" ]; then
         # Skip anything that is this script: the links, and also a plain copy
         # (compared by content), so the fallback can't loop back here.
         # cmp comes from diffutils, which may be absent; then compare sizes and

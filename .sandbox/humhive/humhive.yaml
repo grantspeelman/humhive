@@ -19,7 +19,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: humhive dev environment
 description: >-
-  Toolchain (Go, lefthook, Node and Playwright through mise, plus Chromium baked into the image),
+  Toolchain (Go, lefthook, Node, Playwright and Ruby through mise, plus Chromium baked into the image),
   network allowlist, git over HTTPS and dependency install for
   grantspeelman/humhive, for any agent workload.
 
@@ -32,8 +32,8 @@ capabilities:
   # network, so they need no rule here (cdn.playwright.dev redirects to hosts
   # this policy blocks, so a bare `playwright install` in the sandbox fails by
   # design; the agent should use the pre-installed browsers). Go, lefthook,
-  # Node and Playwright are fetched when the sandbox starts, which is why the
-  # download hosts below are needed.
+  # Node, Playwright and Ruby are fetched when the sandbox starts, which is why
+  # the download hosts below are needed.
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
@@ -43,7 +43,9 @@ capabilities:
           - deb.debian.org:443
       runtime:
         allow:
-          # git over HTTPS (clone, fetch, push).
+          # git over HTTPS (clone, fetch, push), and GitHub release downloads
+          # (mise's lefthook and Ruby), which redirect to
+          # release-assets.githubusercontent.com below.
           - github.com:443
           # gh and the GitHub REST/GraphQL API.
           - api.github.com:443
@@ -55,8 +57,9 @@ capabilities:
           # mise installs Node (nodejs.org/dist tarballs), at the checksum in
           # mise.lock.
           - nodejs.org:443
-          # GitHub's release downloads (mise's lefthook) redirect here. mise's
-          # --locked install checks lefthook against the SHA-256 in mise.lock.
+          # GitHub's release downloads redirect here: mise's lefthook and its
+          # precompiled Ruby (github.com/jdx/ruby). mise's --locked install
+          # checks both against the SHA-256 in mise.lock.
           # On mise 2026.10.10 it didn't run the GitHub attestation check
           # (locked_verify_provenance is off by default); unconfirmed on
           # 2026.12.2. If it runs, it may need tuf-repo.github.com:443, which
@@ -104,7 +107,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install Go, lefthook, Node and Playwright through mise, install Chromium from the image
+          description: Install Go, lefthook, Node, Playwright and Ruby through mise, install Chromium from the image
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
@@ -123,7 +126,7 @@ capabilities:
         - git reaches GitHub over HTTPS only. SSH remotes are rewritten to HTTPS
           and there is no SSH agent. Authentication is proxy-managed: never
           print, copy or ask for a token, and don't run `gh auth login`.
-        - Go, lefthook, Node and Playwright (versions in `mise.toml`) are installed through mise
+        - Go, lefthook, Node, Playwright and Ruby (versions in `mise.toml`) are installed through mise
           by `/usr/local/libexec/sbx-humhive/setup.sh` on every start. It runs
           alongside you, so if something is missing right after start, wait for
           it or run it yourself (it's safe to re-run). Its log is
@@ -135,4 +138,5 @@ capabilities:
           `playwright install` fails, because its download hosts aren't allowed.
         - No ports are published to the host; the spike server is driven by
           the scripts in the sandbox.
-        - `.sandbox/smoke-test.sh` checks the environment works.
+        - Project scripts are Rake tasks (`rake -T` lists them).
+          `rake sandbox:smoke`, from the workspace root, checks the environment works.
