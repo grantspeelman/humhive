@@ -3,29 +3,35 @@ require_relative "../test_helper"
 class GoFilesTest < Minitest::Test
   include TestHelpers
 
-  def test_root_of_the_repository
+  def test_explicit_files_relative_to_the_repository_root
     in_tmpdir do |dir|
       git_repo(dir)
       FileUtils.mkdir_p(File.join(dir, "sub"))
 
-      assert_equal dir, Humhive::GoFiles.root(File.join(dir, "sub"))
+      root, files = Humhive::GoFiles.find(["main.go", "../top.go", File.join(dir, "pkg/a.go")],
+                                          base: File.join(dir, "sub"))
+
+      # git resolves symlinks in the root (macOS's /var is /private/var).
+      assert_equal File.realpath(dir), root
+      assert_equal ["sub/main.go", "top.go", "pkg/a.go"], files
     end
   end
 
-  def test_outside_a_repository
+  def test_explicit_files_outside_a_repository
     in_tmpdir do |dir|
-      error, _, err = raising_error { Humhive::GoFiles.root(dir) }
+      root, files = Humhive::GoFiles.find(["a.go", "pkg/b.go"], base: dir)
 
-      assert_equal "git rev-parse failed in #{dir}", error.message
-      assert_match(/not a git repository/, err)
+      assert_equal dir, root
+      assert_equal ["a.go", "pkg/b.go"], files
     end
   end
 
-  def test_explicit_files_relative_to_the_root
-    files = Humhive::GoFiles.from(["main.go", "../top.go", "/work/repo/pkg/a.go"],
-                                  base: "/work/repo/sub", root: "/work/repo")
+  def test_staged_files_need_a_repository
+    in_tmpdir do |dir|
+      error = assert_raises(Humhive::Error) { Humhive::GoFiles.find([], base: dir) }
 
-    assert_equal ["sub/main.go", "top.go", "pkg/a.go"], files
+      assert_equal "#{dir} isn't in a git repository, so there are no staged files", error.message
+    end
   end
 
   def test_staged_go_files_only
@@ -46,9 +52,25 @@ class GoFilesTest < Minitest::Test
       git(dir, "add", "kept.go", "pkg/added.go", "notes.txt")
       write(dir, "untracked.go", go_source("untracked")) # not staged
 
-      files = Humhive::GoFiles.from([], base: dir, root: dir)
+      _, files = Humhive::GoFiles.find([], base: dir)
 
       assert_equal %w[kept.go new_name.go pkg/added.go], files.sort
+    end
+  end
+
+  # Staged paths are relative to the repository root, even when rake starts
+  # in a subdirectory.
+  def test_staged_files_from_a_subdirectory
+    in_tmpdir do |dir|
+      git_repo(dir)
+      write(dir, "top.go", FORMATTED)
+      write(dir, "sub/inner.go", FORMATTED)
+      git(dir, "add", ".")
+
+      root, files = Humhive::GoFiles.find([], base: File.join(dir, "sub"))
+
+      assert_equal File.realpath(dir), root
+      assert_equal ["sub/inner.go", "top.go"], files.sort
     end
   end
 
@@ -56,7 +78,9 @@ class GoFilesTest < Minitest::Test
     in_tmpdir do |dir|
       git_repo(dir)
 
-      assert_empty Humhive::GoFiles.from([], base: dir, root: dir)
+      _, files = Humhive::GoFiles.find([], base: dir)
+
+      assert_empty files
     end
   end
 
@@ -76,6 +100,12 @@ class GoFilesTest < Minitest::Test
     with_default_external(Encoding::US_ASCII) { assert_unusual_names_staged(quote_path: "true") }
   end
 
+  def test_names_that_are_not_utf8
+    error = assert_raises(Humhive::Error) { Humhive::GoFiles.find(["bad\xFF.go"], base: Dir.pwd) }
+
+    assert_equal "\"bad\\xFF.go\" isn't valid UTF-8", error.message
+  end
+
   private
 
   def assert_unusual_names_staged(quote_path:)
@@ -86,11 +116,11 @@ class GoFilesTest < Minitest::Test
       write(dir, "héllo.go", FORMATTED)
       git(dir, "add", ".")
 
-      files = Humhive::GoFiles.from([], base: dir, root: dir)
+      root, files = Humhive::GoFiles.find([], base: dir)
 
       assert_equal ["héllo.go", "with space.go"], files.sort
       assert(files.all? { |file| file.encoding == Encoding::UTF_8 && file.valid_encoding? })
-      files.each { |file| assert File.exist?(File.join(dir, file)), "#{file} doesn't exist" }
+      files.each { |file| assert File.exist?(File.join(root, file)), "#{file} doesn't exist" }
     end
   end
 end
