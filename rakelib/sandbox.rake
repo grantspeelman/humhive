@@ -20,7 +20,7 @@ module Humhive
     # The browser zips baked into the image when it was built.
     BROWSER_CACHE = "/usr/local/share/sbx-humhive/browser-cache"
 
-    # Launches both browsers headless; see the comment at the top of the file.
+    # Launches both browsers headless; see rakelib/sandbox/launch_chromium.js.
     LAUNCH_CHROMIUM = File.join(__dir__, "sandbox", "launch_chromium.js")
 
     def run
