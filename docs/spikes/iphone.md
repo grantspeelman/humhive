@@ -2,7 +2,7 @@
 
 How-to · 9 Dec 2026 · the iPhone part of the [packaging spike](packaging.md): Q2, Q3, Q4 and the backup save, repeated by hand in iPhone Safari. The Chromium results it repeats are in [results/](results/): [Q2](results/q2-chromium.md), [Q3](results/q3-chromium.md), [Q4](results/q4-chromium.md) and the [backup save](results/backup-chromium.md).
 
-**Interim finding, 12 Dec 2026:** in iPhone Safari, data budget-tracker-grok saved in its frame was lost when Safari or the home-screen app was closed (swiped away). This is expected to apply to every app, since all of them use `localStorage` in the frame. See [results/storage-iphone.md](results/storage-iphone.md). Until that is resolved, check persistence by closing and reopening, not only by reloading.
+**Interim finding, 12 Dec 2026:** in iPhone Safari, data budget-tracker-grok saved in its frame was lost when Safari or the home-screen app was closed (swiped away). This is expected to apply to every app, since every sample app that keeps data uses `localStorage` in the frame. See [results/storage-iphone.md](results/storage-iphone.md). Until that is resolved, check persistence by closing and reopening, not only by reloading.
 
 The spike server runs on your computer. The iPhone trusts the spike's throwaway CA and sends its lookups of the test names to the server's DNS resolver. You do each test on the phone and note what you see. The server logs everything that reaches it. At the end you run a report script, fill in the [results template](#results-template) and paste both back, so the results can be written up as `docs/spikes/results/*-iphone.md`.
 
@@ -569,7 +569,7 @@ Use this if the repository is in a Docker sandbox (`sbx`) on a Linux computer on
 2. **On the computer, check port 8443** with `sudo ss -ltunp 'sport = :8443'` (TCP and UDP). If it is taken, for example by `tailscaled` for Tailscale Serve, use 9443 instead, for TCP and UDP:
    - start the server with `-https-addr 0.0.0.0:9443`, and `0.0.0.0:9443` as the last `-udp-addrs` entry (step 4);
    - publish `$TSIP:9443:9443/tcp4` and `$TSIP:9443:9443/udp4` in place of the two 8443 entries (step 6);
-   - change 8443 to 9443 in the ufw rules and the tailnet access rules of step 2.
+   - change 8443 to 9443 in the ufw rules and the tailnet access rules of [step 2](#2-build-and-start-the-server).
 
    Every link the server makes follows the HTTPS port. Where the guide says `:8443`, type `:9443`, for example `https://spike.test:9443/` for the smoke check.
 3. **On the computer**, note its tailnet address (`<IP>`, as in the rest of the guide):
