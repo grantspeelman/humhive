@@ -1,0 +1,40 @@
+// Package gql is the GraphQL API (schema.graphql at the repo root): gqlgen's
+// resolvers over core.Service. The executable schema gqlgen generates is in
+// gql/generated; NewHandler puts the two together.
+package gql
+
+//go:generate go tool gqlgen generate
+
+import (
+	"net/http"
+
+	"github.com/99designs/gqlgen/graphql/handler"
+	"github.com/99designs/gqlgen/graphql/handler/extension"
+	"github.com/99designs/gqlgen/graphql/handler/transport"
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/gql/generated"
+)
+
+// MaxUploadSize caps an uploaded app (and the whole multipart request).
+const MaxUploadSize = 10 << 20
+
+// Resolver answers the schema's queries and mutations.
+type Resolver struct {
+	service *core.Service
+	// baseURL is the store's address, like http://localhost:4747, which the
+	// apps' links start with.
+	baseURL string
+}
+
+// NewHandler returns the GraphQL endpoint. It takes JSON POSTs and multipart
+// uploads only: no GET (so no queries from links) and no websockets. The
+// Host and X-Humhive checks are internal/web's.
+func NewHandler(service *core.Service, baseURL string) http.Handler {
+	srv := handler.New(generated.NewExecutableSchema(generated.Config{
+		Resolvers: &Resolver{service: service, baseURL: baseURL},
+	}))
+	srv.AddTransport(transport.POST{})
+	srv.AddTransport(transport.MultipartForm{MaxUploadSize: MaxUploadSize, MaxMemory: MaxUploadSize})
+	srv.Use(extension.Introspection{})
+	return srv
+}

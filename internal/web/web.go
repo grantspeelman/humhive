@@ -1,0 +1,119 @@
+// Package web is the store's HTTP side: the GraphQL API at /graphql and the
+// apps at /apps/<slug>/ (with their web manifests and icons), behind two
+// guards against other web pages reaching the API from the laptop's browser:
+//
+//   - every request must name the store by a local Host (localhost or
+//     127.0.0.1, with or without a port), which stops DNS rebinding;
+//   - every /graphql request must carry the X-Humhive: 1 header, which a page
+//     on another site can't send without CORS, which the store doesn't
+//     allow. That stops cross-site request forgery, uploads included.
+package web
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/gql"
+)
+
+// Header is the custom header every GraphQL request needs, set to "1".
+const Header = "X-Humhive"
+
+// NewHandler returns the store's HTTP handler. baseURL, like
+// http://localhost:4747, is where the apps' links point.
+func NewHandler(service *core.Service, baseURL string) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/graphql", requireHeader(gql.NewHandler(service, baseURL)))
+	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
+	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveManifest(service))
+	mux.Handle("GET /apps/{slug}/icon-192.png", serveIcon(service, 192))
+	mux.Handle("GET /apps/{slug}/icon-512.png", serveIcon(service, 512))
+	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/apps/"+url.PathEscape(r.PathValue("slug"))+"/", http.StatusMovedPermanently)
+	})
+	return checkHost(mux)
+}
+
+// allowedHost reports whether a request's Host names the store: localhost
+// or 127.0.0.1, with or without a port.
+func allowedHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	return strings.EqualFold(host, "localhost") || host == "127.0.0.1"
+}
+
+// checkHost answers 421 Misdirected Request to a request whose Host isn't
+// allowed.
+func checkHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowedHost(r.Host) {
+			http.Error(w, "humhive: open the store at localhost or 127.0.0.1", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireHeader answers 403 Forbidden to a request without X-Humhive: 1.
+func requireHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(Header) != "1" {
+			http.Error(w, "humhive: the API needs the header "+Header+": 1", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Cache-Control values: check for a newer version on every load, or keep it
+// for a week.
+const (
+	noCache  = "no-cache"
+	weekLong = "public, max-age=604800"
+)
+
+// serveApp serves an app's page, with the Home Screen tags.
+func serveApp(service *core.Service) http.Handler {
+	return serveBytes("text/html; charset=utf-8", noCache, service.Page)
+}
+
+// serveManifest serves an app's web manifest.
+func serveManifest(service *core.Service) http.Handler {
+	return serveBytes("application/manifest+json", noCache, service.Manifest)
+}
+
+// serveIcon serves an app's size×size icon. It depends only on the slug, so
+// it can be kept for a week.
+func serveIcon(service *core.Service, size int) http.Handler {
+	return serveBytes("image/png", weekLong, func(ctx context.Context, slug string) ([]byte, error) {
+		return service.Icon(ctx, slug, size)
+	})
+}
+
+// serveBytes serves what get returns for the request's slug, as
+// contentType with cacheControl, or 404 when there's no app with the slug.
+func serveBytes(contentType, cacheControl string, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := get(r.Context(), r.PathValue("slug"))
+		if errors.Is(err, core.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "humhive: couldn't read the app", http.StatusInternalServerError)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", contentType)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", cacheControl)
+		w.Write(body)
+	})
+}

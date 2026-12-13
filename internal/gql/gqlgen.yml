@@ -1,0 +1,36 @@
+# gqlgen's settings: Go code generated from schema.graphql at the repo root.
+# Regenerate with `go generate ./...` (the directive is in resolver.go). Paths
+# are relative to this directory, where go generate runs gqlgen.
+# The generated package (generated/) is left out of the coverage bar, like
+# every package whose files are all marked "Code generated ... DO NOT EDIT.";
+# see rakelib/lib/humhive/go_cover.rb.
+schema:
+  - ../../schema.graphql
+
+exec:
+  filename: generated/generated.go
+  package: generated
+
+model:
+  filename: generated/models_gen.go
+  package: generated
+
+# []core.App rather than []*core.App.
+omit_slice_element_pointers: true
+
+resolver:
+  layout: follow-schema
+  dir: .
+  package: gql
+  filename_template: "{name}.resolvers.go"
+
+# The domain's own App type, so there's no copy to keep in step. Its link
+# depends on the store's address, so a resolver builds it.
+models:
+  App:
+    model: github.com/grantspeelman/humhive/internal/core.App
+    fields:
+      link:
+        resolver: true
+  Upload:
+    model: github.com/99designs/gqlgen/graphql.Upload
