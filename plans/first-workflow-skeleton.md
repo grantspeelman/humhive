@@ -84,9 +84,9 @@ The store page lists the apps throughout.
 
 ## Assumptions and risks
 
-- **[A1]** The tailnet has MagicDNS and **HTTPS certificates** turned on. MagicDNS is on; whether HTTPS certificates are on wasn't checked. (Affects S4.)
-- **[A2]** The development sandbox can be allowed to reach the Go module proxy (`proxy.golang.org`, `sum.golang.org`), Tailscale's control servers and relays for tsnet, and Flutter's download hosts. Otherwise those slices are run and checked on the host. (Affects S1, S3, S4, S6a.)
-- **[A3]** Tailscale's test control server (`testcontrol`) works as the mock tailnet for tests. BRAINSTORM lists this as a risk to prove first. (Affects S3 onwards.)
+- **[A1]** The tailnet has MagicDNS and **HTTPS certificates** turned on. Both are on: HTTPS certificates were confirmed on 13 Dec 2026 by S3 ([result](../docs/spikes/results/tsnet.md)). (Affects S4.)
+- **[A2]** The development sandbox can be allowed to reach the Go module proxy (`proxy.golang.org`, `sum.golang.org`), Tailscale's control servers and relays for tsnet, and Flutter's download hosts. Otherwise those slices are run and checked on the host. S3 found that tsnet's tests need only the module proxy. A real tailnet node would need several Tailscale and Let's Encrypt hosts plus UDP, so real-tailnet checks stay on the host ([result](../docs/spikes/results/tsnet.md#part-3-the-network-allowlist)). (Affects S1, S3, S4, S6a.)
+- **[A3]** Tailscale's test control server (`testcontrol`) works as the mock tailnet for tests. BRAINSTORM lists this as a risk to prove first. Confirmed by S3 ([result](../docs/spikes/results/tsnet.md)). (Affects S3 onwards.)
 - **[A4]** Before S4, the laptop's browser opens apps at the `localhost` link. From S4, it opens the `ts.net` link through the laptop's own Tailscale app, like the phone does (D13). `localhost` and `ts.net` are separate origins with separate storage, so data an app saved at one isn't there at the other. (Affects S1, S4, S6b.)
 - **Risk:** the full code bar slows the first running loop. → Keep each slice thin. If 100% coverage on an adapter (tsnet, the stdio MCP transport) turns out to be impractical, record it as an open question instead of dropping the slice.
 - **Risk:** Claude doesn't call the tools, or builds apps that break the rules (several files, outside requests). → The MCP instructions and `deploy_app` errors say exactly what to fix. S8's skill adds the build rules.
@@ -148,7 +148,8 @@ The store page lists the apps throughout.
     - a Go test drives the MCP server over stdio as a client would: `deploy_app`, then `list_apps`, shows the app;
     - manually, after `claude mcp add humhive -- humhive mcp`, asking Claude Code to "build me a todo app and deploy it" returns a link that opens.
   - Depends on: S1.
-- [ ] **Spike S3: does tsnet work under test, and what does a real login look like?** (timebox: 1 day)
+- [x] **Spike S3: does tsnet work under test, and what does a real login look like?** (timebox: 1 day)
+  - Result: [tsnet.md](../docs/spikes/results/tsnet.md).
   - Output: a written finding in `docs/spikes/results/tsnet.md`, with no code kept. It covers:
     - running a tsnet node against `testcontrol` inside `go test`;
     - what the first-run login and certificate fetch need on a real tailnet;
@@ -258,8 +259,7 @@ The store page lists the apps throughout.
 
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
-| Are HTTPS certificates on for the tailnet ([A1])? | tsnet can't get a `ts.net` certificate without them | The user (Tailscale admin console, DNS page) | S4 |
-| Can the stdio MCP transport and the tsnet adapter reach 100% coverage in practice? | D7 may need a documented exception for thin adapters | Found during S2 and S4 | – |
+| Can the stdio MCP transport reach 100% coverage in practice? (For the tsnet adapter, S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S2 | – |
 | Which Flutter version and GraphQL codegen package? | They get pinned in `mise.toml` and the Flutter project | Delegated to S6a | S6a |
 
 ## Change log
@@ -269,3 +269,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: second review fixes
 - 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
 - 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox
+- 13 Dec 2026: Spike S3 done (tsnet)
