@@ -140,7 +140,7 @@ The store page lists the apps throughout.
     - on the host, not in the sandbox: `humhive serve`, then a GraphQL multipart upload with `curl`, returns a link that opens the app in the laptop's browser;
     - the CI `ci` check is green.
   - Depends on: none. Rests on [A2].
-- [ ] **S2: Claude Code deploys an app**
+- [x] **S2: Claude Code deploys an app**
   - Aim:
     - `humhive mcp` is a stdio MCP server with `deploy_app` (taking a path, D11) and `list_apps`. It calls the store's GraphQL API on `localhost`.
     - Its server instructions tell Claude to build a single HTML file, write it to disk and deploy it by path.
@@ -271,4 +271,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
 - 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox
 - 13 Dec 2026: Spike S3 done (tsnet)
-- 13 Dec 2026: S2 built: `humhive mcp` (D18). The stdio MCP transport reached 100% coverage, so it needs no exception
+- 13 Dec 2026: S2 built: `humhive mcp` (D18). The stdio MCP transport reached 100% coverage, so it needs no exception. The manual check passed: Claude Code built a todo app, deployed it and returned a link that opens
