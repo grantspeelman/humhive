@@ -32,6 +32,12 @@ fail() {
   status=1
 }
 
+# Cloud sessions don't install the plugins that settings.json enables, so install
+# gps-skills here. User scope keeps the committed project settings unchanged, and
+# --marketplace adds the marketplace first when it is missing.
+claude plugin install gps-skills --marketplace grantspeelman/skills --scope user ||
+  fail "gps-skills plugin install failed"
+
 # mise install runs every time. It is quick and needs no network when the tools
 # are already installed; on a fresh clone it downloads Go, lefthook, Node,
 # Playwright and Ruby (for the Rake tasks), which takes longer.
