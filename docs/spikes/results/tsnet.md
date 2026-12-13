@@ -98,6 +98,7 @@ A throwaway program on the laptop: a `tsnet.Server` with hostname `humhive-spike
 - **Never reach Let's Encrypt in tests.** Any call to the real certificate path under `testcontrol` tries real ACME.
 - **Give a clear error when `CertDomains` is empty**, such as "turn on HTTPS certificates in the Tailscale admin console". Test it with `MagicDNSDomain` set to `""`.
 - **Call `LocalClient()` before `Up()`,** so every error branch can be tested.
+- **Put the `testcontrol` tests in the adapter's own package.** gobco (D16) counts only a package's own tests, so the adapter's branches only count if its tests live next to it.
 - **Don't block startup on the first certificate.** It took 36.6 s on the real tailnet (one run). Fetch it in the background, or say what's happening; otherwise the first HTTPS request waits that long.
 - **Send the login link to stderr** (and, from S8, the service log and the store page). Rather than scrape tsnet's log, watch for the link through the `LocalClient` (`Status().AuthURL` or the IPN bus); this wasn't tried in the spike.
 - **`mem.Store` needs `Ephemeral: true`** in tests. Production uses the state directory at `$XDG_STATE_HOME/humhive/tsnet/`, which also caches the certificate.
