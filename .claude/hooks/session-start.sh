@@ -1,5 +1,6 @@
 #!/bin/bash
-# Installs the toolchain pinned in mise.toml for Claude Code cloud sessions.
+# Installs the toolchain pinned in mise.toml and the gps-skills plugin for Claude
+# Code cloud sessions.
 set -euo pipefail
 
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
