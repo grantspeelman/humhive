@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestInstructionsAndTools(t *testing.T) {
 	cs := connect(t, &fake.StoreAPI{})
 
 	got := cs.InitializeResult().Instructions
-	for _, want := range []string{"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link"} {
+	for _, want := range []string{"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
 		}
@@ -115,13 +116,23 @@ func TestDeployAppErrorsSayWhatToFix(t *testing.T) {
 	if err := os.WriteFile(big, make([]byte, mcpserver.MaxFileSize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	dirHTML := filepath.Join(dir, "folder.html")
+	fifo := filepath.Join(dir, "fifo.html")
+	if err := os.Mkdir(dirHTML, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name, path, want string
 	}{
 		{"relative path", "app.html", `path "app.html" isn't absolute`},
+		{"not HTML", filepath.Join(dir, "app.txt"), "isn't an .html file: save the app as one .html file"},
 		{"no file", filepath.Join(dir, "missing.html"), "there's no file at " + filepath.Join(dir, "missing.html") + ": write the app's HTML file to disk first"},
-		{"can't open", filepath.Join(notADir, "app.html"), "can't open " + filepath.Join(notADir, "app.html")},
-		{"a directory", dir, "can't read " + dir},
+		{"can't stat", filepath.Join(notADir, "app.html"), "can't read " + filepath.Join(notADir, "app.html")},
+		{"a directory", dirHTML, dirHTML + " isn't a regular file: save the app as one .html file"},
+		{"a FIFO", fifo, fifo + " isn't a regular file"},
 		{"too big", big, "over Humhive's limit of 8 MiB"},
 	}
 	store := &fake.StoreAPI{}
@@ -135,6 +146,18 @@ func TestDeployAppErrorsSayWhatToFix(t *testing.T) {
 	}
 	if len(store.Deployed) != 0 {
 		t.Errorf("deployed %d apps, want none", len(store.Deployed))
+	}
+}
+
+func TestDeployAppTakesHTMFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "APP.HTM")
+	if err := os.WriteFile(path, []byte("<title>x</title>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, &fake.StoreAPI{})
+
+	if res, text := call(t, cs, "deploy_app", map[string]any{"path": path}); res.IsError {
+		t.Errorf("deploy_app on a .HTM file = %q, want it deployed", text)
 	}
 }
 
@@ -208,7 +231,8 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 }
 
 func TestServeStopsWhenCancelled(t *testing.T) {
-	in, _ := io.Pipe()
+	in, w := io.Pipe()
+	t.Cleanup(func() { w.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- mcpserver.Serve(ctx, &fake.StoreAPI{}, in, io.Discard) }()

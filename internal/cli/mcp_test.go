@@ -126,12 +126,8 @@ func TestMCPFindsTheStoreThroughHUMHIVE_URL(t *testing.T) {
 }
 
 func TestMCPSaysWhenTheStoreIsntRunning(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	url := "http://" + ln.Addr().String()
-	ln.Close()
+	// Nothing listens on port 1.
+	url := "http://127.0.0.1:1"
 	// --store wins over HUMHIVE_URL.
 	cs, _, _ := startMCP(t, []string{"--store", url}, map[string]string{"HUMHIVE_URL": "http://localhost:1"})
 	defer cs.Close()
@@ -154,6 +150,8 @@ func TestMCPFlags(t *testing.T) {
 		{[]string{"--bogus"}, nil, 2, "flag provided but not defined"},
 		{[]string{"extra"}, nil, 2, `unexpected argument "extra"`},
 		{[]string{"--store", "localhost:4747"}, nil, 2, `the store's URL "localhost:4747" isn't an http:// or https:// URL`},
+		{[]string{"-h"}, nil, 0, `(default "http://127.0.0.1:4747")`},
+		{[]string{"-h"}, map[string]string{"HUMHIVE_URL": "http://localhost:9"}, 0, `(default "http://localhost:9")`},
 		{nil, map[string]string{"HUMHIVE_URL": "nope"}, 2, `the store's URL "nope"`},
 	}
 	for _, tt := range tests {
@@ -168,7 +166,8 @@ func TestMCPFlags(t *testing.T) {
 }
 
 func TestMCPStopsWhenCancelled(t *testing.T) {
-	stdin, _ := io.Pipe()
+	stdin, w := io.Pipe()
+	t.Cleanup(func() { w.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
 	code := make(chan int, 1)
 	go func() { code <- Run(ctx, []string{"mcp"}, env(nil), stdin, io.Discard, io.Discard) }()

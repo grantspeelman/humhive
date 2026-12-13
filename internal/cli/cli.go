@@ -111,13 +111,14 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 }
 
 // runMCP is `humhive mcp`: the MCP server over stdin and stdout, calling the
-// store at --store, else $HUMHIVE_URL, else storeclient.DefaultURL.
+// store at --store, else $HUMHIVE_URL, else where `humhive serve` listens by
+// default (DefaultListen).
 func runMCP(ctx context.Context, args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("humhive mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	def := getenv("HUMHIVE_URL")
 	if def == "" {
-		def = storeclient.DefaultURL
+		def = "http://" + DefaultListen
 	}
 	storeURL := flags.String("store", def, "the store's `url`; HUMHIVE_URL sets the default")
 	if err := flags.Parse(args); err != nil {

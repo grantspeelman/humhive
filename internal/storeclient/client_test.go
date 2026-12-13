@@ -2,7 +2,8 @@ package storeclient
 
 import (
 	"context"
-	"net"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,28 +66,32 @@ func TestDeployPassesOnTheStoresError(t *testing.T) {
 }
 
 func TestNewTakesOnlyHTTPURLs(t *testing.T) {
-	for _, u := range []string{"", "127.0.0.1:4747", "ftp://localhost", "http://", "http://%zz", "file:///tmp/x"} {
-		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL") {
+	for _, u := range []string{
+		"", "127.0.0.1:4747", "ftp://localhost", "http://", "http://%zz", "file:///tmp/x",
+		"http://127.0.0.1:4747?x=1", "http://127.0.0.1:4747/#top",
+	} {
+		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL with no query") {
 			t.Errorf("New(%q) = %v, want an error", u, err)
 		}
 	}
-	for _, u := range []string{DefaultURL, "https://humhive.example.ts.net"} {
-		if _, err := New(u); err != nil {
-			t.Errorf("New(%q) = %v, want nil", u, err)
+	for u, endpoint := range map[string]string{
+		"http://127.0.0.1:4747":           "http://127.0.0.1:4747/graphql",
+		"http://127.0.0.1:4747/":          "http://127.0.0.1:4747/graphql",
+		"https://humhive.example.ts.net/": "https://humhive.example.ts.net/graphql",
+		"http://localhost:4747/humhive":   "http://localhost:4747/humhive/graphql",
+	} {
+		if c, err := New(u); err != nil || c.endpoint != endpoint || c.http.Timeout != Timeout {
+			t.Errorf("New(%q) = %+v, %v; want endpoint %s and the timeout", u, c, err, endpoint)
 		}
 	}
 }
 
 func TestUnreachableStore(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	url := "http://" + ln.Addr().String()
-	ln.Close()
+	// Nothing listens on port 1.
+	url := "http://127.0.0.1:1"
 	c, _ := New(url)
 
-	_, err = c.Apps(t.Context())
+	_, err := c.Apps(t.Context())
 
 	if err == nil || !strings.Contains(err.Error(), "the Humhive store isn't running at "+url) ||
 		!strings.Contains(err.Error(), "start it with `humhive serve`") {
@@ -176,12 +181,53 @@ func TestCutOffAnswer(t *testing.T) {
 	}
 }
 
-func TestBadRequest(t *testing.T) {
+func TestARequestThatCantBeBuilt(t *testing.T) {
 	c := &Client{url: "x", endpoint: "://bad", http: http.DefaultClient}
 
 	_, err := c.Apps(context.Background())
 
 	if err == nil || !strings.Contains(err.Error(), "can't call the Humhive store at x") {
 		t.Errorf("Apps = %v, want the request error", err)
+	}
+}
+
+func TestDeployWithoutAnApp(t *testing.T) {
+	for _, body := range []string{`{"data":null}`, `{"data":{"deployApp":{"slug":"a","name":"A","link":""}}}`} {
+		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+
+		app, err := c.Deploy(t.Context(), []byte("<title>A</title>"))
+
+		if err == nil || !strings.Contains(err.Error(), "answered without the app's slug and link") || app != (mcpserver.App{}) {
+			t.Errorf("Deploy answered %s = %+v, %v; want an error and no app", body, app, err)
+		}
+	}
+}
+
+func TestSlowStore(t *testing.T) {
+	release := make(chan struct{})
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { <-release })
+	defer close(release)
+	c.http.Timeout = 50 * time.Millisecond
+
+	_, err := c.Apps(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "the Humhive store at "+c.url+" didn't answer in time (50ms)") {
+		t.Errorf("Apps on a slow store = %v, want the timeout error", err)
+	}
+}
+
+func TestCancelledCall(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		// With the body read, the server notices the client hanging up.
+		io.Copy(io.Discard, r.Body)
+		cancel()
+		<-r.Context().Done()
+	})
+
+	_, err := c.Apps(ctx)
+
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "isn't running") {
+		t.Errorf("Apps when cancelled = %v, want context.Canceled as it is", err)
 	}
 }

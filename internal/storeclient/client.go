@@ -9,19 +9,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
 
-// DefaultURL is where `humhive serve` listens by default.
-const DefaultURL = "http://127.0.0.1:4747"
+// Timeout caps each call to the store, answer included.
+const Timeout = 30 * time.Second
 
 // header is the custom header the API needs on every request, set to "1"
 // (internal/web checks it).
@@ -47,14 +50,17 @@ type Client struct {
 var _ mcpserver.Store = (*Client)(nil)
 
 // New returns a client of the store at storeURL, an http or https URL like
-// http://127.0.0.1:4747.
+// http://127.0.0.1:4747, with no query or fragment.
 func New(storeURL string) (*Client, error) {
 	u, err := url.Parse(storeURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("the store's URL %q isn't an http:// or https:// URL like %s", storeURL, DefaultURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("the store's URL %q isn't an http:// or https:// URL with no query, like http://127.0.0.1:4747", storeURL)
 	}
-	base := strings.TrimSuffix(storeURL, "/")
-	return &Client{url: base, endpoint: base + "/graphql", http: &http.Client{}}, nil
+	return &Client{
+		url:      strings.TrimSuffix(storeURL, "/"),
+		endpoint: u.JoinPath("graphql").String(),
+		http:     &http.Client{Timeout: Timeout},
+	}, nil
 }
 
 // Deploy adds a new app from its HTML file, with the GraphQL multipart
@@ -75,8 +81,13 @@ func (c *Client) Deploy(ctx context.Context, html []byte) (mcpserver.App, error)
 	var data struct {
 		DeployApp mcpserver.App `json:"deployApp"`
 	}
-	err := c.do(ctx, form.FormDataContentType(), &body, &data)
-	return data.DeployApp, err
+	if err := c.do(ctx, form.FormDataContentType(), &body, &data); err != nil {
+		return mcpserver.App{}, err
+	}
+	if data.DeployApp.Slug == "" || data.DeployApp.Link == "" {
+		return mcpserver.App{}, fmt.Errorf("the Humhive store at %s answered without the app's slug and link: is it the same version?", c.url)
+	}
+	return data.DeployApp, nil
 }
 
 // Apps lists every app, oldest first.
@@ -98,7 +109,7 @@ func (c *Client) do(ctx context.Context, contentType string, body io.Reader, dat
 	req.Header.Set(header, "1")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("the Humhive store isn't running at %s (%v): ask the user to start it with `humhive serve`, then try again", c.url, err)
+		return c.callFailed(ctx, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
@@ -126,6 +137,19 @@ func (c *Client) do(ctx context.Context, contentType string, body io.Reader, dat
 		return fmt.Errorf("the Humhive store at %s answered with data this humhive doesn't understand (%v): is it the same version?", c.url, err)
 	}
 	return nil
+}
+
+// callFailed explains a call that got no answer.
+func (c *Client) callFailed(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		// The call was cancelled: nothing for the assistant to fix.
+		return ctx.Err()
+	}
+	if netErr := net.Error(nil); errors.As(err, &netErr) && netErr.Timeout() {
+		return fmt.Errorf("the Humhive store at %s didn't answer in time (%v): ask the user to check that `humhive serve` "+
+			"is working (restart it if not), then try again", c.url, c.http.Timeout)
+	}
+	return fmt.Errorf("the Humhive store isn't running at %s (%v): ask the user to start it with `humhive serve`, then try again", c.url, err)
 }
 
 // quote returns s as a JSON string.

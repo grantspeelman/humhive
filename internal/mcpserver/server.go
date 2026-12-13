@@ -36,6 +36,8 @@ To make an app:
 4. Write the file to disk, then call deploy_app with the file's absolute path.
 5. Give the user the link from the reply.
 
+If deploy_app returns an error, fix what it says and call it again. Each deploy makes a new app with its own link; give the user the new link.
+
 list_apps lists the apps already in Humhive, with their links.`
 
 const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link. ` +
@@ -118,27 +120,50 @@ func textResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
+// openFile opens a file for reading; tests swap it to make opening or
+// reading fail, which a regular file the test can stat rarely does.
+var openFile = func(path string) (io.ReadCloser, error) { return os.Open(path) }
+
 // readApp reads the HTML file at path, with errors that tell the assistant
-// what to fix.
+// what to fix. It only reads regular .html or .htm files, so a FIFO or a
+// device can't block it.
 func readApp(path string) ([]byte, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("path %q isn't absolute: call deploy_app with the absolute path of the HTML file you wrote", path)
 	}
-	f, err := os.Open(path)
+	if ext := strings.ToLower(filepath.Ext(path)); ext != ".html" && ext != ".htm" {
+		return nil, fmt.Errorf("%s isn't an .html file: save the app as one .html file and call deploy_app with its path", path)
+	}
+	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("there's no file at %s: write the app's HTML file to disk first, then call deploy_app with its path", path)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("can't open %s (%v): call deploy_app with the path of the HTML file you wrote", path, err)
+		return nil, fmt.Errorf("can't read %s (%v): save the app as one .html file and call deploy_app with its path", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s isn't a regular file: save the app as one .html file and call deploy_app with its path", path)
+	}
+	if info.Size() > MaxFileSize {
+		return nil, tooBig(path)
+	}
+	f, err := openFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("can't open %s (%v): save the app as one .html file and call deploy_app with its path", path, err)
 	}
 	defer f.Close()
+	// The file may have grown since it was checked.
 	html, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("can't read %s (%v): call deploy_app with the path of the HTML file you wrote", path, err)
+		return nil, fmt.Errorf("can't read %s (%v): save the app as one .html file and call deploy_app with its path", path, err)
 	}
 	if len(html) > MaxFileSize {
-		return nil, fmt.Errorf("%s is over Humhive's limit of %d MiB: make the app smaller "+
-			"(for example, smaller or fewer inline images)", path, MaxFileSize>>20)
+		return nil, tooBig(path)
 	}
 	return html, nil
+}
+
+func tooBig(path string) error {
+	return fmt.Errorf("%s is over Humhive's limit of %d MiB: make the app smaller "+
+		"(for example, smaller or fewer inline images)", path, MaxFileSize>>20)
 }
