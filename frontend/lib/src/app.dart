@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'ports.dart';
 import 'store_page.dart';
 
 /// The store page as an app, with its ports.

@@ -2,7 +2,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../graphql/apps.graphql.dart';
-import 'ports.dart';
+
+// The page's ports: what it needs from the outside world. Each has a real
+// adapter (graphql_apps_source.dart, url_launcher_link_opener.dart) and a
+// fake for the widget tests (test/fakes.dart).
+
+/// Where the store page gets the apps from.
+abstract interface class AppsSource {
+  /// Every app in the store, oldest first, as the `apps` query returns them.
+  Future<List<Query$Apps$apps>> apps();
+}
+
+/// Opens an app's link for the person looking at the page.
+abstract interface class LinkOpener {
+  /// Opens [link] in a new browser tab. Returns false (or throws) if it
+  /// couldn't.
+  Future<bool> open(Uri link);
+}
 
 /// The one page: every app in the store with its link and a QR code of the
 /// link, so a phone can open it.
@@ -25,11 +41,17 @@ class _StorePageState extends State<StorePage> {
     });
   }
 
-  Future<void> _open(Query$Apps$apps app) async {
-    final opened = await widget.links.open(Uri.parse(app.link));
+  Future<void> _open(Uri link) async {
+    bool opened;
+    try {
+      opened = await widget.links.open(link);
+    } catch (error) {
+      debugPrint("Couldn't open $link: $error");
+      opened = false;
+    }
     if (!opened && mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text("Couldn't open ${app.link}")));
+          .showSnackBar(SnackBar(content: Text("Couldn't open $link")));
     }
   }
 
@@ -66,8 +88,7 @@ class _StorePageState extends State<StorePage> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              for (final app in apps)
-                _AppCard(app: app, onOpen: () => _open(app)),
+              for (final app in apps) _AppCard(app: app, onOpen: _open),
             ],
           );
         },
@@ -106,10 +127,13 @@ class _AppCard extends StatelessWidget {
   const _AppCard({required this.app, required this.onOpen});
 
   final Query$Apps$apps app;
-  final VoidCallback onOpen;
+  final ValueChanged<Uri> onOpen;
 
   @override
   Widget build(BuildContext context) {
+    // The store builds the links, but a malformed one must not break the
+    // page: it is shown as plain text, without a tap action.
+    final link = Uri.tryParse(app.link);
     return Card(
       // Keep the name, link and QR code separate nodes for screen readers
       // (and Playwright); a semantic container would merge them into one.
@@ -120,18 +144,25 @@ class _AppCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(app.name, style: Theme.of(context).textTheme.titleLarge),
-            // A link, by role and name, for screen readers and Playwright.
-            Semantics(
-              link: true,
-              linkUrl: Uri.parse(app.link),
-              label: 'Open ${app.name}',
-              onTap: onOpen,
-              excludeSemantics: true,
-              child: TextButton(onPressed: onOpen, child: Text(app.link)),
-            ),
+            if (link == null)
+              Text(app.link)
+            else
+              // A link, by role and name, for screen readers and Playwright.
+              Semantics(
+                link: true,
+                linkUrl: link,
+                label: 'Open ${app.name}',
+                onTap: () => onOpen(link),
+                excludeSemantics: true,
+                child: TextButton(
+                  onPressed: () => onOpen(link),
+                  child: Text(app.link),
+                ),
+              ),
             QrImageView(
-              // qr_flutter keeps the data private; the key lets tests check it.
-              key: ValueKey('qr ${app.link}'),
+              // qr_flutter keeps the encoded data private, so the widget is
+              // keyed by it for the tests to check.
+              key: ValueKey(app.link),
               data: app.link,
               size: 160,
               // Dark modules on white, so a phone can read it in any theme.

@@ -1,9 +1,9 @@
-// Fakes for the store page's ports (lib/src/ports.dart).
+// Fakes for the store page's ports (lib/src/store_page.dart).
 
 import 'dart:async';
 
 import 'package:humhive/graphql/apps.graphql.dart';
-import 'package:humhive/src/ports.dart';
+import 'package:humhive/src/store_page.dart';
 
 /// An app as the `apps` query returns it.
 Query$Apps$apps app(String slug, String name) => Query$Apps$apps(
@@ -25,16 +25,21 @@ class FakeAppsSource implements AppsSource {
   }
 }
 
-/// A [LinkOpener] that records the links it was asked to open.
+/// A [LinkOpener] that records the links it was asked to open, and then
+/// succeeds, fails or throws.
 class FakeLinkOpener implements LinkOpener {
-  FakeLinkOpener({this.succeeds = true});
+  FakeLinkOpener({this.succeeds = true, this.throws = false});
 
   final bool succeeds;
+  final bool throws;
   final opened = <Uri>[];
 
   @override
   Future<bool> open(Uri link) async {
     opened.add(link);
+    if (throws) {
+      throw Exception('no browser');
+    }
     return succeeds;
   }
 }

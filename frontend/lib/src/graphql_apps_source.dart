@@ -2,7 +2,7 @@ import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
 
 import '../graphql/apps.graphql.dart';
-import 'ports.dart';
+import 'store_page.dart';
 
 /// The store's GraphQL endpoint. Relative, because the page is served from
 /// the store's own origin, and that origin differs between `localhost` and

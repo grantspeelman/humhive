@@ -5,19 +5,25 @@
 # It runs `flutter test --coverage` in frontend/ and reads the LCOV report it
 # writes (coverage/lcov.info), counting each DA (line, hits) record.
 #
-# Measured: every Dart file under lib/ except generated ones, which are files
-# named *.graphql.dart (graphql_codegen's output, from lib/graphql/*.graphql
-# and schema.graphql) or *.g.dart (build_runner's usual suffix). Their code is
-# rewritten on every `dart run build_runner build`, and is tested through the
-# adapters that use it rather than line by line.
+# Measured: every Dart file under lib/ except generated ones. A file counts
+# as generated only if it is named *.graphql.dart (graphql_codegen's output,
+# from lib/graphql/*.graphql and schema.graphql) or *.g.dart (build_runner's
+# usual suffix) AND starts with build_runner's marker comment,
+# "// GENERATED CODE - DO NOT MODIFY BY HAND" (frontend/build.yaml sets it
+# for graphql_codegen). Their code is rewritten on every
+# `dart run build_runner build`, and is tested through the adapters that use
+# it rather than line by line.
 #
-# The Dart VM only reports files a test loaded, so a file no test imports
-# would be missing rather than uncovered. To catch that, the run adds one
-# more test file, written to .dart_tool/ (ignored by git) and removed after,
-# that imports every measured file. A file that still has no lines in the
-# report has no executable code (say, only abstract interfaces), which is
-# fine. `part of` files can't be imported on their own and come with their
-# library.
+# Every measured file must appear in the report, with all its lines hit. The
+# Dart VM only reports files a test loaded, so the run adds one more test
+# file, written to .dart_tool/humhive_cover/ (ignored by git) and removed
+# after, that imports every measured library (`part of` files can't be
+# imported on their own; they come with their library). A measured file
+# still missing from the report counts as uncovered: that includes a file
+# with no executable code (only abstract interfaces, say), so put such
+# declarations beside code that uses them. A measured file that mentions
+# coverage:ignore (Flutter honours ignore-line, ignore-start/-end and
+# ignore-file comments) fails the check, so nothing can opt out.
 
 require "fileutils"
 require "open3"
@@ -25,10 +31,14 @@ require_relative "error"
 
 module Humhive
   class FlutterCover
-    # Generated files: left out of the measure.
-    GENERATED = %w[.graphql.dart .g.dart].freeze
-    # The extra test that loads every measured file, relative to the project.
-    LOADER = ".dart_tool/humhive_cover/load_all_test.dart"
+    # Generated files: left out of the measure when they have both.
+    GENERATED_SUFFIXES = %w[.graphql.dart .g.dart].freeze
+    GENERATED_MARKER = "// GENERATED CODE - DO NOT MODIFY BY HAND"
+    IGNORE = "coverage:ignore"
+    # The extra test that loads every measured file, relative to the project,
+    # in a directory of its own that the run removes.
+    LOADER_DIR = ".dart_tool/humhive_cover"
+    LOADER = "#{LOADER_DIR}/load_all_test.dart"
     REPORT = "coverage/lcov.info"
 
     # root is the Flutter project's directory. run(*command) returns the
@@ -43,25 +53,41 @@ module Humhive
       files = measured_files
       fail! "no Dart files to measure in #{File.join(@root, 'lib')}" if files.empty?
 
+      ignoring = files.select { |path| File.read(File.join(@root, path)).include?(IGNORE) }
+      unless ignoring.empty?
+        fail! "#{IGNORE} isn't allowed; remove it from:\n  #{ignoring.join("\n  ")}"
+      end
+
       report = test_with_coverage(files)
       lines = self.class.lines(report).select { |path, _| files.include?(path) }
+      missing = files - lines.keys
       covered, total, uncovered = self.class.tally(lines)
-      @out.puts "lines: #{covered}/#{total}"
-      unless covered == total
-        fail! "line coverage is #{covered}/#{total}, want 100%; not covered:\n  #{uncovered.join("\n  ")}"
+      uncovered += missing.map { |path| "#{path}: not in the coverage report (no test loaded it, or it has no executable code)" }
+      @out.puts "lines: #{covered}/#{total} in #{lines.size} of #{files.size} files"
+      fail! "the coverage report has no lines for the measured files" if total.zero?
+      unless covered == total && missing.empty?
+        fail! "line coverage is #{covered}/#{total}, want 100% of every file; not covered:\n  #{uncovered.join("\n  ")}"
       end
       @out.puts "flutter coverage: 100% of lines"
     end
 
     # The Dart files under lib/ to measure, relative to the project (as LCOV
-    # names them), sorted: not generated, not `part of` another library.
+    # names them), sorted: every one but the generated ones.
     def measured_files
-      Dir.glob("lib/**/*.dart", base: @root).sort.reject do |path|
-        generated?(path) || part?(File.join(@root, path))
-      end
+      Dir.glob("lib/**/*.dart", base: @root).sort.reject { |path| generated?(path) }
     end
 
-    def generated?(path) = GENERATED.any? { |suffix| path.end_with?(suffix) }
+    # Whether the file at path (relative to the project) is generated: it has
+    # a generated suffix and starts with the marker, before any code.
+    def generated?(path)
+      return false unless GENERATED_SUFFIXES.any? { |suffix| path.end_with?(suffix) }
+
+      File.foreach(File.join(@root, path), chomp: true) do |line|
+        return true if line.strip == GENERATED_MARKER
+        return false unless line.strip.empty? || line.start_with?("//")
+      end
+      false
+    end
 
     # The lines LCOV reports for each file: { "lib/a.dart" => { 3 => 1, 4 => 0 } }.
     # A line reported twice counts as covered if either report covered it.
@@ -110,13 +136,14 @@ module Humhive
     def test_with_coverage(files)
       report = File.join(@root, REPORT)
       FileUtils.rm_f(report)
+      libraries = files.reject { |path| part?(File.join(@root, path)) }
       loader = File.join(@root, LOADER)
       FileUtils.mkdir_p(File.dirname(loader))
-      File.write(loader, self.class.loader_source(package_name, files))
+      File.write(loader, self.class.loader_source(package_name, libraries))
       begin
         output, ok = @run.call("flutter", "test", "--coverage", "test", LOADER)
       ensure
-        FileUtils.rm_f(loader)
+        FileUtils.rm_rf(File.join(@root, LOADER_DIR))
       end
       fail! "flutter test failed:\n#{output}" unless ok
       fail! "flutter test wrote no #{REPORT}:\n#{output}" unless File.file?(report)

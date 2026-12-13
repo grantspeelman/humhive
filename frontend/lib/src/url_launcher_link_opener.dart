@@ -1,6 +1,6 @@
 import 'package:url_launcher/url_launcher.dart';
 
-import 'ports.dart';
+import 'store_page.dart';
 
 /// [LinkOpener] with url_launcher: on the web, a new browser tab, so the
 /// store page stays open behind the app.

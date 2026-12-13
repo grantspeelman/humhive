@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:humhive/graphql/apps.graphql.dart';
 import 'package:humhive/src/app.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -43,14 +44,15 @@ void main() {
       tester.getTopLeft(find.text('Todo')).dy,
       lessThan(tester.getTopLeft(find.text('Budget')).dy),
     );
+    // qr_flutter keeps the encoded data private, so the page keys each QR
+    // code by the data it encodes.
     expect(tester.widgetList(find.byType(QrImageView)).map((qr) => qr.key), [
-      const ValueKey('qr http://localhost:4747/apps/todo/'),
-      const ValueKey('qr http://localhost:4747/apps/budget/'),
+      const ValueKey('http://localhost:4747/apps/todo/'),
+      const ValueKey('http://localhost:4747/apps/budget/'),
     ]);
   });
 
   testWidgets('gives each link the link role and its address', (tester) async {
-    final semantics = tester.ensureSemantics();
     await showPage(tester);
     source.calls.single.complete([app('todo', 'Todo')]);
     await tester.pumpAndSettle();
@@ -64,7 +66,6 @@ void main() {
       link.getSemanticsData().linkUrl,
       Uri.parse('http://localhost:4747/apps/todo/'),
     );
-    semantics.dispose();
   });
 
   testWidgets('opens an app link when tapped', (tester) async {
@@ -80,7 +81,6 @@ void main() {
   });
 
   testWidgets('opens an app link through its semantics action', (tester) async {
-    final semantics = tester.ensureSemantics();
     await showPage(tester);
     source.calls.single.complete([app('todo', 'Todo')]);
     await tester.pumpAndSettle();
@@ -89,7 +89,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(links.opened, [Uri.parse('http://localhost:4747/apps/todo/')]);
-    semantics.dispose();
   });
 
   testWidgets('says so when a link could not be opened', (tester) async {
@@ -105,6 +104,41 @@ void main() {
       find.text("Couldn't open http://localhost:4747/apps/todo/"),
       findsOneWidget,
     );
+  });
+
+  testWidgets('says so when opening a link throws', (tester) async {
+    links = FakeLinkOpener(throws: true);
+    await showPage(tester);
+    source.calls.single.complete([app('todo', 'Todo')]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('Open Todo'));
+    await tester.pump();
+
+    expect(links.opened, hasLength(1));
+    expect(
+      find.text("Couldn't open http://localhost:4747/apps/todo/"),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('shows a malformed link as plain text, with its QR code', (
+    tester,
+  ) async {
+    await showPage(tester);
+    source.calls.single.complete([
+      Query$Apps$apps(slug: 'bad', name: 'Bad', link: 'http://[oops/'),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('http://[oops/'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open Bad'), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
+    expect(find.byKey(const ValueKey('http://[oops/')), findsOneWidget);
+
+    await tester.tap(find.text('http://[oops/'));
+    await tester.pump();
+    expect(links.opened, isEmpty);
   });
 
   testWidgets('says there are no apps yet', (tester) async {
