@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 )
 
 // Service is what the store does, for every client (GraphQL today).
@@ -19,7 +20,8 @@ func NewService(store Store, clock Clock, ids IDs) *Service {
 
 // Deploy adds a new app from its HTML. The name is the HTML's <title>
 // (ErrNoTitle without one) and the slug comes from the name, made unique
-// with a -2, -3, ... suffix.
+// with a -2, -3, ... suffix. The HTML is stored as uploaded; Page adds the
+// Home Screen tags when it's served (D4).
 func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 	name := title(doc)
 	if name == "" {
@@ -44,7 +46,44 @@ func (s *Service) Apps(ctx context.Context) ([]App, error) {
 	return s.store.List(ctx)
 }
 
-// App returns the app with the slug, HTML included, or ErrNotFound.
+// App returns the app with the slug, or ErrNotFound. Its HTML is as
+// uploaded, without the injected Home Screen tags, for clients that need the
+// original, such as S7's update.
 func (s *Service) App(ctx context.Context, slug string) (App, error) {
 	return s.store.Get(ctx, slug)
+}
+
+// Page returns the page of the app with the slug, as served: its HTML with
+// links to its web manifest and icon, so it can be added to a phone's Home
+// Screen (D4). It returns ErrNotFound for an unknown slug.
+func (s *Service) Page(ctx context.Context, slug string) ([]byte, error) {
+	app, err := s.store.Get(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return injectHomeScreenTags(app.HTML), nil
+}
+
+// Manifest returns the web manifest of the app with the slug, as JSON, or
+// ErrNotFound.
+func (s *Service) Manifest(ctx context.Context, slug string) ([]byte, error) {
+	app, err := s.store.Get(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return appManifest(app), nil
+}
+
+// Icon returns the icon of the app with the slug, as a size×size PNG. It
+// returns ErrNoIconSize for a size other than 192 or 512, and ErrNotFound
+// for an unknown slug.
+func (s *Service) Icon(ctx context.Context, slug string, size int) ([]byte, error) {
+	if !slices.Contains(iconSizes, size) {
+		return nil, ErrNoIconSize
+	}
+	app, err := s.store.Get(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return icon(app.Slug, size), nil
 }

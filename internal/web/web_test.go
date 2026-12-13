@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -148,8 +149,7 @@ func TestAppsGetTheHostCheckToo(t *testing.T) {
 
 func TestServesAnApp(t *testing.T) {
 	h, service := newHandler(t)
-	doc := "<!doctype html><title>Todo</title><h1>Todo</h1>"
-	if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
+	if _, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>")); err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
@@ -157,8 +157,11 @@ func TestServesAnApp(t *testing.T) {
 
 	w := serve(h, r)
 
-	if w.Code != http.StatusOK || w.Body.String() != doc {
-		t.Errorf("GET /apps/todo/ = %d %q, want 200 and the app", w.Code, w.Body)
+	// The page, with the Home Screen tags injected.
+	want := `<!doctype html><link rel="manifest" href="manifest.webmanifest">` +
+		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo</title><h1>Todo</h1>`
+	if w.Code != http.StatusOK || w.Body.String() != want {
+		t.Errorf("GET /apps/todo/ = %d %q, want 200 and %q", w.Code, w.Body, want)
 	}
 	for k, want := range map[string]string{
 		"Content-Type":           "text/html; charset=utf-8",
@@ -185,7 +188,10 @@ func TestAppWithoutTheSlashRedirects(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	h, _ := newHandler(t)
-	for _, path := range []string{"/apps/nope/", "/apps/nope/other.js", "/", "/apps/"} {
+	for _, path := range []string{
+		"/apps/nope/", "/apps/nope/other.js", "/", "/apps/",
+		"/apps/nope/manifest.webmanifest", "/apps/nope/icon-192.png", "/apps/nope/icon-512.png", "/apps/nope/icon-180.png",
+	} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
@@ -195,14 +201,80 @@ func TestNotFound(t *testing.T) {
 	}
 }
 
-func TestAppStoreFailureIs500(t *testing.T) {
+func TestServesAnAppsManifestAndIcons(t *testing.T) {
+	h, service := newHandler(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := service.Manifest(t.Context(), "todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]struct {
+		contentType, cacheControl string
+		size                      int // of the icon; 0 for the manifest
+	}{
+		// The manifest follows the app's name; the icons only its slug.
+		"/apps/todo/manifest.webmanifest": {"application/manifest+json", "no-cache", 0},
+		"/apps/todo/icon-192.png":         {"image/png", "public, max-age=604800", 192},
+		"/apps/todo/icon-512.png":         {"image/png", "public, max-age=604800", 512},
+	} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost:4747"
+
+		w := serve(h, r)
+
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, w.Code)
+		}
+		for k, v := range map[string]string{
+			"Content-Type":           want.contentType,
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control":          want.cacheControl,
+		} {
+			if got := w.Header().Get(k); got != v {
+				t.Errorf("GET %s: %s = %q, want %q", path, k, got, v)
+			}
+		}
+		if want.size == 0 {
+			if w.Body.String() != string(manifest) {
+				t.Errorf("GET %s = %q, want %q", path, w.Body, manifest)
+			}
+			continue
+		}
+		cfg, err := png.DecodeConfig(w.Body)
+		if err != nil || cfg.Width != want.size || cfg.Height != want.size {
+			t.Errorf("GET %s = a %dx%d PNG, %v; want %dx%d", path, cfg.Width, cfg.Height, err, want.size, want.size)
+		}
+	}
+}
+
+func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
+	h, service := newHandler(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "evil.example"
+
+		if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
+			t.Errorf("GET %s with Host evil.example: %d, want 421", path, w.Code)
+		}
+	}
+}
+
+func TestStoreFailureIs500(t *testing.T) {
 	service, store := newStore(t)
 	h := NewHandler(service, "http://localhost:4747")
 	store.Close()
-	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
-	r.Host = "localhost"
+	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost"
 
-	if w := serve(h, r); w.Code != http.StatusInternalServerError {
-		t.Errorf("GET with a closed store = %d, want 500", w.Code)
+		if w := serve(h, r); w.Code != http.StatusInternalServerError {
+			t.Errorf("GET %s with a closed store = %d, want 500", path, w.Code)
+		}
 	}
 }

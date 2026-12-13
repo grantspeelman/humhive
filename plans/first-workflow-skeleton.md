@@ -57,7 +57,7 @@ The store page lists the apps throughout.
 | D1 | First platform and client | Linux (Omarchy) and Claude Code | Claude desktop on macOS or Windows; an unofficial Linux build of Claude desktop | User |
 | D2 | Where the store runs | On the same machine as Claude Code. One `humhive` binary does both jobs: `humhive serve` runs the store, and `humhive mcp` is a stdio MCP server that Claude Code starts | A separate host on the tailnet | User |
 | D3 | How apps are reached | tsnet as **one** tailnet node, with apps at `https://humhive.<tailnet>.ts.net/apps/<slug>/` and a real `ts.net` certificate. All apps share one origin for now | The host's `tailscale serve`; one tailnet node per app | User |
-| D4 | What the store does to an app's HTML | Serves it as-is, plus an injected web manifest and a generated icon (name from `<title>`). No CSP, wrapper or service worker | Serving it fully as-is; adding a service worker now | User |
+| D4 | What the store does to an app's HTML | Serves it as-is, plus an injected web manifest and a generated icon (name from `<title>`). The stored HTML stays as uploaded and the tags are injected when serving, so later slices can change them and nothing is injected twice. No CSP, wrapper or service worker | Serving it fully as-is; adding a service worker now | User |
 | D5 | How Claude learns the rules | The MCP server's instructions and tool descriptions, plus one minimal `SKILL.md` | MCP instructions only; a Claude Code plugin | User |
 | D6 | What "install" means | `go build`, then `humhive install`. That command runs `claude mcp add`, installs the skill into `~/.claude/skills`, and sets up a systemd user service for `humhive serve`. The first run prints the Tailscale login link | Manual steps in a README; a curl install script | User |
 | D7 | Code bar | The full design from BRAINSTORM, from the first slice | Go only with plain tests; ports and 100% without GraphQL or Flutter | User |
@@ -68,10 +68,11 @@ The store page lists the apps throughout.
 | D12 | App identity | On the first deploy, the slug comes from `<title>`, made unique with a suffix if it's taken (in S1, a duplicate title gets a suffixed slug). HTML without a `<title>` is rejected, and `deploy_app` returns an error telling Claude to add one. From S7, `deploy_app` and `deployApp` take an optional `slug`: an existing one updates that app, and an unknown one is an error ("no app with that slug; omit slug to create one"). The MCP instructions tell Claude to get the slug from `list_apps`, or from the deploy reply, when it updates an app | Slug from a separate name argument; updating by matching names | Delegated |
 | D13 | Which link replies carry | Before S4, the `localhost` link. From S4, only the `ts.net` link; the laptop opens it through its own Tailscale app, which this user has | Both links in every reply | Delegated |
 | D14 | Layout and defaults for S1 | See "Starting S1" below | – | Delegated |
-| D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
+| D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters, dropping any trailing space left by the cut (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
 | D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
 | D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 | D18 | MCP library and layout for `humhive mcp` | The official Go SDK, `github.com/modelcontextprotocol/go-sdk` v1.9.1, over stdio. It finds the store through `--store`, then `HUMHIVE_URL`, defaulting to `http://127.0.0.1:4747`. `internal/mcpserver` holds the server, its instructions and tools, and a `Store` port (deploy, list); its real adapter, `internal/storeclient`, is a GraphQL client of the running store, and `fake.StoreAPI` is its fake. `deploy_app` takes an absolute path to a regular `.html` or `.htm` file up to 8 MiB (under the store's 10 MiB request limit). No godog scenario: the MCP is an adapter, covered by unit tests and a stdio test against the real store | mark3labs/mcp-go; calling the core directly | Delegated |
+| D19 | Home-screen icon | The slug's first letter, upper-cased, in white (Go Bold) on a colour from a fixed palette picked by a hash of the slug, generated as 192 and 512 pixel PNGs on request | A plain colour square; asking Claude for an icon | User |
 
 ### Starting S1
 
@@ -172,7 +173,7 @@ The store page lists the apps throughout.
   - Depends on: S2, S3. Rests on [A1], [A2], [A3].
 - [ ] **S5: it looks like a real app on the phone**
   - Aim:
-    - on deploy, the store injects a web manifest link and `<link rel="apple-touch-icon">`, with a generated icon;
+    - when serving an app, the store injects a web manifest link and `<link rel="apple-touch-icon">`, with a generated icon;
     - the manifest is per app: `id`, `start_url` and `scope` are all `/apps/<slug>/`; `name` is the full `<title>` and `short_name` is the title cut to 12 characters (D15).
   - Areas: the packaging in the core; HTTP serving of the manifest and the icon.
   - Done check:
@@ -180,6 +181,7 @@ The store page lists the apps throughout.
     - on the iPhone, Add to Home Screen proposes the title cut to 12 characters (as seen in the spike) and shows the icon;
     - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per [storage-iphone.md](../docs/spikes/results/storage-iphone.md)).
   - Depends on: S1 for the injection; the iPhone checks wait for S4.
+  - Status: the code and tests are done. Serving an app injects `<link rel="manifest">` and `<link rel="apple-touch-icon">` after `<head>` (or where the head would start), and the store serves the manifest and the icons (D19). The two iPhone checks are pending S4 (the `ts.net` link).
 - [ ] **S6a: the store page in Flutter**
   - Aim:
     - Flutter pinned in `mise.toml` (with `mise.lock`, and its download hosts in the sandbox allowlist);
@@ -272,3 +274,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox
 - 13 Dec 2026: Spike S3 done (tsnet)
 - 13 Dec 2026: S2 built: `humhive mcp` (D18). The stdio MCP transport reached 100% coverage, so it needs no exception. The manual check passed: Claude Code built a todo app, deployed it and returned a link that opens
+- 13 Dec 2026: D19 (home-screen icon); S5 code and tests done, its iPhone checks wait for S4

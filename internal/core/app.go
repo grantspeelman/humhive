@@ -31,3 +31,7 @@ var ErrNotFound = errors.New("no app with that slug")
 
 // ErrSlugTaken is returned by Store.Add when another app has the slug.
 var ErrSlugTaken = errors.New("slug already taken")
+
+// ErrNoIconSize is returned for an icon size an app doesn't have; icons
+// are 192 and 512 pixels.
+var ErrNoIconSize = errors.New("no icon of that size: icons are 192 and 512 pixels")
