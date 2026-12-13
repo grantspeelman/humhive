@@ -165,7 +165,8 @@ The store page lists the apps throughout.
     - what the first-run login and certificate fetch need on a real tailnet;
     - what the sandbox's network allowlist needs.
   - Unblocks: S4. Rests on [A2], [A3].
-- [ ] **S4: the phone opens the app over the tailnet**
+- [x] **S4: the phone opens the app over the tailnet**
+  - Result (13 Dec 2026): on the laptop, the first `humhive serve` printed the Tailscale login link, and a restart needed no login. `curl https://humhive.<tailnet>.ts.net/apps/todo-2/` worked without `-k`, and the iPhone opened the app from the QR code. `rake go:cover` is at 100% of statements and branches, the tsnet adapter included (D23–D26). In Claude Code the QR code showed only once the user asked Claude for it, as the tool output was collapsed (a risk named under "Assumptions and risks"). The MCP instructions and `deploy_app`'s description now tell Claude to copy the QR code into its answer in a code block; check that in the next real run.
   - Aim:
     - a tailnet port, with a tsnet adapter and a fake; tsnet state at `$XDG_STATE_HOME/humhive/tsnet/`;
     - on first start, `humhive serve` prints the Tailscale login link to stderr (S8 later shows it in the service log and on the store page);
@@ -179,7 +180,8 @@ The store page lists the apps throughout.
     - a Go test checks that the MCP tool result contains the QR code and the `ts.net` link, and that the `ts.net` `Host` is accepted with and without the port;
     - the iPhone, on the tailnet, opens the link, from the QR code if Claude Code shows it, otherwise by typing it.
   - Depends on: S2, S3. Rests on [A1], [A2], [A3].
-- [ ] **S5: it looks like a real app on the phone**
+- [x] **S5: it looks like a real app on the phone**
+  - Result (13 Dec 2026): on the iPhone, over the `ts.net` link, Add to Home Screen proposed the name "Todo" and showed the generated letter icon, and a todo was still there after swiping the home-screen app away and reopening it.
   - Aim:
     - when serving an app, the store injects a web manifest link and `<link rel="apple-touch-icon">`, with a generated icon;
     - the manifest is per app: `id`, `start_url` and `scope` are all `/apps/<slug>/`; `name` is the full `<title>` and `short_name` is the title cut to 12 characters (D15).
@@ -189,7 +191,7 @@ The store page lists the apps throughout.
     - on the iPhone, Add to Home Screen proposes the title cut to 12 characters (as seen in the spike) and shows the icon;
     - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per [storage-iphone.md](../docs/spikes/results/storage-iphone.md)).
   - Depends on: S1 for the injection; the iPhone checks wait for S4.
-  - Status: the code and tests are done. Serving an app injects `<link rel="manifest">` and `<link rel="apple-touch-icon">` after `<head>` (or where the head would start), and the store serves the manifest and the icons (D19). The two iPhone checks are pending S4 (the `ts.net` link).
+  - Status: the code and tests are done. Serving an app injects `<link rel="manifest">` and `<link rel="apple-touch-icon">` after `<head>` (or where the head would start), and the store serves the manifest and the icons (D19).
 - [x] **S6a: the store page in Flutter**
   - Aim:
     - Flutter pinned in `mise.toml` (with `mise.lock`, and its download hosts in the sandbox allowlist);
@@ -269,9 +271,7 @@ The store page lists the apps throughout.
 
 ## Open questions
 
-| Question | Why it matters | Who can answer | Blocks |
-|---|---|---|---|
-| Can the tsnet adapter reach 100% coverage in practice? (S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S4 | – |
+None open.
 
 ## Change log
 
@@ -285,3 +285,5 @@ The store page lists the apps throughout.
 - 13 Dec 2026: D19 (home-screen icon); S5 code and tests done, its iPhone checks wait for S4
 - 13 Dec 2026: D20 (Flutter 3.50.3 and graphql_codegen, answering that open question), D21 (the store page's shape) and D22 (the Flutter coverage rule), decided in S6a
 - 13 Dec 2026: S6a built: Flutter 3.50.3 in mise and the sandbox, the store page in `frontend/` with its generated GraphQL client, `rake flutter:cover` at 100% of lines, and `flutter.yml` in CI
+- 13 Dec 2026: S4 built: the store joins the tailnet through tsnet and serves there over HTTPS, links are `ts.net` only, and `deploy_app` replies with a terminal QR code (D23–D26). The tsnet adapter reached 100% of statements and branches against `testcontrol`, so it needs no D7 exception (resolving that open question). The real-tailnet checks passed; the QR code showed in Claude Code only on request, so the MCP instructions now ask Claude to show it
+- 13 Dec 2026: S5's iPhone checks passed (name, icon and data kept), so S5 is done

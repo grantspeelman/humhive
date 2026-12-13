@@ -36,7 +36,8 @@ To make an app:
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
 4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. The reply also has a QR code of the link, which the user can scan with their phone.
+5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone.
+6. The reply also has a QR code of the link for the user's phone. The user can't see tool output, so copy the QR code into your answer exactly as it is, in a code block, next to the link.
 
 If deploy_app returns an error, fix what it says and call it again. Each deploy makes a new app with its own link; give the user the new link.
 
@@ -47,7 +48,8 @@ list_apps lists the apps already in Humhive, with their links.`
 const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link, ` +
 	`and a QR code of the link for the user's phone. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
-	`which names the app and its address. Each call adds a new app. Give the user the link.`
+	`which names the app and its address. Each call adds a new app. Give the user the link, and the QR code ` +
+	`copied exactly as it is into a code block: the user can't see tool output.`
 
 const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links.`
 
