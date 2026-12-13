@@ -1,0 +1,77 @@
+# Checks the Flutter store page in frontend/: its packages match
+# pubspec.lock, `flutter analyze` and `dart format` are clean, its GraphQL
+# client matches schema.graphql, `rake flutter:cover` passes at 100% of
+# lines, and the web build compiles. Called by ci.yml, which runs it only
+# when the page's files, the schema or the toolchain change (the path list
+# is there).
+name: flutter
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # mise only reads a config it has been told to trust.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Flutter, and Ruby for the Rake task, at the versions in mise.toml.
+      # With mise.lock present the action installs with --locked, so the
+      # downloads are checked against it.
+      - name: Install Flutter and Ruby with mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.2
+          # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
+          sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
+          install_args: flutter ruby
+          cache: false
+
+      # Packages come from pub.dev, checked against the hashes in
+      # pubspec.lock; --enforce-lockfile fails if pubspec.lock would change.
+      - name: Get packages
+        run: flutter pub get --enforce-lockfile
+
+      # Fails on any issue, infos included.
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      # graphql_codegen's output is committed; regenerating it from
+      # lib/graphql/ (schema.graphql is a symlink to the repository's) must
+      # change nothing and add no files (git status, unlike git diff, sees
+      # new untracked ones).
+      - name: Check generated code is up to date
+        run: |
+          dart run build_runner build
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "Run dart run build_runner build in frontend/ and commit the result." >&2
+            exit 1
+          fi
+
+      # Fails below 100% of lines in hand-written code. See
+      # rakelib/lib/humhive/flutter_cover.rb.
+      - name: Coverage
+        run: rake flutter:cover
+
+      # The page only ships as a web build, and the tests run on the Dart VM,
+      # so code that only breaks when compiled for the web would pass the
+      # steps above. The output (build/) isn't kept.
+      - name: Build for the web
+        run: flutter build web

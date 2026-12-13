@@ -29,6 +29,17 @@ describe Humhive::MisePins do
     _(Humhive::MisePins.read(path)).must_equal("node" => "26.13.1")
   end
 
+  it "reads the version from an inline table" do
+    path = write("mise.toml", <<~TOML)
+      [tools]
+      flutter = { version = "3.50.3", os = ["linux/x64", "macos", "windows"] }
+      "npm:x" = {os = ["macos"], version="1.2.3"}
+      other = { os = ["macos"] } # version = "not this"
+    TOML
+
+    _(Humhive::MisePins.read(path)).must_equal("flutter" => "3.50.3", "npm:x" => "1.2.3")
+  end
+
   it "ignores a trailing comment, even one with quotes in it" do
     path = write("mise.toml", %([tools]\ngo = "1.27.4" # not "1.28"\n))
 
@@ -40,5 +51,6 @@ describe Humhive::MisePins do
 
     _(pins.keys).must_include "ruby"
     _(pins["ruby"]).must_match(/\A\d+\.\d+\.\d+\z/)
+    _(pins["flutter"]).must_match(/\A\d+\.\d+\.\d+\z/)
   end
 end

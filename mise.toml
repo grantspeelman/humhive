@@ -2,6 +2,11 @@
 # Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
 # The sandbox kit (.sandbox/) installs them with `mise install --locked`.
 [tools]
+# Flutter builds the store page (frontend/) for the web, and brings Dart.
+# Flutter publishes no Linux arm64 SDK, so `os` leaves linux-arm64 out
+# (mise skips the tool there instead of failing); mise.lock has its SHA-256,
+# from Flutter's release listings, for the other platforms.
+flutter = { version = "3.50.3", os = ["linux/x64", "macos", "windows"] }
 go = "1.27.4"
 lefthook = "2.2.4"
 # Node 26 is the current LTS line ("Lithium"), for the Playwright spike scripts.
@@ -11,9 +16,6 @@ node = "26.13.1"
 "npm:playwright" = "1.63.0"
 # Ruby runs the project's scripts as Rake tasks (Rakefile, rakelib/; `rake -T`
 # lists them). mise installs a precompiled build from github.com/jdx/ruby
-# rather than compiling from source. mise.lock has Ruby for linux-x64,
-# linux-arm64, macos-arm64 and windows-x64 only: macos-x64 and the musl
-# platforms have no precompiled build, and locking their source build needs
-# cache.ruby-lang.org, which the sandbox that ran `mise lock` couldn't reach.
-# Lock them with `mise lock ruby` from somewhere that can.
+# where one exists. macos-x64 and the musl platforms have none, so there mise
+# builds from the source tarball locked in mise.lock, which needs a C toolchain.
 ruby = "4.0.10"

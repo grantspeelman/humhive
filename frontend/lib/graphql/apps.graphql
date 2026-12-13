@@ -1,0 +1,9 @@
+# The store page's one query: every app, oldest first. graphql_codegen
+# generates apps.graphql.dart from this and schema.graphql (see build.yaml).
+query Apps {
+  apps {
+    slug
+    name
+    link
+  }
+}

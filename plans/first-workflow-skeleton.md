@@ -22,7 +22,7 @@ The store page lists the apps throughout.
 
 - **Stack and layout:**
   - No product code yet. The only Go module is the spike in `spikes/packaging/` (Go 1.27).
-  - The toolchain is pinned in `mise.toml`: Go, lefthook, Node, Playwright, Ruby.
+  - The toolchain is pinned in `mise.toml`: Go, lefthook, Node, Playwright, Ruby (and Flutter since S6a, D20).
   - Project scripts are Rake tasks (`Rakefile`, `rakelib/`).
   - `docs/spikes/` holds the spike plans and results. BRAINSTORM.md holds the design.
 - **Commands:**
@@ -31,7 +31,7 @@ The store page lists the apps throughout.
   - The pre-commit hook (`lefthook.yml`) runs `gofmt -w` and then `go vet` for each Go module. Every new module needs its own `go vet` entry.
   - CI: `.github/workflows/ci.yml`, whose `ci` job is the single required check. Path filters (the `changes` job) decide which jobs run.
   - There's no Flutter toolchain, no coverage tool and no product build command yet. The slices below add them.
-- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Since S1, the allowlist has the Go module proxy (`proxy.golang.org`, `sum.golang.org`), `setup.sh` runs `go mod download` for the root module, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`) vets and builds that module from the module cache.
+- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Since S1, the allowlist has the Go module proxy (`proxy.golang.org`, `sum.golang.org`), `setup.sh` runs `go mod download` for the root module, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`) vets and builds that module from the module cache. Since S6a, it also allows `storage.googleapis.com` (the Flutter SDK) and `pub.dev` (Dart packages), and `setup.sh` installs Flutter and runs `flutter pub get` in `frontend/`, on amd64 only (D20).
 - **Relevant areas:**
   - `spikes/packaging/`: code to borrow ideas from, but it's throwaway and never part of the store. It covers packing an app (`pack.go`), manifests and icons (`apps.go`), the service workers (`static/`) and certificates (`certs.go`).
   - BRAINSTORM.md, "Code design": the design this plan follows. That's GraphQL with gqlgen, SQLite through modernc, hexagonal ports with fakes, godog, 100% coverage, Flutter (web build per D8) and Playwright. BRAINSTORM's frontend is a Flutter desktop app, with a web build for Playwright.
@@ -73,10 +73,13 @@ The store page lists the apps throughout.
 | D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 | D18 | MCP library and layout for `humhive mcp` | The official Go SDK, `github.com/modelcontextprotocol/go-sdk` v1.9.1, over stdio. It finds the store through `--store`, then `HUMHIVE_URL`, defaulting to `http://127.0.0.1:4747`. `internal/mcpserver` holds the server, its instructions and tools, and a `Store` port (deploy, list); its real adapter, `internal/storeclient`, is a GraphQL client of the running store, and `fake.StoreAPI` is its fake. `deploy_app` takes an absolute path to a regular `.html` or `.htm` file up to 8 MiB (under the store's 10 MiB request limit). No godog scenario: the MCP is an adapter, covered by unit tests and a stdio test against the real store | mark3labs/mcp-go; calling the core directly | Delegated |
 | D19 | Home-screen icon | The slug's first letter, upper-cased, in white (Go Bold) on a colour from a fixed palette picked by a hash of the slug, generated as 192 and 512 pixel PNGs on request | A plain colour square; asking Claude for an icon | User |
-| D20 | Links before the store joins the tailnet | GraphQL's `link` is nullable. Until the store has joined the tailnet (before the owner's Tailscale login), replies carry no link: `link` is null, and the MCP replies say the app has no link yet and ask the user to log in to Tailscale with the link `humhive serve` printed, then call `list_apps` | Falling back to the `localhost` link | Delegated |
-| D21 | When the tailnet fails | `humhive serve` exits 1 when the tailnet fails (for example, HTTPS certificates are off), with a message saying what to do. S8's systemd unit should set a restart delay (for example `RestartSec`) so a failing tailnet doesn't make a fast restart loop | Keep serving on `localhost` only | Delegated |
-| D22 | Terminal QR code | Drawn from `rsc.io/qr` at error correction level L, in half blocks (two rows of modules a line) with a quiet zone of 4 modules, light modules drawn. Only `deploy_app` replies carry one, as a second text block; `list_apps` doesn't | mdp/qrterminal | Delegated |
-| D23 | tsnet logging | The login link is read from the node's IPN bus (`BrowseToURL`) and printed to stderr once per link. tsnet's own logs are discarded, and the upload of Tailscale's logs to `log.tailscale.com` is turned off in code with `logtail.Disable`, as tsnet ignores `TS_NO_LOGS_NO_SUPPORT`. The no-logs-no-support setting itself is deliberately not used: on a tailnet with network flow logs it stops the node from running, so the store would never join. `humhive serve` discards the standard logger, which only Tailscale's code writes to. The first certificate is fetched in the background once the node is up, and stopping ends the fetch | Scraping tsnet's log; keeping Tailscale's default log upload | Delegated |
+| D20 | Flutter, the GraphQL client and the one schema | Flutter 3.50.3 (stable, Dart 3.14.3), pinned in `mise.toml` through mise's `http` backend with SHA-256 in `mise.lock`, and limited to linux/x64, macOS and Windows: Flutter has no Linux arm64 SDK, so an arm64 sandbox has no Flutter and its checks run in CI or on the host. The client is generated by graphql_codegen 3 (for the `graphql` package) through build_runner, committed and checked in CI. `frontend/lib/graphql/schema.graphql` is a symlink to the root `schema.graphql`, which build_runner follows, so there is no copy | A copy kept in step by a Rake task and a CI check; Ferry; a hand-written client | Delegated |
+| D21 | Store page shape | `frontend/` (package `humhive`, web only for now; it grows into the desktop app). One page in a plain `StatefulWidget` and `FutureBuilder`, behind two ports with fakes: `AppsSource` (real: the generated client over `/graphql`, relative, with `X-Humhive: 1`) and `LinkOpener` (real: url_launcher, opening the link in a new tab, as the user chose). QR codes come from qr_flutter. Each link has the link role and a label ("Open <name>"), for Playwright | A state-management package; opening the link in the same tab | Delegated |
+| D22 | Flutter coverage rule | `rake flutter:cover` needs 100% of the lines of every hand-written Dart file under `frontend/lib/`, `main.dart` and `part` files included. A file is generated, and left out, only if it is named `*.graphql.dart` or `*.g.dart` and starts with build_runner's `// GENERATED CODE - DO NOT MODIFY BY HAND`. The run adds a test that imports every measured library; a measured file still missing from the report (no executable code counts too) fails, as does any `coverage:ignore` comment | Counting the generated client's lines | Delegated |
+| D23 | Links before the store joins the tailnet | GraphQL's `link` is nullable. Until the store has joined the tailnet (before the owner's Tailscale login), replies carry no link: `link` is null, and the MCP replies say the app has no link yet and ask the user to log in to Tailscale with the link `humhive serve` printed, then call `list_apps` | Falling back to the `localhost` link | Delegated |
+| D24 | When the tailnet fails | `humhive serve` exits 1 when the tailnet fails (for example, HTTPS certificates are off), with a message saying what to do. S8's systemd unit should set a restart delay (for example `RestartSec`) so a failing tailnet doesn't make a fast restart loop | Keep serving on `localhost` only | Delegated |
+| D25 | Terminal QR code | Drawn from `rsc.io/qr` at error correction level L, in half blocks (two rows of modules a line) with a quiet zone of 4 modules, light modules drawn. Only `deploy_app` replies carry one, as a second text block; `list_apps` doesn't | mdp/qrterminal | Delegated |
+| D26 | tsnet logging | The login link is read from the node's IPN bus (`BrowseToURL`) and printed to stderr once per link. tsnet's own logs are discarded, and the upload of Tailscale's logs to `log.tailscale.com` is turned off in code with `logtail.Disable`, as tsnet ignores `TS_NO_LOGS_NO_SUPPORT`. The no-logs-no-support setting itself is deliberately not used: on a tailnet with network flow logs it stops the node from running, so the store would never join. `humhive serve` discards the standard logger, which only Tailscale's code writes to. The first certificate is fetched in the background once the node is up, and stopping ends the fetch | Scraping tsnet's log; keeping Tailscale's default log upload | Delegated |
 
 ### Starting S1
 
@@ -98,6 +101,7 @@ The store page lists the apps throughout.
 - **Risk:** Claude doesn't call the tools, or builds apps that break the rules (several files, outside requests). → The MCP instructions and `deploy_app` errors say exactly what to fix. S8's skill adds the build rules.
 - **Risk:** apps share one origin in the skeleton, so they share `localStorage` and can read each other's data. Any deployed app's script can also call `/graphql` on that origin and deploy or remove apps; the custom header doesn't stop this, since a same-origin script can send it. → This is accepted for the skeleton (no security layers yet). Per-app origins, in the later slices, close both.
 - **Risk:** a web page in the laptop's browser forges requests to the store's `localhost` API (cross-site request forgery), or reaches it through DNS rebinding. → S1 checks the `Host` header (`localhost` or `127.0.0.1`, with or without the port; from S4, also the `ts.net` name, with or without the port) and requires a custom request header (for example `X-Humhive: 1`) on every GraphQL call, uploads included.
+- **Risk:** Flutter has no Linux arm64 SDK (D20), so an arm64 sandbox (say, on an Apple silicon Mac) can't run the Flutter checks. → CI runs them on amd64; on arm64, run them on the host.
 - **Risk:** Claude Code may collapse tool output, so the terminal QR may not show. → The fallback is the store page's QR (S6b).
 
 ## Interfaces
@@ -186,7 +190,7 @@ The store page lists the apps throughout.
     - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per [storage-iphone.md](../docs/spikes/results/storage-iphone.md)).
   - Depends on: S1 for the injection; the iPhone checks wait for S4.
   - Status: the code and tests are done. Serving an app injects `<link rel="manifest">` and `<link rel="apple-touch-icon">` after `<head>` (or where the head would start), and the store serves the manifest and the icons (D19). The two iPhone checks are pending S4 (the `ts.net` link).
-- [ ] **S6a: the store page in Flutter**
+- [x] **S6a: the store page in Flutter**
   - Aim:
     - Flutter pinned in `mise.toml` (with `mise.lock`, and its download hosts in the sandbox allowlist);
     - a Flutter project with a GraphQL client generated from the same schema, sending the custom header;
@@ -223,7 +227,7 @@ The store page lists the apps throughout.
     - registers the MCP server with Claude Code: `claude mcp add --scope user humhive -- <abs path> mcp`, with the absolute path of the copied binary;
     - installs a minimal skill at `~/.claude/skills/humhive/SKILL.md` with the build rules (one HTML file, `localStorage`, a `<title>`, deploy with `deploy_app`);
     - sets up a systemd user service for `humhive serve`, using the same absolute path, and restarts it after the binary is replaced.
-      The unit sets a restart delay (for example `RestartSec`), as `humhive serve` exits when the tailnet fails (D21).
+      The unit sets a restart delay (for example `RestartSec`), as `humhive serve` exits when the tailnet fails (D24).
 
     On first start, the store shows the Tailscale login link, in the service log and on the store page.
   - Areas: the `install` subcommand, the skill file, the systemd unit; tests with the filesystem and the `claude` CLI behind fakes.
@@ -268,7 +272,6 @@ The store page lists the apps throughout.
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
 | Can the tsnet adapter reach 100% coverage in practice? (S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S4 | – |
-| Which Flutter version and GraphQL codegen package? | They get pinned in `mise.toml` and the Flutter project | Delegated to S6a | S6a |
 
 ## Change log
 
@@ -280,3 +283,5 @@ The store page lists the apps throughout.
 - 13 Dec 2026: Spike S3 done (tsnet)
 - 13 Dec 2026: S2 built: `humhive mcp` (D18). The stdio MCP transport reached 100% coverage, so it needs no exception. The manual check passed: Claude Code built a todo app, deployed it and returned a link that opens
 - 13 Dec 2026: D19 (home-screen icon); S5 code and tests done, its iPhone checks wait for S4
+- 13 Dec 2026: D20 (Flutter 3.50.3 and graphql_codegen, answering that open question), D21 (the store page's shape) and D22 (the Flutter coverage rule), decided in S6a
+- 13 Dec 2026: S6a built: Flutter 3.50.3 in mise and the sandbox, the store page in `frontend/` with its generated GraphQL client, `rake flutter:cover` at 100% of lines, and `flutter.yml` in CI

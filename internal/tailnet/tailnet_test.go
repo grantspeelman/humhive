@@ -444,6 +444,11 @@ func TestNewTurnsOffTheLogUpload(t *testing.T) {
 	}))
 	defer logServer.Close()
 
+	// Clear TS_NO_LOGS_NO_SUPPORT, whatever the developer's environment
+	// says, to see that New doesn't set it (envknob reads the environment
+	// on every call).
+	t.Setenv("TS_NO_LOGS_NO_SUPPORT", "")
+
 	New(t.TempDir(), io.Discard)
 	lg := logtail.NewLogger(logtail.Config{
 		Collection: "test.log.tailscale.io",

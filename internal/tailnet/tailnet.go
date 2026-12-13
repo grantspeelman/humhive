@@ -7,7 +7,7 @@
 // so tests can serve with their own certificate and never reach Let's
 // Encrypt (docs/spikes/results/tsnet.md).
 //
-// Tailscale's log upload to log.tailscale.com is turned off (D23): Humhive
+// Tailscale's log upload to log.tailscale.com is turned off (D26): Humhive
 // is a private home for the owner's apps.
 package tailnet
 
