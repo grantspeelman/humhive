@@ -1,7 +1,10 @@
 package core_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -26,20 +29,23 @@ func newService(t *testing.T) (*core.Service, *sqlite.Store) {
 
 func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 	service, _ := newService(t)
-	doc := []byte("<title>Todo list</title><h1>Todo</h1>")
+	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
 
 	app, err := service.Deploy(t.Context(), doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := core.App{ID: "id-1", Slug: "todo-list", Name: "Todo list", HTML: doc, CreatedAt: now}
+	// The HTML links to the app's manifest and icon, for the Home Screen.
+	stored := []byte(`<html><head><link rel="manifest" href="manifest.webmanifest">` +
+		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo list</title></head><h1>Todo</h1>`)
+	want := core.App{ID: "id-1", Slug: "todo-list", Name: "Todo list", HTML: stored, CreatedAt: now}
 	if app.ID != want.ID || app.Slug != want.Slug || app.Name != want.Name ||
 		string(app.HTML) != string(want.HTML) || !app.CreatedAt.Equal(want.CreatedAt) {
 		t.Errorf("Deploy() = %+v, want %+v", app, want)
 	}
 	got, err := service.App(t.Context(), "todo-list")
-	if err != nil || string(got.HTML) != string(doc) {
+	if err != nil || string(got.HTML) != string(stored) {
 		t.Errorf("App(todo-list) = %q, %v; want the deployed HTML", got.HTML, err)
 	}
 }
@@ -125,5 +131,65 @@ func TestAppIsNotFoundForAnUnknownSlug(t *testing.T) {
 
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("App(nope) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestManifest(t *testing.T) {
+	service, _ := newService(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Monthly Budget Tracker</title>")); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := service.Manifest(t.Context(), "monthly-budget-tracker")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var m struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		ShortName string `json:"short_name"`
+		StartURL  string `json:"start_url"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("Manifest() = %s: %v", b, err)
+	}
+	if m.ID != "/apps/monthly-budget-tracker/" || m.StartURL != m.ID ||
+		m.Name != "Monthly Budget Tracker" || m.ShortName != "Monthly Budg" {
+		t.Errorf("Manifest() = %s", b)
+	}
+}
+
+func TestManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
+	service, _ := newService(t)
+
+	if _, err := service.Manifest(t.Context(), "nope"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Manifest(nope) error = %v, want ErrNotFound", err)
+	}
+	if _, err := service.Icon(t.Context(), "nope", 192); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Icon(nope, 192) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestIcon(t *testing.T) {
+	service, _ := newService(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, size := range []int{192, 512} {
+		b, err := service.Icon(t.Context(), "todo", size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(b))
+		if err != nil || cfg.Width != size || cfg.Height != size {
+			t.Errorf("Icon(todo, %d) = %dx%d PNG, %v; want %dx%d", size, cfg.Width, cfg.Height, err, size, size)
+		}
+	}
+	for _, size := range []int{0, 180, 1024} {
+		if _, err := service.Icon(t.Context(), "todo", size); !errors.Is(err, core.ErrNoIconSize) {
+			t.Errorf("Icon(todo, %d) error = %v, want ErrNoIconSize", size, err)
+		}
 	}
 }

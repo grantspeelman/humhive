@@ -10,16 +10,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
+	"golang.org/x/net/html"
 
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
@@ -80,6 +83,8 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^"([^"]*)" is listed in my apps$`, s.isListed)
 	sc.Then(`^"([^"]*)" has the address "([^"]*)"$`, s.hasAddress)
 	sc.Then(`^opening "([^"]*)" shows "([^"]*)"$`, s.opens)
+	sc.Then(`^"([^"]*)" can be added to the Home Screen as "([^"]*)"$`, s.addsToHomeScreen)
+	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
 }
 
 // addApp deploys a one-file app with the title, as the MCP server will: a
@@ -146,6 +151,128 @@ func (s *store) opens(address, title string) error {
 	s.handler.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>"+title+"</title>") {
 		return fmt.Errorf("opening %s gave %d %q, want the app titled %q", address, w.Code, w.Body, title)
+	}
+	return nil
+}
+
+// manifest is the part of a web manifest the scenarios check.
+type manifest struct {
+	Name      string `json:"name"`
+	ShortName string `json:"short_name"`
+	StartURL  string `json:"start_url"`
+	Display   string `json:"display"`
+	Icons     []struct {
+		Src   string `json:"src"`
+		Sizes string `json:"sizes"`
+		Type  string `json:"type"`
+	} `json:"icons"`
+}
+
+// get fetches an address from the store, failing on anything but 200 or a
+// different Content-Type.
+func (s *store) get(address *url.URL, contentType string) ([]byte, error) {
+	r := httptest.NewRequest(http.MethodGet, address.Path, nil)
+	r.Host = address.Host
+	w := httptest.NewRecorder()
+	s.handler.ServeHTTP(w, r)
+	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != contentType {
+		return nil, fmt.Errorf("GET %s gave %d %s, want 200 %s", address, w.Code, got, contentType)
+	}
+	return w.Body.Bytes(), nil
+}
+
+// manifest follows the app page's manifest link, as a phone's browser does,
+// and checks the page links an apple-touch-icon too.
+func (s *store) manifest(name string) (manifest, *url.URL, error) {
+	a, err := s.find(name)
+	if err != nil {
+		return manifest{}, nil, err
+	}
+	page, err := url.Parse(a.Link)
+	if err != nil {
+		return manifest{}, nil, err
+	}
+	doc, err := s.get(page, "text/html; charset=utf-8")
+	if err != nil {
+		return manifest{}, nil, err
+	}
+	links := headLinks(doc)
+	if links["apple-touch-icon"] == "" || links["manifest"] == "" {
+		return manifest{}, nil, fmt.Errorf("%s links %v, want a manifest and an apple-touch-icon", page, links)
+	}
+	address := page.ResolveReference(&url.URL{Path: links["manifest"]})
+	body, err := s.get(address, "application/manifest+json")
+	if err != nil {
+		return manifest{}, nil, err
+	}
+	var m manifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		return manifest{}, nil, fmt.Errorf("%s isn't JSON: %w", address, err)
+	}
+	return m, address, nil
+}
+
+// headLinks returns the href of each <link> in doc, by rel.
+func headLinks(doc []byte) map[string]string {
+	links := map[string]string{}
+	z := html.NewTokenizer(bytes.NewReader(doc))
+	for tt := z.Next(); tt != html.ErrorToken; tt = z.Next() {
+		t := z.Token()
+		if t.Data != "link" {
+			continue
+		}
+		var rel, href string
+		for _, a := range t.Attr {
+			switch a.Key {
+			case "rel":
+				rel = a.Val
+			case "href":
+				href = a.Val
+			}
+		}
+		links[rel] = href
+	}
+	return links
+}
+
+func (s *store) addsToHomeScreen(name, label string) error {
+	m, address, err := s.manifest(name)
+	if err != nil {
+		return err
+	}
+	a, err := s.find(name)
+	if err != nil {
+		return err
+	}
+	if m.Name != name || m.ShortName != label || m.Display != "standalone" ||
+		address.ResolveReference(&url.URL{Path: m.StartURL}).String() != a.Link {
+		return fmt.Errorf("%s = %+v, want %q labelled %q, opening %s on its own", address, m, name, label, a.Link)
+	}
+	return nil
+}
+
+func (s *store) hasIcons(name string, small, large int) error {
+	m, address, err := s.manifest(name)
+	if err != nil {
+		return err
+	}
+	var sizes []int
+	for _, icon := range m.Icons {
+		body, err := s.get(address.ResolveReference(&url.URL{Path: icon.Src}), icon.Type)
+		if err != nil {
+			return err
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(body))
+		if err != nil {
+			return fmt.Errorf("%s isn't a PNG: %w", icon.Src, err)
+		}
+		if want := fmt.Sprintf("%dx%d", cfg.Width, cfg.Height); icon.Sizes != want {
+			return fmt.Errorf("%s is %s, but the manifest says %s", icon.Src, want, icon.Sizes)
+		}
+		sizes = append(sizes, cfg.Width)
+	}
+	if !slices.Equal(sizes, []int{small, large}) {
+		return fmt.Errorf("%q's icons are %v pixels, want %d and %d", name, sizes, small, large)
 	}
 	return nil
 }

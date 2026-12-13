@@ -11,6 +11,7 @@ require (
 	github.com/99designs/gqlgen v0.17.98
 	github.com/cucumber/godog v0.16.0
 	github.com/vektah/gqlparser/v2 v2.5.66
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0

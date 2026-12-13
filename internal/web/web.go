@@ -1,5 +1,5 @@
 // Package web is the store's HTTP side: the GraphQL API at /graphql and the
-// apps at /apps/<slug>/, behind two guards against other web pages reaching
+// apps at /apps/<slug>/ (with their web manifests and icons), behind two guards against other web pages reaching
 // the API from the laptop's browser:
 //
 //   - every request must name the store by a local Host (localhost or
@@ -10,6 +10,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -29,6 +30,9 @@ func NewHandler(service *core.Service, baseURL string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service, baseURL)))
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
+	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveBytes("application/manifest+json", service.Manifest))
+	mux.Handle("GET /apps/{slug}/icon-192.png", serveIcon(service, 192))
+	mux.Handle("GET /apps/{slug}/icon-512.png", serveIcon(service, 512))
 	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/apps/"+url.PathEscape(r.PathValue("slug"))+"/", http.StatusMovedPermanently)
 	})
@@ -68,10 +72,26 @@ func requireHeader(next http.Handler) http.Handler {
 	})
 }
 
-// serveApp serves an app's HTML, or 404 when there's no app with the slug.
+// serveApp serves an app's HTML.
 func serveApp(service *core.Service) http.Handler {
+	return serveBytes("text/html; charset=utf-8", func(ctx context.Context, slug string) ([]byte, error) {
+		app, err := service.App(ctx, slug)
+		return app.HTML, err
+	})
+}
+
+// serveIcon serves an app's size×size icon.
+func serveIcon(service *core.Service, size int) http.Handler {
+	return serveBytes("image/png", func(ctx context.Context, slug string) ([]byte, error) {
+		return service.Icon(ctx, slug, size)
+	})
+}
+
+// serveBytes serves what get returns for the request's slug, as
+// contentType, or 404 when there's no app with the slug.
+func serveBytes(contentType string, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		app, err := service.App(r.Context(), r.PathValue("slug"))
+		body, err := get(r.Context(), r.PathValue("slug"))
 		if errors.Is(err, core.ErrNotFound) {
 			http.NotFound(w, r)
 			return
@@ -81,10 +101,10 @@ func serveApp(service *core.Service) http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Type", contentType)
 		h.Set("X-Content-Type-Options", "nosniff")
 		// Check for a newer version on every load.
 		h.Set("Cache-Control", "no-cache")
-		w.Write(app.HTML)
+		w.Write(body)
 	})
 }
