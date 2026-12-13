@@ -60,8 +60,8 @@ The 10 optional apps (the other todo lists, budget trackers, habit trackers, qui
 
 "Expected lost": all four apps keep their data in `localStorage` in the frame, like budget-tracker-grok.
 
-- **Vendored Chart.js:** the server served budget-tracker-grok's vendored files 26 times, from the frame's origin (`/__vendor/`), across Q2 and Q3.
-- **Service workers:** every app fetched both `/sw.js` (the wrapper's) and `/app-sw.js` (the frame's), so Safari let the frame on the second, same-site origin register its own worker. Whether it controls the frame is in [Q3](q3-iphone.md).
+- **Vendored Chart.js:** the server served budget-tracker-grok's vendored files 26 times, from the frame's origin (`/__vendor/`), across Q2, Q3 and the storage checks (12 Dec, 18:14 to 18:42 UTC).
+- **Service workers:** every app fetched both `/sw.js` (the wrapper's, whose registration the wrapper logged) and `/app-sw.js` (the frame's). The frame's registration is not logged, but the fetch of `/app-sw.js` shows the frame on the second, same-site origin called `register()`. Whether its worker installed and controls the frame is in [Q3](q3-iphone.md) (suggested by the offline open, not confirmed).
 - **CSP reports:** none from any app. The app CSP has `report-uri /csp-report`, so a violation in a frame would have been reported to the server.
 - **Outside requests:** none seen. On the Tailscale path only test names reach the spike's resolver, which saw 0 names outside the test domains, so it cannot show outside lookups (see the [guide](../iphone.md#what-the-resolver-sees-on-the-tailscale-path)). "None" therefore rests on the absence of CSP reports, and on nothing looking broken, not on DNS.
 - **Console errors** were not read (no Web Inspector).
