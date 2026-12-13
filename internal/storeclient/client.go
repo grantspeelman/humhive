@@ -69,8 +69,8 @@ func (c *Client) Deploy(ctx context.Context, html []byte) (mcpserver.App, error)
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	// Writes to a bytes.Buffer don't fail.
-	form.WriteField("operations", `{"query":`+quote(deployMutation)+`,"variables":{"file":null}}`)
-	form.WriteField("map", `{"0":["variables.file"]}`)
+	form.WriteField("operations", encode(request{Query: deployMutation, Variables: map[string]any{"file": nil}}))
+	form.WriteField("map", encode(map[string][]string{"0": {"variables.file"}}))
 	part := textproto.MIMEHeader{}
 	part.Set("Content-Disposition", `form-data; name="0"; filename="app.html"`)
 	part.Set("Content-Type", "text/html; charset=utf-8")
@@ -95,7 +95,7 @@ func (c *Client) Apps(ctx context.Context) ([]mcpserver.App, error) {
 	var data struct {
 		Apps []mcpserver.App `json:"apps"`
 	}
-	err := c.do(ctx, "application/json", strings.NewReader(`{"query":`+quote(appsQuery)+`}`), &data)
+	err := c.do(ctx, "application/json", strings.NewReader(encode(request{Query: appsQuery})), &data)
 	return data.Apps, err
 }
 
@@ -152,8 +152,14 @@ func (c *Client) callFailed(ctx context.Context, err error) error {
 	return fmt.Errorf("the Humhive store isn't running at %s (%v): ask the user to start it with `humhive serve`, then try again", c.url, err)
 }
 
-// quote returns s as a JSON string.
-func quote(s string) string {
-	b, _ := json.Marshal(s)
+// request is a GraphQL request body.
+type request struct {
+	Query     string         `json:"query"`
+	Variables map[string]any `json:"variables,omitempty"`
+}
+
+// encode returns v as JSON. It's only given values that always encode.
+func encode(v any) string {
+	b, _ := json.Marshal(v)
 	return string(b)
 }
