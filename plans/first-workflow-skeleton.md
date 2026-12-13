@@ -71,6 +71,7 @@ The store page lists the apps throughout.
 | D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
 | D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
 | D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
+| D18 | MCP library and layout for `humhive mcp` | The official Go SDK, `github.com/modelcontextprotocol/go-sdk` v1.9.1, over stdio. It finds the store through `--store`, then `HUMHIVE_URL`, defaulting to `http://127.0.0.1:4747`. `internal/mcpserver` holds the server, its instructions and tools, and a `Store` port (deploy, list); its real adapter, `internal/storeclient`, is a GraphQL client of the running store, and `fake.StoreAPI` is its fake. `deploy_app` takes an absolute path to a regular `.html` or `.htm` file up to 8 MiB (under the store's 10 MiB request limit). No godog scenario: the MCP is an adapter, covered by unit tests and a stdio test against the real store | mark3labs/mcp-go; calling the core directly | Delegated |
 
 ### Starting S1
 
@@ -139,7 +140,7 @@ The store page lists the apps throughout.
     - on the host, not in the sandbox: `humhive serve`, then a GraphQL multipart upload with `curl`, returns a link that opens the app in the laptop's browser;
     - the CI `ci` check is green.
   - Depends on: none. Rests on [A2].
-- [ ] **S2: Claude Code deploys an app**
+- [x] **S2: Claude Code deploys an app**
   - Aim:
     - `humhive mcp` is a stdio MCP server with `deploy_app` (taking a path, D11) and `list_apps`. It calls the store's GraphQL API on `localhost`.
     - Its server instructions tell Claude to build a single HTML file, write it to disk and deploy it by path.
@@ -238,7 +239,7 @@ The store page lists the apps throughout.
 
 ## Later slices (agreed out of scope for this plan)
 
-- **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which BRAINSTORM currently defers.
+- **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which BRAINSTORM currently defers. Claude desktop runs the same stdio `humhive mcp`; it will need an inline `html` argument besides `path`, as it can't write files out of the box, and an install route: a config entry or an `.mcpb` Desktop Extension.
 - **iPhone storage:** make the app frame's data last on iPhone once the wrapper and frame return ([storage result](../docs/spikes/results/storage-iphone.md)). The candidates are:
   - the wrapper keeps the data;
   - the Storage Access API;
@@ -259,7 +260,7 @@ The store page lists the apps throughout.
 
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
-| Can the stdio MCP transport reach 100% coverage in practice? (For the tsnet adapter, S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S2 | – |
+| Can the tsnet adapter reach 100% coverage in practice? (S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S4 | – |
 | Which Flutter version and GraphQL codegen package? | They get pinned in `mise.toml` and the Flutter project | Delegated to S6a | S6a |
 
 ## Change log
@@ -270,3 +271,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
 - 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox
 - 13 Dec 2026: Spike S3 done (tsnet)
+- 13 Dec 2026: S2 built: `humhive mcp` (D18). The stdio MCP transport reached 100% coverage, so it needs no exception. The manual check passed: Claude Code built a todo app, deployed it and returned a link that opens

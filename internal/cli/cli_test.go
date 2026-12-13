@@ -35,13 +35,13 @@ func TestUsage(t *testing.T) {
 	for _, tt := range tests {
 		var stdout, stderr bytes.Buffer
 
-		code := Run(t.Context(), tt.args, env(nil), &stdout, &stderr)
+		code := Run(t.Context(), tt.args, env(nil), nil, &stdout, &stderr)
 
 		out := stderr.String()
 		if tt.toStdout {
 			out = stdout.String()
 		}
-		if code != tt.code || !strings.Contains(out, "humhive serve") {
+		if code != tt.code || !strings.Contains(out, "humhive serve") || !strings.Contains(out, "humhive mcp") {
 			t.Errorf("humhive %q: exit %d, stdout %q, stderr %q; want exit %d and the usage", tt.args, code, &stdout, &stderr, tt.code)
 		}
 	}
@@ -60,7 +60,7 @@ func TestServeFlags(t *testing.T) {
 	for _, tt := range tests {
 		var stderr bytes.Buffer
 
-		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(nil), io.Discard, &stderr)
+		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(nil), nil, io.Discard, &stderr)
 
 		if code != tt.code || !strings.Contains(stderr.String(), tt.want) {
 			t.Errorf("serve %q: exit %d, stderr %q; want exit %d and %q", tt.args, code, &stderr, tt.code, tt.want)
@@ -76,7 +76,7 @@ func TestServeOnlyListensOnLoopback(t *testing.T) {
 	} {
 		var stderr bytes.Buffer
 
-		code := Run(t.Context(), []string{"serve", "--listen", addr}, env(nil), io.Discard, &stderr)
+		code := Run(t.Context(), []string{"serve", "--listen", addr}, env(nil), nil, io.Discard, &stderr)
 
 		if code != 2 || !strings.Contains(stderr.String(), "only listens on this machine") {
 			t.Errorf("serve --listen %s: exit %d, stderr %q; want 2 and the loopback error", addr, code, &stderr)
@@ -84,7 +84,7 @@ func TestServeOnlyListensOnLoopback(t *testing.T) {
 	}
 
 	var stderr bytes.Buffer
-	if code := Run(t.Context(), []string{"serve", "--listen", "4747"}, env(nil), io.Discard, &stderr); code != 2 ||
+	if code := Run(t.Context(), []string{"serve", "--listen", "4747"}, env(nil), nil, io.Discard, &stderr); code != 2 ||
 		!strings.Contains(stderr.String(), "missing port") {
 		t.Errorf("serve --listen 4747: exit %d, stderr %q; want 2 and the address error", code, &stderr)
 	}
@@ -150,7 +150,7 @@ func TestServeFailures(t *testing.T) {
 	for _, tt := range tests {
 		var stderr bytes.Buffer
 
-		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(tt.vars), io.Discard, &stderr)
+		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(tt.vars), nil, io.Discard, &stderr)
 
 		if code != 1 || !strings.Contains(stderr.String(), tt.want) {
 			t.Errorf("%s: exit %d, stderr %q; want exit 1 and %q", tt.name, code, &stderr, tt.want)
@@ -174,7 +174,7 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	stderr := syncBuffer{make(chan string, 10)}
 	done := make(chan int)
 	go func() {
-		done <- Run(ctx, []string{"serve", "--listen", "127.0.0.1:0"}, env(map[string]string{"XDG_DATA_HOME": data}), io.Discard, stderr)
+		done <- Run(ctx, []string{"serve", "--listen", "127.0.0.1:0"}, env(map[string]string{"XDG_DATA_HOME": data}), nil, io.Discard, stderr)
 	}()
 
 	var line string

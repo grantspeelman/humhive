@@ -1,0 +1,75 @@
+package main
+
+import (
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/web"
+)
+
+// runMain is set in the environment of a copy of this test binary that
+// should run main (as the humhive command) instead of the tests.
+const runMain = "HUMHIVE_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runMain) == "1" {
+		// os.Args are the command's, as for the real binary.
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// TestClaudeCodeDeploysThroughHumhiveMCP starts `humhive mcp` as its own
+// process, the way Claude Code does after `claude mcp add humhive --
+// humhive mcp`, and talks MCP to it over the process's stdin and stdout.
+func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
+	db, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
+	store := httptest.NewServer(web.NewHandler(service, "http://localhost:4747"))
+	defer store.Close()
+
+	cmd := exec.Command(os.Args[0], "mcp")
+	cmd.Env = append(os.Environ(), runMain+"=1", "HUMHIVE_URL="+store.URL)
+	cmd.Stderr = os.Stderr
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "claude-code"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	path := filepath.Join(t.TempDir(), "todo.html")
+	if err := os.WriteFile(path, []byte("<title>Todo list</title><p>hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at http://localhost:4747/apps/todo-list/`},
+		{"list_apps", nil, `- "Todo list" (slug todo-list): http://localhost:4747/apps/todo-list/`},
+	} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: step.tool, Arguments: step.args})
+		if err != nil {
+			t.Fatalf("%s: %v", step.tool, err)
+		}
+		if text := res.Content[0].(*mcp.TextContent).Text; res.IsError || !strings.Contains(text, step.want) {
+			t.Errorf("%s = %q (error %v), want %q", step.tool, text, res.IsError, step.want)
+		}
+	}
+}
