@@ -16,7 +16,7 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// iconSizes are the icon sizes, in pixels, an app has (D18).
+// iconSizes are the icon sizes, in pixels, an app has (D19).
 var iconSizes = []int{192, 512}
 
 // iconPalette are the icons' background colours, all dark enough for white
