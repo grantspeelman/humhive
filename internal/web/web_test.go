@@ -1,0 +1,203 @@
+package web
+
+import (
+	"bytes"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/sqlite"
+)
+
+const appsQuery = `{"query":"{ apps { slug } }"}`
+
+func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
+	t.Helper()
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}), store
+}
+
+func newHandler(t *testing.T) (http.Handler, *core.Service) {
+	t.Helper()
+	service, _ := newStore(t)
+	return NewHandler(service, "http://localhost:4747"), service
+}
+
+func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func apiRequest(host string, header bool) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(appsQuery))
+	r.Host = host
+	r.Header.Set("Content-Type", "application/json")
+	if header {
+		r.Header.Set("X-Humhive", "1")
+	}
+	return r
+}
+
+func TestAllowedHosts(t *testing.T) {
+	for _, host := range []string{"localhost", "localhost:4747", "LocalHost:4747", "127.0.0.1", "127.0.0.1:4747", "127.0.0.1:9999"} {
+		if !allowedHost(host) {
+			t.Errorf("allowedHost(%q) = false, want true", host)
+		}
+	}
+	for _, host := range []string{
+		"", "evil.example", "evil.example:4747", "localhost.evil.example", "127.0.0.1.nip.io:4747",
+		"[::1]:4747", "0.0.0.0:4747", "192.168.1.10:4747", "humhive.tailnet.ts.net",
+	} {
+		if allowedHost(host) {
+			t.Errorf("allowedHost(%q) = true, want false", host)
+		}
+	}
+}
+
+func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
+	h, _ := newHandler(t)
+	for _, host := range []string{"localhost", "localhost:4747", "127.0.0.1", "127.0.0.1:4747"} {
+		w := serve(h, apiRequest(host, true))
+
+		if w.Code != http.StatusOK || w.Body.String() != `{"data":{"apps":[]}}` {
+			t.Errorf("Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
+		}
+	}
+}
+
+func TestAPIRejectsOtherHosts(t *testing.T) {
+	h, _ := newHandler(t)
+	for _, host := range []string{"evil.example", "evil.example:4747", "attacker.test:4747"} {
+		w := serve(h, apiRequest(host, true))
+
+		if w.Code != http.StatusMisdirectedRequest {
+			t.Errorf("Host %q: %d, want 421", host, w.Code)
+		}
+	}
+}
+
+func TestAPIRejectsAMissingOrWrongHeader(t *testing.T) {
+	h, _ := newHandler(t)
+	wrong := apiRequest("localhost:4747", false)
+	wrong.Header.Set("X-Humhive", "yes")
+
+	for name, r := range map[string]*http.Request{
+		"missing": apiRequest("localhost:4747", false),
+		"wrong":   wrong,
+	} {
+		w := serve(h, r)
+
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "X-Humhive: 1") {
+			t.Errorf("%s header: %d %q, want 403 naming the header", name, w.Code, w.Body)
+		}
+	}
+}
+
+// What a cross-site form could send: a multipart upload without the header.
+func TestUploadWithoutTheHeaderIsRejected(t *testing.T) {
+	h, service := newHandler(t)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("operations", `{"query":"mutation($f: Upload!) { deployApp(file: $f) { slug } }","variables":{"f":null}}`)
+	mw.WriteField("map", `{"0":["variables.f"]}`)
+	part, _ := mw.CreateFormFile("0", "app.html")
+	io.WriteString(part, "<title>Sneaky</title>")
+	mw.Close()
+	r := httptest.NewRequest(http.MethodPost, "/graphql", &body)
+	r.Host = "localhost:4747"
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+
+	w := serve(h, r)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("upload without the header: %d, want 403", w.Code)
+	}
+	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
+		t.Errorf("the upload added %+v", apps)
+	}
+}
+
+func TestAppsGetTheHostCheckToo(t *testing.T) {
+	h, service := newHandler(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
+	r.Host = "evil.example"
+
+	if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("app with Host evil.example: %d, want 421", w.Code)
+	}
+}
+
+func TestServesAnApp(t *testing.T) {
+	h, service := newHandler(t)
+	doc := "<!doctype html><title>Todo</title><h1>Todo</h1>"
+	if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
+	r.Host = "localhost:4747"
+
+	w := serve(h, r)
+
+	if w.Code != http.StatusOK || w.Body.String() != doc {
+		t.Errorf("GET /apps/todo/ = %d %q, want 200 and the app", w.Code, w.Body)
+	}
+	for k, want := range map[string]string{
+		"Content-Type":           "text/html; charset=utf-8",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "no-cache",
+	} {
+		if got := w.Header().Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestAppWithoutTheSlashRedirects(t *testing.T) {
+	h, _ := newHandler(t)
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo", nil)
+	r.Host = "localhost"
+
+	w := serve(h, r)
+
+	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/apps/todo/" {
+		t.Errorf("GET /apps/todo = %d to %q, want 301 to /apps/todo/", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestNotFound(t *testing.T) {
+	h, _ := newHandler(t)
+	for _, path := range []string{"/apps/nope/", "/apps/nope/other.js", "/", "/apps/"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost"
+
+		if w := serve(h, r); w.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, w.Code)
+		}
+	}
+}
+
+func TestAppStoreFailureIs500(t *testing.T) {
+	service, store := newStore(t)
+	h := NewHandler(service, "http://localhost:4747")
+	store.Close()
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
+	r.Host = "localhost"
+
+	if w := serve(h, r); w.Code != http.StatusInternalServerError {
+		t.Errorf("GET with a closed store = %d, want 500", w.Code)
+	}
+}

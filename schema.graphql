@@ -1,0 +1,31 @@
+# Humhive's API: the one contract for every client (the MCP server, the
+# store page). gqlgen generates the Go side from this file (see gqlgen.yml);
+# run `go generate ./...` after changing it.
+
+"A file sent with the GraphQL multipart request spec."
+scalar Upload
+
+type Query {
+  "Every app in the store, oldest first."
+  apps: [App!]!
+}
+
+type Mutation {
+  """
+  Adds a new app from one HTML file. The app's name is the file's <title>, and
+  its slug (the last part of its address) comes from that name, with -2, -3
+  and so on added when another app already has it. HTML without a <title> is
+  rejected.
+  """
+  deployApp(file: Upload!): App!
+}
+
+"An app in the store."
+type App {
+  "The app's short name in its address, unique in the store."
+  slug: String!
+  "The app's name, from its <title>."
+  name: String!
+  "Where the app opens."
+  link: String!
+}
