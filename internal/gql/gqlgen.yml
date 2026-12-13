@@ -25,7 +25,7 @@ resolver:
   filename_template: "{name}.resolvers.go"
 
 # The domain's own App type, so there's no copy to keep in step. Its link
-# depends on the store's address, so a resolver builds it.
+# depends on the store's name on the tailnet, so a resolver asks the core.
 models:
   App:
     model: github.com/grantspeelman/humhive/internal/core.App

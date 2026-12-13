@@ -56,7 +56,7 @@ type ComplexityRoot struct {
 // region    ************************** generated!.gotpl **************************
 
 type AppResolver interface {
-	Link(ctx context.Context, obj *core.App) (string, error)
+	Link(ctx context.Context, obj *core.App) (*string, error)
 }
 type MutationResolver interface {
 	DeployApp(ctx context.Context, file graphql.Upload) (*core.App, error)
@@ -233,8 +233,12 @@ type App {
   slug: String!
   "The app's name, from its <title>."
   name: String!
-  "Where the app opens."
-  link: String!
+  """
+  Where the app opens, on the owner's tailnet:
+  https://humhive.<tailnet>.ts.net/apps/<slug>/. Null until the store has
+  joined the tailnet (its owner hasn't logged in to Tailscale yet).
+  """
+  link: String
 }
 `, BuiltIn: false},
 }
@@ -532,11 +536,11 @@ func (ec *executionContext) _App_link(ctx context.Context, field graphql.Collect
 			return ec.Resolvers.App().Link(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_App_link(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -1799,7 +1803,7 @@ func (ec *executionContext) _App(ctx context.Context, sel ast.SelectionSet, obj 
 			}
 		case "link":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._App_link(ctx, field, obj)
 				})

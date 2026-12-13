@@ -10,12 +10,16 @@ import (
 
 // StoreAPI is the fake mcpserver.Store, the store as `humhive mcp` sees it.
 // Each deployed app is named "App 1", "App 2", ... with the slug app-1,
-// app-2, ... at http://localhost:4747/apps/<slug>/. While Err is set, every
-// call fails with it. The zero value is an empty store.
+// app-2, ... at https://humhive.tail-test.ts.net/apps/<slug>/ (TailnetDomain).
+// While Err is set, every call fails with it. The zero value is an empty
+// store that has joined the tailnet.
 type StoreAPI struct {
 	mu sync.Mutex
 	// Err, when set, is what every call returns.
 	Err error
+	// NotJoined, when set, makes the store one that hasn't joined the
+	// tailnet yet, so its apps have no link.
+	NotJoined bool
 	// Deployed holds each deployed HTML file, in order.
 	Deployed [][]byte
 	apps     []mcpserver.App
@@ -35,10 +39,9 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte) (mcpserver.App, error)
 	app := mcpserver.App{
 		Slug: fmt.Sprintf("app-%d", n),
 		Name: fmt.Sprintf("App %d", n),
-		Link: fmt.Sprintf("http://localhost:4747/apps/app-%d/", n),
 	}
 	s.apps = append(s.apps, app)
-	return app, nil
+	return s.linked(app), nil
 }
 
 // Apps lists the deployed apps, oldest first, or returns Err.
@@ -48,5 +51,18 @@ func (s *StoreAPI) Apps(context.Context) ([]mcpserver.App, error) {
 	if s.Err != nil {
 		return nil, s.Err
 	}
-	return append([]mcpserver.App(nil), s.apps...), nil
+	apps := make([]mcpserver.App, len(s.apps))
+	for i, app := range s.apps {
+		apps[i] = s.linked(app)
+	}
+	return apps, nil
+}
+
+// linked returns app with its link, or without one while the store hasn't
+// joined the tailnet.
+func (s *StoreAPI) linked(app mcpserver.App) mcpserver.App {
+	if !s.NotJoined {
+		app.Link = "https://" + TailnetDomain + "/apps/" + app.Slug + "/"
+	}
+	return app
 }

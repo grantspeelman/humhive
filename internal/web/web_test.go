@@ -25,13 +25,14 @@ func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}), store
+	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
+		fake.NewTailnet(fake.TailnetDomain)), store
 }
 
 func newHandler(t *testing.T) (http.Handler, *core.Service) {
 	t.Helper()
 	service, _ := newStore(t)
-	return NewHandler(service, "http://localhost:4747"), service
+	return NewHandler(service), service
 }
 
 func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
@@ -50,18 +51,31 @@ func apiRequest(host string, header bool) *http.Request {
 	return r
 }
 
+const domain = "humhive.tail-test.ts.net"
+
 func TestAllowedHosts(t *testing.T) {
-	for _, host := range []string{"localhost", "localhost:4747", "LocalHost:4747", "127.0.0.1", "127.0.0.1:4747", "127.0.0.1:9999"} {
-		if !allowedHost(host) {
-			t.Errorf("allowedHost(%q) = false, want true", host)
+	for _, host := range []string{
+		"localhost", "localhost:4747", "LocalHost:4747", "127.0.0.1", "127.0.0.1:4747", "127.0.0.1:9999",
+		domain, domain + ":443", "HumHive.Tail-Test.ts.net",
+	} {
+		if !allowedHost(host, domain) {
+			t.Errorf("allowedHost(%q, %q) = false, want true", host, domain)
 		}
 	}
 	for _, host := range []string{
 		"", "evil.example", "evil.example:4747", "localhost.evil.example", "127.0.0.1.nip.io:4747",
-		"[::1]:4747", "0.0.0.0:4747", "192.168.1.10:4747", "humhive.tailnet.ts.net",
+		"[::1]:4747", "0.0.0.0:4747", "192.168.1.10:4747", "humhive.other.ts.net", "humhive",
+		domain + ".evil.example", "evil." + domain, domain + ".", ":443",
 	} {
-		if allowedHost(host) {
-			t.Errorf("allowedHost(%q) = true, want false", host)
+		if allowedHost(host, domain) {
+			t.Errorf("allowedHost(%q, %q) = true, want false", host, domain)
+		}
+	}
+	// Before the store has joined the tailnet it has no name there, and an
+	// empty Host mustn't match it.
+	for _, host := range []string{"", ":443", domain} {
+		if allowedHost(host, "") {
+			t.Errorf("allowedHost(%q, \"\") = true, want false", host)
 		}
 	}
 }
@@ -74,6 +88,40 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 		if w.Code != http.StatusOK || w.Body.String() != `{"data":{"apps":[]}}` {
 			t.Errorf("Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
 		}
+	}
+}
+
+// The store's name on the tailnet is a Host it answers to, with or without
+// the port, once it has joined (S4).
+func TestAPIAndAppsAcceptTheTailnetName(t *testing.T) {
+	h, service := newHandler(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{domain, domain + ":443"} {
+		if w := serve(h, apiRequest(host, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
+			t.Errorf("API with Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
+		}
+		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/apps/todo/", nil)
+		if w := serve(h, r); w.Code != http.StatusOK {
+			t.Errorf("GET https://%s/apps/todo/ = %d, want 200", host, w.Code)
+		}
+	}
+}
+
+func TestTheTailnetNameIsRejectedBeforeJoining(t *testing.T) {
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	h := NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet("")))
+
+	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("Host %q before joining: %d, want 421", domain, w.Code)
+	}
+	if w := serve(h, apiRequest("localhost:4747", true)); w.Code != http.StatusOK {
+		t.Errorf("Host localhost:4747 before joining: %d, want 200", w.Code)
 	}
 }
 
@@ -267,7 +315,7 @@ func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
 
 func TestStoreFailureIs500(t *testing.T) {
 	service, store := newStore(t)
-	h := NewHandler(service, "http://localhost:4747")
+	h := NewHandler(service)
 	store.Close()
 	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)

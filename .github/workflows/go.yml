@@ -36,6 +36,20 @@ jobs:
           install_args: go ruby
           cache: false
 
+      # Go's build cache and module cache. tailscale.com (tsnet) makes a cold
+      # build and test take minutes; a warm one takes seconds. The key moves
+      # with go.sum and the Go version; an older cache is restored when it
+      # does, and Go rebuilds only what changed.
+      - name: Cache Go builds and modules
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
       # Modules come from proxy.golang.org, checked against go.sum.
       - name: Build
         run: go build -o bin/humhive ./cmd/humhive

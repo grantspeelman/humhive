@@ -39,8 +39,9 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
-	store := httptest.NewServer(web.NewHandler(service, "http://localhost:4747"))
+	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
+		fake.NewTailnet(fake.TailnetDomain))
+	store := httptest.NewServer(web.NewHandler(service))
 	defer store.Close()
 
 	cmd := exec.Command(os.Args[0], "mcp")
@@ -61,8 +62,8 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at http://localhost:4747/apps/todo-list/`},
-		{"list_apps", nil, `- "Todo list" (slug todo-list): http://localhost:4747/apps/todo-list/`},
+		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at https://humhive.tail-test.ts.net/apps/todo-list/ `},
+		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/`},
 	} {
 		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: step.tool, Arguments: step.args})
 		if err != nil {

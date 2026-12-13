@@ -9,7 +9,7 @@ import 'package:humhive/src/store_page.dart';
 Query$Apps$apps app(String slug, String name) => Query$Apps$apps(
   slug: slug,
   name: name,
-  link: 'http://localhost:4747/apps/$slug/',
+  link: 'https://humhive.tail-test.ts.net/apps/$slug/',
 );
 
 /// An [AppsSource] that answers each call with the next completer's future,

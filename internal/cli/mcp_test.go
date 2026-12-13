@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -17,12 +18,14 @@ import (
 
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/qrcode"
 	"github.com/grantspeelman/humhive/internal/sqlite"
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
-// startStore runs the real store (its HTTP handler over in-memory SQLite)
-// and returns its URL, which its links start with too.
+// startStore runs the real store (its HTTP handler over in-memory SQLite, on
+// a fake tailnet it has joined as fake.TailnetDomain) and returns its local
+// URL. Its links are on the tailnet.
 func startStore(t *testing.T) string {
 	t.Helper()
 	db, err := sqlite.Memory(t.Context())
@@ -30,13 +33,14 @@ func startStore(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
+	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
+		fake.NewTailnet(fake.TailnetDomain))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	url := "http://" + ln.Addr().String()
-	srv := httptest.NewUnstartedServer(web.NewHandler(service, url))
+	srv := httptest.NewUnstartedServer(web.NewHandler(service))
 	srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
@@ -91,8 +95,8 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 		t.Errorf("instructions = %q, want how to deploy", got)
 	}
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
-	link := store + "/apps/todo-list/"
-	if isErr || text != `Deployed "Todo list" (slug todo-list). It opens at `+link {
+	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
+	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). It opens at `+link+" ") {
 		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
 	}
 	text, isErr = callTool(t, cs, "list_apps", nil)
@@ -113,6 +117,48 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("humhive mcp didn't stop when stdin closed")
+	}
+}
+
+// The S4 done check: deploy_app's reply has the app's ts.net link and a QR
+// code of it, and the store answers at that name, with or without the port.
+func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
+	store := startStore(t)
+	cs, _, _ := startMCP(t, []string{"--store", store}, nil)
+	defer cs.Close()
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "deploy_app",
+		Arguments: map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := "https://humhive.tail-test.ts.net/apps/todo-list/"
+	code, err := qrcode.Terminal(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("deploy_app = %+v, want the message and the QR code", res.Content)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "It opens at "+link+" ") || strings.Contains(text, "localhost") {
+		t.Errorf("deploy_app's message = %q, want the ts.net link only", text)
+	}
+	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
+		t.Errorf("deploy_app's QR code =\n%s\nwant the link's:\n%s", got, code)
+	}
+	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
+		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "<title>Todo list</title>") {
+			t.Errorf("GET the app with Host %s = %d %q, want the app", host, resp.StatusCode, body)
+		}
 	}
 }
 

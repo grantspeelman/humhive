@@ -16,8 +16,13 @@ import (
 )
 
 // Link is the resolver for the link field.
-func (r *appResolver) Link(ctx context.Context, obj *core.App) (string, error) {
-	return r.baseURL + "/apps/" + obj.Slug + "/", nil
+func (r *appResolver) Link(ctx context.Context, obj *core.App) (*string, error) {
+	link := r.service.Link(obj.Slug)
+	if link == "" {
+		// The store hasn't joined the tailnet yet, so there's no link (D13).
+		return nil, nil
+	}
+	return &link, nil
 }
 
 // DeployApp is the resolver for the deployApp field.

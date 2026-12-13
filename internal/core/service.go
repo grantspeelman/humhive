@@ -8,14 +8,15 @@ import (
 
 // Service is what the store does, for every client (GraphQL today).
 type Service struct {
-	store Store
-	clock Clock
-	ids   IDs
+	store   Store
+	clock   Clock
+	ids     IDs
+	tailnet Tailnet
 }
 
 // NewService returns a Service using the given ports.
-func NewService(store Store, clock Clock, ids IDs) *Service {
-	return &Service{store: store, clock: clock, ids: ids}
+func NewService(store Store, clock Clock, ids IDs, tailnet Tailnet) *Service {
+	return &Service{store: store, clock: clock, ids: ids, tailnet: tailnet}
 }
 
 // Deploy adds a new app from its HTML. The name is the HTML's <title>
@@ -86,4 +87,22 @@ func (s *Service) Icon(ctx context.Context, slug string, size int) ([]byte, erro
 		return nil, err
 	}
 	return icon(app.Slug, size), nil
+}
+
+// Domain returns the store's name on the tailnet, like
+// humhive.tail1234.ts.net, or "" until the store has joined it.
+func (s *Service) Domain() string {
+	return s.tailnet.Domain()
+}
+
+// Link returns where the app with the slug opens: on the tailnet, at
+// https://<domain>/apps/<slug>/ (D13). Until the store has joined the
+// tailnet there's no link to give, so it returns "". It doesn't check that
+// the app exists.
+func (s *Service) Link(slug string) string {
+	domain := s.tailnet.Domain()
+	if domain == "" {
+		return ""
+	}
+	return "https://" + domain + "/apps/" + slug + "/"
 }
