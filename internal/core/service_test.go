@@ -36,17 +36,43 @@ func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The HTML links to the app's manifest and icon, for the Home Screen.
-	stored := []byte(`<html><head><link rel="manifest" href="manifest.webmanifest">` +
-		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo list</title></head><h1>Todo</h1>`)
-	want := core.App{ID: "id-1", Slug: "todo-list", Name: "Todo list", HTML: stored, CreatedAt: now}
+	// The HTML is stored as uploaded.
+	want := core.App{ID: "id-1", Slug: "todo-list", Name: "Todo list", HTML: doc, CreatedAt: now}
 	if app.ID != want.ID || app.Slug != want.Slug || app.Name != want.Name ||
 		string(app.HTML) != string(want.HTML) || !app.CreatedAt.Equal(want.CreatedAt) {
 		t.Errorf("Deploy() = %+v, want %+v", app, want)
 	}
 	got, err := service.App(t.Context(), "todo-list")
-	if err != nil || string(got.HTML) != string(stored) {
-		t.Errorf("App(todo-list) = %q, %v; want the deployed HTML", got.HTML, err)
+	if err != nil || string(got.HTML) != string(doc) {
+		t.Errorf("App(todo-list) = %q, %v; want the HTML as uploaded", got.HTML, err)
+	}
+}
+
+func TestPageLinksTheManifestAndIcon(t *testing.T) {
+	service, _ := newService(t)
+	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
+	if _, err := service.Deploy(t.Context(), doc); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := service.Page(t.Context(), "todo-list")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The page links to the app's manifest and icon, for the Home Screen.
+	want := `<html><head><link rel="manifest" href="manifest.webmanifest">` +
+		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo list</title></head><h1>Todo</h1>`
+	if string(page) != want {
+		t.Errorf("Page(todo-list) = %q, want %q", page, want)
+	}
+	// The stored HTML stays as uploaded, so nothing is injected twice.
+	app, err := service.App(t.Context(), "todo-list")
+	if err != nil || string(app.HTML) != string(doc) {
+		t.Errorf("App(todo-list).HTML = %q, %v; want the HTML as uploaded", app.HTML, err)
+	}
+	if again, err := service.Page(t.Context(), "todo-list"); err != nil || string(again) != want {
+		t.Errorf("Page(todo-list) again = %q, %v; want %q", again, err, want)
 	}
 }
 
@@ -160,9 +186,12 @@ func TestManifest(t *testing.T) {
 	}
 }
 
-func TestManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
+func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
 	service, _ := newService(t)
 
+	if _, err := service.Page(t.Context(), "nope"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Page(nope) error = %v, want ErrNotFound", err)
+	}
 	if _, err := service.Manifest(t.Context(), "nope"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Manifest(nope) error = %v, want ErrNotFound", err)
 	}

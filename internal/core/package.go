@@ -7,11 +7,13 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/text/unicode/norm"
 )
 
-// homeScreenTags are the tags injected into every app's HTML at deploy, so
-// a phone can add it to the Home Screen with its own name and icon (D4).
-// The addresses are relative, so they resolve under /apps/<slug>/.
+// homeScreenTags are the tags injected into every app's page when it's
+// served, so a phone can add it to the Home Screen with its own name and
+// icon (D4). The addresses are relative, so they resolve under
+// /apps/<slug>/.
 const homeScreenTags = `<link rel="manifest" href="manifest.webmanifest">` +
 	`<link rel="apple-touch-icon" href="icon-192.png">`
 
@@ -22,6 +24,9 @@ const maxShortName = 12
 // injectHomeScreenTags returns a copy of doc with homeScreenTags right after
 // its <head> tag or, without one, where the head would start: before the
 // first tag other than <html>. Everything else is left as it was.
+//
+// The hrefs are relative to the page, so an app with its own <base href>
+// would point them elsewhere. That's rare in single-file apps, and accepted.
 func injectHomeScreenTags(doc []byte) []byte {
 	at := headStart(doc)
 	out := make([]byte, 0, len(doc)+len(homeScreenTags))
@@ -59,8 +64,10 @@ func headStart(doc []byte) int {
 }
 
 // shortName is the name cut to maxShortName characters, without a space
-// left at the end by the cut (D15).
+// left at the end by the cut (D15). The name is NFC-normalised first, so an
+// accent written as a separate combining mark counts with its letter.
 func shortName(name string) string {
+	name = norm.NFC.String(name)
 	r := []rune(name)
 	if len(r) <= maxShortName {
 		return name
@@ -83,13 +90,14 @@ type manifest struct {
 
 // manifestIcon is one of a manifest's icons.
 type manifestIcon struct {
-	Src     string `json:"src"`
-	Sizes   string `json:"sizes"`
-	Type    string `json:"type"`
-	Purpose string `json:"purpose"`
+	Src   string `json:"src"`
+	Sizes string `json:"sizes"`
+	Type  string `json:"type"`
 }
 
-// appManifest returns the web manifest of the app, as JSON.
+// appManifest returns the web manifest of the app, as JSON. The icons'
+// addresses are relative, so they resolve against the manifest's own,
+// /apps/<slug>/manifest.webmanifest.
 func appManifest(app App) []byte {
 	path := "/apps/" + app.Slug + "/"
 	color := hexColor(iconColor(app.Slug))
@@ -106,10 +114,9 @@ func appManifest(app App) []byte {
 	for _, size := range iconSizes {
 		s := strconv.Itoa(size)
 		m.Icons = append(m.Icons, manifestIcon{
-			Src:     path + "icon-" + s + ".png",
-			Sizes:   s + "x" + s,
-			Type:    "image/png",
-			Purpose: "any",
+			Src:   "icon-" + s + ".png",
+			Sizes: s + "x" + s,
+			Type:  "image/png",
 		})
 	}
 	// A struct of strings can't fail to encode.

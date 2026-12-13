@@ -66,6 +66,9 @@ func TestShortName(t *testing.T) {
 		{"characters, not bytes", "Café crème brûlée", "Café crème b"},
 		{"emoji count as one", "🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝", "🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝🐝"},
 		{"no space left at the end", "Weekly meal planner", "Weekly meal"},
+		// "Café crème b" with each accent as a separate combining mark: 14
+		// runes before normalising, 12 after, so the é stays whole.
+		{"decomposed accents", "Cafe\u0301 cre\u0300me brûlée", "Café crème b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,8 +96,8 @@ func TestAppManifest(t *testing.T) {
 		BackgroundColor: color,
 		ThemeColor:      color,
 		Icons: []manifestIcon{
-			{Src: "/apps/budget/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
-			{Src: "/apps/budget/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
+			{Src: "icon-192.png", Sizes: "192x192", Type: "image/png"},
+			{Src: "icon-512.png", Sizes: "512x512", Type: "image/png"},
 		},
 	}
 	if !reflect.DeepEqual(m, want) {

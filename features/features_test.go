@@ -168,8 +168,8 @@ type manifest struct {
 	} `json:"icons"`
 }
 
-// get fetches an address from the store, failing on anything but 200 or a
-// different Content-Type.
+// get fetches an address from the store, failing unless it's 200 with that
+// Content-Type.
 func (s *store) get(address *url.URL, contentType string) ([]byte, error) {
 	r := httptest.NewRequest(http.MethodGet, address.Path, nil)
 	r.Host = address.Host

@@ -149,18 +149,19 @@ func TestAppsGetTheHostCheckToo(t *testing.T) {
 
 func TestServesAnApp(t *testing.T) {
 	h, service := newHandler(t)
-	app, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>"))
-	if err != nil {
+	if _, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>")); err != nil {
 		t.Fatal(err)
 	}
-	doc := string(app.HTML)
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost:4747"
 
 	w := serve(h, r)
 
-	if w.Code != http.StatusOK || w.Body.String() != doc {
-		t.Errorf("GET /apps/todo/ = %d %q, want 200 and the app", w.Code, w.Body)
+	// The page, with the Home Screen tags injected.
+	want := `<!doctype html><link rel="manifest" href="manifest.webmanifest">` +
+		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo</title><h1>Todo</h1>`
+	if w.Code != http.StatusOK || w.Body.String() != want {
+		t.Errorf("GET /apps/todo/ = %d %q, want 200 and %q", w.Code, w.Body, want)
 	}
 	for k, want := range map[string]string{
 		"Content-Type":           "text/html; charset=utf-8",
@@ -211,12 +212,13 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	}
 
 	for path, want := range map[string]struct {
-		contentType string
-		size        int // of the icon; 0 for the manifest
+		contentType, cacheControl string
+		size                      int // of the icon; 0 for the manifest
 	}{
-		"/apps/todo/manifest.webmanifest": {"application/manifest+json", 0},
-		"/apps/todo/icon-192.png":         {"image/png", 192},
-		"/apps/todo/icon-512.png":         {"image/png", 512},
+		// The manifest follows the app's name; the icons only its slug.
+		"/apps/todo/manifest.webmanifest": {"application/manifest+json", "no-cache", 0},
+		"/apps/todo/icon-192.png":         {"image/png", "public, max-age=604800", 192},
+		"/apps/todo/icon-512.png":         {"image/png", "public, max-age=604800", 512},
 	} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost:4747"
@@ -229,7 +231,7 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 		for k, v := range map[string]string{
 			"Content-Type":           want.contentType,
 			"X-Content-Type-Options": "nosniff",
-			"Cache-Control":          "no-cache",
+			"Cache-Control":          want.cacheControl,
 		} {
 			if got := w.Header().Get(k); got != v {
 				t.Errorf("GET %s: %s = %q, want %q", path, k, got, v)

@@ -20,14 +20,14 @@ func NewService(store Store, clock Clock, ids IDs) *Service {
 
 // Deploy adds a new app from its HTML. The name is the HTML's <title>
 // (ErrNoTitle without one) and the slug comes from the name, made unique
-// with a -2, -3, ... suffix. The stored HTML links to the app's web
-// manifest and icon, so it can be added to a phone's Home Screen (D4).
+// with a -2, -3, ... suffix. The HTML is stored as uploaded; Page adds the
+// Home Screen tags when it's served (D4).
 func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 	name := title(doc)
 	if name == "" {
 		return App{}, ErrNoTitle
 	}
-	app := App{ID: s.ids.NewID(), Name: name, HTML: injectHomeScreenTags(doc), CreatedAt: s.clock.Now()}
+	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now()}
 	base := slugify(name)
 	for n := 1; ; n++ {
 		app.Slug = candidate(base, n)
@@ -46,9 +46,21 @@ func (s *Service) Apps(ctx context.Context) ([]App, error) {
 	return s.store.List(ctx)
 }
 
-// App returns the app with the slug, HTML included, or ErrNotFound.
+// App returns the app with the slug, HTML included as uploaded, or
+// ErrNotFound.
 func (s *Service) App(ctx context.Context, slug string) (App, error) {
 	return s.store.Get(ctx, slug)
+}
+
+// Page returns the page of the app with the slug, as served: its HTML with
+// links to its web manifest and icon, so it can be added to a phone's Home
+// Screen (D4). It returns ErrNotFound for an unknown slug.
+func (s *Service) Page(ctx context.Context, slug string) ([]byte, error) {
+	app, err := s.store.Get(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return injectHomeScreenTags(app.HTML), nil
 }
 
 // Manifest returns the web manifest of the app with the slug, as JSON, or

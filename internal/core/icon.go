@@ -39,7 +39,8 @@ const letterHeight = 0.58
 const capHeight = 0.73
 
 // boldFont is Go Bold, which the icons' letters are drawn in. It's built in
-// and known to parse.
+// and known to parse; a failure would show at the first icon render, and the
+// tests render one.
 var boldFont, _ = opentype.Parse(gobold.TTF)
 
 // iconColor is the app's icon colour: one from iconPalette, picked by a
@@ -74,6 +75,7 @@ func icon(slug string, size int) []byte {
 		DPI:     72,
 		Hinting: font.HintingNone,
 	})
+	defer face.Close()
 	d := &font.Drawer{Dst: img, Src: image.White, Face: face}
 	letter := iconLetter(slug)
 	b, _ := d.BoundString(letter)
