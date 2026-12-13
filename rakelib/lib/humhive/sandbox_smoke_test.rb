@@ -17,6 +17,39 @@ module Humhive
     # Launches both browsers headless; see rakelib/sandbox/launch_chromium.js.
     LAUNCH_CHROMIUM = File.expand_path("../../sandbox/launch_chromium.js", __dir__)
 
+    # The root module's tools (go.mod's tool block), each with arguments that
+    # just print its version: gobco for rake go:cover, gqlgen for go
+    # generate. The spec checks this matches go.mod.
+    GO_TOOLS = [%w[gobco -version], %w[gqlgen version]].freeze
+
+    # The name of each tool in a go.mod's tool block (or single-line tool
+    # directives): the last path element, or the one before a major-version
+    # suffix (github.com/x/tool/v2 is "tool").
+    def self.go_mod_tools(path)
+      tools = []
+      block = false
+      File.foreach(path, chomp: true) do |line|
+        line = line.sub(%r{//.*}, "").strip
+        if line == "tool ("
+          block = true
+        elsif block && line == ")"
+          block = false
+        elsif block && !line.empty?
+          tools << tool_name(line)
+        elsif (single = line.match(/\Atool\s+(\S+)\z/))
+          tools << tool_name(single[1])
+        end
+      end
+      tools
+    end
+
+    def self.tool_name(path)
+      parts = path.split("/")
+      parts.pop if parts.length > 1 && parts.last.match?(/\Av\d+\z/)
+      parts.last
+    end
+    private_class_method :tool_name
+
     def run
       check_overlay
       check_git
@@ -121,6 +154,20 @@ module Humhive
       pass "ruby #{want['ruby']}"
 
       check_playwright(want["npm:playwright"])
+
+      # The root Go module vets and builds with the dependencies setup.sh
+      # downloaded, without the network (GOPROXY=off), and its tools run.
+      offline = { "GOPROXY" => "off" }
+      unless system(offline, "go", "vet", "./...") && system(offline, "go", "build", "-o", File::NULL, "./cmd/humhive")
+        fail! "the root Go module doesn't vet and build from the module cache (did setup.sh's go mod download run?)"
+      end
+      pass "the root Go module vets and builds offline"
+      GO_TOOLS.each do |tool, *args|
+        unless system(offline, "go", "tool", tool, *args, out: File::NULL)
+          fail! "go tool #{tool} doesn't run from the module cache"
+        end
+      end
+      pass "go tool gobco and go tool gqlgen run offline"
 
       # The packaging spike's Go server vets and builds (it has no dependencies).
       spike = "spikes/packaging"

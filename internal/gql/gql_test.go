@@ -1,0 +1,132 @@
+package gql
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/99designs/gqlgen/graphql"
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/sqlite"
+)
+
+const base = "http://localhost:4747"
+
+func newService(t *testing.T) *core.Service {
+	t.Helper()
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
+}
+
+type response struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+func do(t *testing.T, h http.Handler, r *http.Request) response {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var resp response
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("response %d %q isn't JSON: %v", w.Code, w.Body, err)
+	}
+	return resp
+}
+
+func upload(t *testing.T, doc string) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("operations", `{"query":"mutation($f: Upload!) { deployApp(file: $f) { slug name link } }","variables":{"f":null}}`)
+	mw.WriteField("map", `{"0":["variables.f"]}`)
+	part, _ := mw.CreateFormFile("0", "app.html")
+	part.Write([]byte(doc))
+	mw.Close()
+	r := httptest.NewRequest(http.MethodPost, "/graphql", &body)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	return r
+}
+
+func query(q string) *http.Request {
+	body, _ := json.Marshal(map[string]string{"query": q})
+	r := httptest.NewRequest(http.MethodPost, "/graphql", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	return r
+}
+
+func TestDeployThenList(t *testing.T) {
+	h := NewHandler(newService(t), base)
+
+	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
+	listed := do(t, h, query(`{ apps { slug name link } }`))
+
+	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"http://localhost:4747/apps/todo-list/"}}`; string(deployed.Data) != want {
+		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
+	}
+	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"http://localhost:4747/apps/todo-list/"}]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
+	}
+}
+
+func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
+	h := NewHandler(newService(t), base)
+
+	resp := do(t, h, upload(t, "<h1>Untitled</h1>"))
+
+	if len(resp.Errors) != 1 || resp.Errors[0].Message != core.ErrNoTitle.Error() {
+		t.Errorf("errors = %+v, want %q", resp.Errors, core.ErrNoTitle)
+	}
+}
+
+func TestUploadsAreCapped(t *testing.T) {
+	h := NewHandler(newService(t), base)
+
+	resp := do(t, h, upload(t, "<title>Big</title>"+strings.Repeat("x", MaxUploadSize)))
+
+	if len(resp.Errors) == 0 {
+		t.Error("an upload over the cap was accepted")
+	}
+}
+
+func TestGetIsNotAllowed(t *testing.T) {
+	h := NewHandler(newService(t), base)
+	w := httptest.NewRecorder()
+
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/graphql?query={apps{slug}}", nil))
+
+	if w.Code == http.StatusOK {
+		t.Errorf("GET /graphql = %d, want an error", w.Code)
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error)       { return 0, errors.New("disk on fire") }
+func (failingReader) Seek(int64, int) (int64, error) { return 0, nil }
+
+func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
+	r := &mutationResolver{&Resolver{service: newService(t), baseURL: base}}
+
+	_, err := r.DeployApp(t.Context(), graphql.Upload{File: failingReader{}})
+
+	if err == nil || !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("DeployApp() error = %v, want the read error", err)
+	}
+}
+
+var _ io.ReadSeeker = failingReader{}

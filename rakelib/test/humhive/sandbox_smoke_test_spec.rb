@@ -1,0 +1,40 @@
+require_relative "../spec_helper"
+require_relative "../../lib/humhive/sandbox_smoke_test"
+
+describe Humhive::SandboxSmokeTest do
+  describe ".go_mod_tools" do
+    it "reads a tool block and single tool lines" do
+      path = write("go.mod", <<~GOMOD)
+        module example.com/m
+
+        go 1.27
+
+        tool (
+        \tgithub.com/99designs/gqlgen // codegen
+        \tgithub.com/rillig/gobco
+        )
+
+        tool golang.org/x/tools/cmd/stringer
+
+        require example.com/tool v1.0.0
+      GOMOD
+
+      _(Humhive::SandboxSmokeTest.go_mod_tools(path)).must_equal %w[gqlgen gobco stringer]
+    end
+
+    it "names a tool with a major-version suffix after the element before it" do
+      path = write("go.mod", "module m\n\ntool (\n\texample.com/thing/v2\n\texample.com/v3/cmd/other\n)\n\ntool example.com/single/v10\n")
+
+      _(Humhive::SandboxSmokeTest.go_mod_tools(path)).must_equal %w[thing other single]
+    end
+  end
+
+  it "runs every tool in the root go.mod offline, gqlgen and gobco included" do
+    tools = Humhive::SandboxSmokeTest.go_mod_tools(File.expand_path("../../../go.mod", __dir__))
+    checked = Humhive::SandboxSmokeTest::GO_TOOLS.map(&:first)
+
+    _(checked).must_include "gqlgen"
+    _(checked).must_include "gobco"
+    _(checked.sort).must_equal tools.sort
+  end
+end

@@ -4,7 +4,7 @@ Spike result · 13 Dec 2026 · Spike S3 of the [first workflow plan](../../../pl
 
 ## Answer
 
-- **tsnet works against `testcontrol` inside `go test` (A3 confirmed).** Two in-process nodes join a fake tailnet, and one fetches a page over HTTPS from the other, in under 0.2 s. No outside network is needed, only the Go module proxy to download modules. **An adapter sketch reached 100% of statements, and every error branch is reachable, so no exception to D7 looks needed** for S4's thin adapter. Branch coverage gets measured once S1 picks its tool. The adapter has to be built this way:
+- **tsnet works against `testcontrol` inside `go test` (A3 confirmed).** Two in-process nodes join a fake tailnet, and one fetches a page over HTTPS from the other, in under 0.2 s. No outside network is needed, only the Go module proxy to download modules. **An adapter sketch reached 100% of statements, and every error branch is reachable, so no exception to D7 looks needed** for S4's thin adapter. Branch coverage is measured with gobco (S1 chose it, D16) when S4 builds the adapter. The adapter has to be built this way:
   - the certificate function is injected (`GetCertificate`), so tests use a self-signed certificate and never reach Let's Encrypt;
   - it listens with `Server.Listen` and wraps that in `tls.NewListener`, rather than using `ListenTLS`;
   - it calls `LocalClient()` before `Up()`, so a start failure shows up there and every error branch can be reached in a test.
@@ -59,7 +59,7 @@ All tests pass, also with `-race -count=5`.
   - `Up` failure: a cancelled context;
   - `Listen` failure: `:443` already taken on the node.
 
-  Calling `LocalClient()` before `Up()` is the trick. Called after a successful `Up`, its error branch can't be reached. Choosing the production certificate function needs no network; ACME only runs on a TLS handshake. Branch coverage wasn't measured with a tool (S1 picks one). By hand:
+  Calling `LocalClient()` before `Up()` is the trick. Called after a successful `Up`, its error branch can't be reached. Choosing the production certificate function needs no network; ACME only runs on a TLS handshake. Branch coverage wasn't measured with a tool here; S1 has since chosen gobco (D16), and S4 measures it. By hand:
   - the three error branches (start or `LocalClient`, `Up`, `Listen`) were each run both ways;
   - `getCert == nil` was run both ways: the serving test injects a certificate, the others don't;
   - `len(st.CertDomains) > 0` was only run true by the adapter tests. A separate test showed that `MagicDNSDomain` set to `""` gives an empty `CertDomains`, so the false side can be tested.

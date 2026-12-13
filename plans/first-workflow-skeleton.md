@@ -31,7 +31,7 @@ The store page lists the apps throughout.
   - The pre-commit hook (`lefthook.yml`) runs `gofmt -w` and then `go vet` for each Go module. Every new module needs its own `go vet` entry.
   - CI: `.github/workflows/ci.yml`, whose `ci` job is the single required check. Path filters (the `changes` job) decide which jobs run.
   - There's no Flutter toolchain, no coverage tool and no product build command yet. The slices below add them.
-- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Both, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`), assume Go modules have no dependencies: there's no `go mod download`, and the Go module proxy isn't allowed.
+- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Since S1, the allowlist has the Go module proxy (`proxy.golang.org`, `sum.golang.org`), `setup.sh` runs `go mod download` for the root module, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`) vets and builds that module from the module cache.
 - **Relevant areas:**
   - `spikes/packaging/`: code to borrow ideas from, but it's throwaway and never part of the store. It covers packing an app (`pack.go`), manifests and icons (`apps.go`), the service workers (`static/`) and certificates (`certs.go`).
   - BRAINSTORM.md, "Code design": the design this plan follows. That's GraphQL with gqlgen, SQLite through modernc, hexagonal ports with fakes, godog, 100% coverage, Flutter (web build per D8) and Playwright. BRAINSTORM's frontend is a Flutter desktop app, with a web build for Playwright.
@@ -69,6 +69,8 @@ The store page lists the apps throughout.
 | D13 | Which link replies carry | Before S4, the `localhost` link. From S4, only the `ts.net` link; the laptop opens it through its own Tailscale app, which this user has | Both links in every reply | Delegated |
 | D14 | Layout and defaults for S1 | See "Starting S1" below | – | Delegated |
 | D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
+| D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
+| D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 
 ### Starting S1
 
@@ -115,7 +117,7 @@ The store page lists the apps throughout.
 
 ## Slices
 
-- [ ] **S1: deploy over the API and open on the laptop** (thinnest path that proves the idea)
+- [x] **S1: deploy over the API and open on the laptop** (thinnest path that proves the idea)
   - Aim:
     - `humhive serve` stores an uploaded HTML file and serves it at `http://localhost:4747/apps/<slug>/`, through the GraphQL schema (`deployApp`, `apps`). The slug comes from `<title>`; a duplicate title gets a suffixed slug, and HTML without a `<title>` is rejected with an error asking for one (D12). The schema has no `slug` argument yet.
     - Storage is in SQLite, with an in-memory mode for tests. Clock and IDs sit behind ports.
@@ -257,8 +259,7 @@ The store page lists the apps throughout.
 
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
-| Which coverage tool for branch coverage (gobco or another)? | D7's 100% branch bar needs a tool in CI | Delegated: chosen in S1, run by `rake go:cover` | S1 |
-| Can the stdio MCP transport reach 100% coverage in practice? (For the tsnet adapter, S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage gets measured once S1 picks its tool: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S2 | – |
+| Can the stdio MCP transport reach 100% coverage in practice? (For the tsnet adapter, S3's sketch reached 100% of statements and every error branch is reachable, so no exception looks needed; branch coverage is measured with gobco (D16) when S4 builds the adapter: [result](../docs/spikes/results/tsnet.md).) | D7 may need a documented exception for thin adapters | Found during S2 | – |
 | Which Flutter version and GraphQL codegen package? | They get pinned in `mise.toml` and the Flutter project | Delegated to S6a | S6a |
 
 ## Change log
@@ -266,4 +267,6 @@ The store page lists the apps throughout.
 - 13 Dec 2026: Plan agreed.
 - 13 Dec 2026: revised after review (D11–D15, S6 split)
 - 13 Dec 2026: second review fixes
+- 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
+- 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox
 - 13 Dec 2026: Spike S3 done (tsnet)

@@ -1,0 +1,72 @@
+# Checks the Go module at the repository root (the store: cmd/, internal/,
+# features/): it builds, vets, go.mod is tidy, its generated code matches
+# schema.graphql, and `rake go:cover` passes at 100% of statements and
+# branches. The spikes are their own modules and aren't checked here. Called
+# by ci.yml, which runs it only when the module's files change (the path list
+# is there).
+name: go
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # mise only reads a config it has been told to trust.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Go, and Ruby for the Rake task, at the versions in mise.toml. With
+      # mise.lock present the action installs with --locked, so the
+      # downloads are checked against it.
+      - name: Install Go and Ruby with mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.2
+          # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
+          sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
+          install_args: go ruby
+          cache: false
+
+      # Modules come from proxy.golang.org, checked against go.sum.
+      - name: Build
+        run: go build -o bin/humhive ./cmd/humhive
+
+      - name: Vet
+        run: go vet ./...
+
+      # go.mod and go.sum list exactly what the module needs.
+      - name: Check go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "Run go mod tidy and commit the result." >&2
+            exit 1
+          fi
+
+      # gqlgen's output is committed; regenerating must change nothing and
+      # add no files (git status, unlike git diff, sees new untracked ones).
+      - name: Check generated code is up to date
+        run: |
+          go generate ./...
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "Run go generate ./... and commit the result." >&2
+            exit 1
+          fi
+
+      # Fails below 100% of statements or branches (gobco, from go.mod's tool
+      # block). See rakelib/lib/humhive/go_cover.rb.
+      - name: Coverage
+        run: rake go:cover
