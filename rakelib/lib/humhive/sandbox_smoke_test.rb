@@ -223,8 +223,10 @@ module Humhive
         return
       end
 
+      # The JSON object, without any notice Flutter prints before it.
+      machine_json = output("flutter", "--version", "--machine", err: File::NULL)[/^\{.*\}/m]
       version = begin
-        JSON.parse(output("flutter", "--version", "--machine", err: File::NULL))["frameworkVersion"]
+        JSON.parse(machine_json.to_s)["frameworkVersion"]
       rescue JSON::ParserError
         nil
       end
