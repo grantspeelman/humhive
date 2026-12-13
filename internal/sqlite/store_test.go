@@ -171,6 +171,27 @@ func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	}
 }
 
+func TestOpenTakesPathsWithURISpecialCharacters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a?b#c%20d e")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "humhive.db")
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the database isn't at %s: %v", path, err)
+	}
+	var mode string
+	if err := store.db.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Errorf("journal_mode = %q, %v; want wal (the pragmas were lost)", mode, err)
+	}
+}
+
 func TestOpenFailsWithoutItsDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", "humhive.db")
 

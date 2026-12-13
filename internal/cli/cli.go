@@ -54,7 +54,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stdout,
 func serve(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("humhive serve", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	listen := flags.String("listen", DefaultListen, "the `address` to listen on")
+	listen := flags.String("listen", DefaultListen, "the `address` to listen on (this machine only: localhost, 127.0.0.1 or [::1])")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -63,6 +63,11 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	}
 	if flags.NArg() > 0 {
 		fmt.Fprintf(stderr, "humhive serve: unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+
+	if err := loopbackOnly(*listen); err != nil {
+		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
 		return 2
 	}
 
@@ -113,6 +118,22 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, stderr io.W
 		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
 		return 1
 	}
+}
+
+// loopbackOnly refuses a listen address other than this machine's loopback
+// (localhost, 127.0.0.0/8 or ::1). The store trusts every caller as its
+// owner, so until callers are identified (Tailscale WhoIs, from S4) it mustn't
+// be reachable from the network; the tailnet gets its own listener then.
+func loopbackOnly(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("--listen %q: %v", addr, err)
+	}
+	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("--listen %q: the store only listens on this machine (localhost, 127.0.0.1 or [::1]), "+
+		"as it lets every caller deploy apps", addr)
 }
 
 // dataDir is where the store keeps its data: $XDG_DATA_HOME/humhive, or

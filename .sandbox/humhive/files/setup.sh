@@ -62,6 +62,10 @@ deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml 
 deps_ready() {
     local t
     for t in go lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
+    # The root Go module's dependencies are all in the module cache: with the
+    # network off, go mod download succeeds only then (and quickly), so a
+    # cleared cache means a reinstall.
+    GOPROXY=off mise exec -- go mod download >/dev/null 2>&1 || return 1
 }
 deps_install() {
     # mise refuses a config it hasn't been told to trust.

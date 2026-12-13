@@ -31,7 +31,7 @@ The store page lists the apps throughout.
   - The pre-commit hook (`lefthook.yml`) runs `gofmt -w` and then `go vet` for each Go module. Every new module needs its own `go vet` entry.
   - CI: `.github/workflows/ci.yml`, whose `ci` job is the single required check. Path filters (the `changes` job) decide which jobs run.
   - There's no Flutter toolchain, no coverage tool and no product build command yet. The slices below add them.
-- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Both, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`), assume Go modules have no dependencies: there's no `go mod download`, and the Go module proxy isn't allowed.
+- **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Since S1, the allowlist has the Go module proxy (`proxy.golang.org`, `sum.golang.org`), `setup.sh` runs `go mod download` for the root module, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`) vets and builds that module from the module cache.
 - **Relevant areas:**
   - `spikes/packaging/`: code to borrow ideas from, but it's throwaway and never part of the store. It covers packing an app (`pack.go`), manifests and icons (`apps.go`), the service workers (`static/`) and certificates (`certs.go`).
   - BRAINSTORM.md, "Code design": the design this plan follows. That's GraphQL with gqlgen, SQLite through modernc, hexagonal ports with fakes, godog, 100% coverage, Flutter (web build per D8) and Playwright. BRAINSTORM's frontend is a Flutter desktop app, with a web build for Playwright.
@@ -70,7 +70,7 @@ The store page lists the apps throughout.
 | D14 | Layout and defaults for S1 | See "Starting S1" below | – | Delegated |
 | D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
 | D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
-| D17 | Slug rules | The `<title>` lower-cased, accents dropped, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
+| D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 
 ### Starting S1
 

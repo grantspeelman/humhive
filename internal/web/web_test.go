@@ -78,7 +78,12 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 
 func TestAPIRejectsOtherHosts(t *testing.T) {
 	h, _ := newHandler(t)
-	for _, host := range []string{"evil.example", "evil.example:4747", "attacker.test:4747"} {
+	for _, host := range []string{
+		"evil.example", "evil.example:4747", "attacker.test:4747",
+		// Names that start like an allowed one, or resolve to it, but aren't it.
+		"localhost.evil.com", "localhost.evil.com:4747", "127.0.0.1.nip.io", "127.0.0.1.nip.io:4747",
+		"localhost.", "localhost.:4747", "[::1]", "[::1]:4747", "",
+	} {
 		w := serve(h, apiRequest(host, true))
 
 		if w.Code != http.StatusMisdirectedRequest {

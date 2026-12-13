@@ -120,9 +120,16 @@ module Humhive
       @out.puts "branches: #{covered}/#{total}"
     end
 
+    # dir relative to the module root, as gobco takes it. go list reports
+    # physical directories, so both sides are resolved through symlinks.
     def relative(dir)
-      rel = dir.delete_prefix(File.join(@root, ""))
-      rel == dir ? "." : rel
+      root = File.realpath(@root)
+      dir = File.realpath(dir)
+      return "." if dir == root
+
+      rel = dir.delete_prefix(File.join(root, ""))
+      fail! "package directory #{dir} isn't inside the module at #{root}" if rel == dir
+      rel
     end
 
     # Runs go with args in the module, failing with its output if it fails.

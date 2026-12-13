@@ -99,6 +99,7 @@ jobs:
               - "schema.graphql"
               - "internal/**"
               - "!spikes/**"
+              - "Rakefile"
               - "rakelib/go.rake"
               - "rakelib/lib/humhive/go_cover.rb"
               - "rakelib/lib/humhive/error.rb"

@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -35,9 +37,16 @@ var _ core.Store = (*Store)(nil)
 // Open opens (creating if needed) the database file at path. Its directory
 // must exist.
 func Open(ctx context.Context, path string) (*Store, error) {
-	// WAL lets readers carry on while an app is written; busy_timeout waits
-	// for a lock instead of failing at once.
-	return open(ctx, "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	// A file: URI, so the path is escaped: a ?, # or % in it stays part of
+	// the path, and SQLite decodes it. WAL lets readers carry on while an
+	// app is written; busy_timeout waits for a lock instead of failing at
+	// once.
+	dsn := url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(path),
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
+	}
+	return open(ctx, dsn.String())
 }
 
 // Memory opens a new, empty database in memory, for tests. It's gone once

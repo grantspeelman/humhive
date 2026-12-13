@@ -16,7 +16,8 @@ What's here:
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
 | `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node, Playwright and Ruby through mise, and the root Go module's dependencies, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod` or `go.sum` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
-| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the three workflows below, and ends with the `ci` job, which passes only if every other job did. |
+| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the four workflows below, and ends with the `ci` job, which passes only if every other job did. |
+| `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches), when the module's files, its Rake task or the mise files change. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/` or the mise files change. |
@@ -532,9 +533,11 @@ jobs show as `sbx / kit (ubuntu-24.04)` and `sbx / kit (ubuntu-24.04-arm)`,
 and one failing doesn't cancel the other. `ci.yml` runs it only when
 `.sandbox/`, `ci.yml` or `sbx-ci.yml`, `mise.toml`, `mise.lock`, `.mise/`,
 `lefthook.yml`, `Rakefile`, `rakelib/` (except its specs in `rakelib/test/`),
-`go.mod`, `go.sum` or `spikes/packaging/` change. `ci.yml` also calls `secret-scan.yml`, which
-scans the full history with gitleaks on every run, and `tooling.yml`, which
-checks the Rake tasks' Ruby files and runs their specs. **It doesn't
+`go.mod`, `go.sum` or `spikes/packaging/` change. `ci.yml` also calls
+`secret-scan.yml`, which scans the full history with gitleaks on every run,
+`tooling.yml`, which checks the Rake tasks' Ruby files and runs their specs,
+and `go.yml`, which checks the store's Go module (build, vet, tidy,
+generated code, `rake go:cover`). **It doesn't
 exercise the microVM**: no network policy, credential proxy or SSH-agent
 checks. GitHub's Linux runners have KVM, but sbx needs a Docker sign-in and
 Docker doesn't document local sandboxes there. `sbx kit validate --offline`
@@ -631,11 +634,13 @@ a pin means changing the version and every checksum next to it together.
 - The smoke test (`rake sandbox:smoke`) checks each version (all five against `mise.toml`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), runs `go vet` and `go build` on the root Go module with the
-  network off (`GOPROXY=off`, so from the module cache) and checks its `go
-  tool gobco` runs, and runs `go vet` and `go build` in `spikes/packaging`.
+  network off (`GOPROXY=off`, so from the module cache) and checks its tools
+  (`go tool gobco` and `go tool gqlgen`) run, and runs `go vet` and `go
+  build` in `spikes/packaging`.
 - **Go modules**: after the mise install, `setup.sh` runs `go mod download`
   for the root module (the store), so its dependencies and tools (gqlgen and
   gobco, pinned in `go.mod`'s `tool` block) are in Go's module cache,
   checked against `go.sum`. `go.mod` and `go.sum` are among the files whose
-  hash decides whether to reinstall. `spikes/packaging` has no Go
-  dependencies (no `go.sum`).
+  hash decides whether to reinstall, and a module cache missing any of them
+  (checked with `GOPROXY=off go mod download`) reinstalls too.
+  `spikes/packaging` has no Go dependencies (no `go.sum`).

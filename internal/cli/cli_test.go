@@ -68,6 +68,32 @@ func TestServeFlags(t *testing.T) {
 	}
 }
 
+func TestServeOnlyListensOnLoopback(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:4747", ":4747", "192.168.1.10:4747", "[::]:4747", "example.com:4747", "humhive.tailnet.ts.net:443"} {
+		var stderr bytes.Buffer
+
+		code := Run(t.Context(), []string{"serve", "--listen", addr}, env(nil), io.Discard, &stderr)
+
+		if code != 2 || !strings.Contains(stderr.String(), "only listens on this machine") {
+			t.Errorf("serve --listen %s: exit %d, stderr %q; want 2 and the loopback error", addr, code, &stderr)
+		}
+	}
+
+	var stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"serve", "--listen", "4747"}, env(nil), io.Discard, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "missing port") {
+		t.Errorf("serve --listen 4747: exit %d, stderr %q; want 2 and the address error", code, &stderr)
+	}
+}
+
+func TestLoopbackAddressesAreAllowed(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:4747", "localhost:4747", "127.0.0.2:0", "[::1]:4747"} {
+		if err := loopbackOnly(addr); err != nil {
+			t.Errorf("loopbackOnly(%q) = %v, want nil", addr, err)
+		}
+	}
+}
+
 func TestDataDir(t *testing.T) {
 	tests := []struct {
 		vars map[string]string

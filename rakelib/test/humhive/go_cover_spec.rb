@@ -155,6 +155,31 @@ describe Humhive::GoCover do
     end
   end
 
+  describe "with the module reached through a symlink" do
+    it "still finds each package's directory" do
+      # The module is at real/mod; the rake task is given link/mod, and go
+      # list reports the physical directory, under real/.
+      write("real/mod/core/a.go", "package core\n")
+      File.symlink(File.join(dir, "real"), File.join(dir, "link"))
+      go.listing = "example.com/m/core\t#{File.join(dir, 'real', 'mod', 'core')}\ta.go\n"
+      go.profile = "mode: set\nexample.com/m/core/a.go:1.1,2.2 1 1\n"
+
+      Humhive::GoCover.new(root: File.join(dir, "link", "mod"), out: out, run: go).run
+
+      _(go.commands.last).must_equal %w[go tool gobco -branch ./core]
+    end
+
+    it "fails for a package outside the module" do
+      write("elsewhere/a.go", "package a\n")
+      FileUtils.mkdir_p(File.join(dir, "mod"))
+      go.listing = "example.com/m/a\t#{File.join(dir, 'elsewhere')}\ta.go\n"
+      go.profile = "mode: set\nexample.com/m/a/a.go:1.1,2.2 1 1\n"
+
+      error = _ { Humhive::GoCover.new(root: File.join(dir, "mod"), out: out, run: go).run }.must_raise Humhive::Error
+      _(error.message).must_include "isn't inside the module"
+    end
+  end
+
   it "runs real commands in the module directory" do
     output, ok = Humhive::GoCover.new(root: dir).send(:capture, "pwd")
 

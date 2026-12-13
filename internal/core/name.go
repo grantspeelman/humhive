@@ -38,17 +38,23 @@ func title(doc []byte) string {
 	}
 }
 
+// latin spells out the Latin letters that NFKD doesn't split into a base
+// letter and an accent.
+var latin = strings.NewReplacer("ß", "ss", "æ", "ae", "œ", "oe", "ø", "o")
+
 // slugify makes an address-safe slug from a name: lower-case ASCII letters
 // and digits, with a single "-" for each run of anything else. Accents are
-// dropped ("Café" becomes "cafe"). It's cut to maxSlugLen, and is
-// fallbackSlug when nothing is left.
+// dropped ("Café" becomes "cafe"), compatibility forms are unfolded ("ﬁle"
+// becomes "file") and a few letters are spelled out ("Straße" becomes
+// "strasse"). It's cut to maxSlugLen, and is fallbackSlug when nothing is
+// left.
 func slugify(name string) string {
 	var b strings.Builder
 	gap := false
-	for _, r := range norm.NFD.String(strings.ToLower(name)) {
+	for _, r := range norm.NFKD.String(latin.Replace(strings.ToLower(name))) {
 		switch {
 		case unicode.Is(unicode.Mn, r):
-			// An accent, split off its letter by NFD.
+			// An accent, split off its letter by NFKD.
 		case 'a' <= r && r <= 'z', '0' <= r && r <= '9':
 			if gap && b.Len() > 0 {
 				b.WriteByte('-')

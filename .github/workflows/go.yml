@@ -1,7 +1,7 @@
 # Checks the Go module at the repository root (the store: cmd/, internal/,
-# features/): it builds, vets, its generated code matches schema.graphql, and
-# `rake go:cover` passes at 100% of statements and branches. The spikes are
-# their own modules and aren't checked here. Called by ci.yml, which runs it
+# features/): it builds, vets, go.mod is tidy, its generated code matches
+# schema.graphql, and `rake go:cover` passes at 100% of statements and
+# branches. The spikes are their own modules and aren't checked here. Called by ci.yml, which runs it
 # only when the module's files change (the path list is there).
 name: go
 
@@ -42,11 +42,28 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # gqlgen's output is committed; regenerating must change nothing.
+      # go.mod and go.sum list exactly what the module needs.
+      - name: Check go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "Run go mod tidy and commit the result." >&2
+            exit 1
+          fi
+
+      # gqlgen's output is committed; regenerating must change nothing and
+      # add no files (git status, unlike git diff, sees new untracked ones).
       - name: Check generated code is up to date
         run: |
           go generate ./...
-          git diff --exit-code || { echo "Run go generate ./... and commit the result." >&2; exit 1; }
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "Run go generate ./... and commit the result." >&2
+            exit 1
+          fi
 
       # Fails below 100% of statements or branches (gobco, from go.mod's tool
       # block). See rakelib/lib/humhive/go_cover.rb.
