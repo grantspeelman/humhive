@@ -143,9 +143,7 @@ class _AppCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               name,
-              const Text(
-                'No link yet: Humhive is waiting for the Tailscale login.',
-              ),
+              const Text("No link yet: Humhive hasn't joined your tailnet."),
             ],
           ),
         ),

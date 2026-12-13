@@ -159,7 +159,7 @@ void main() {
 
     expect(find.text('Todo'), findsOneWidget);
     expect(
-      find.text('No link yet: Humhive is waiting for the Tailscale login.'),
+      find.text("No link yet: Humhive hasn't joined your tailnet."),
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Open Todo'), findsNothing);
