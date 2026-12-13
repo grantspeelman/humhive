@@ -1,13 +1,13 @@
 # The one workflow that runs on pushes to main, on pull requests and in a merge
 # queue. It calls the other workflows (sbx-ci.yml, tooling.yml, go.yml,
-# secret-scan.yml), which only run when called from here, and ends with the
-# `ci` job, which passes only if every other job did. Make `ci` the ruleset's
-# one required status check.
+# flutter.yml, secret-scan.yml), which only run when called from here, and
+# ends with the `ci` job, which passes only if every other job did. Make `ci`
+# the ruleset's one required status check.
 #
 # It has no path filters, so `ci` always reports: a path-filtered workflow that
 # is skipped leaves a required check pending forever. The `changes` job works
-# out which paths changed instead, and the sbx, tooling and go jobs are
-# skipped when theirs didn't.
+# out which paths changed instead, and the sbx, tooling, go and flutter jobs
+# are skipped when theirs didn't.
 name: ci
 
 on:
@@ -32,6 +32,7 @@ jobs:
       sbx: ${{ steps.filter.outputs.sbx }}
       tooling: ${{ steps.filter.outputs.tooling }}
       go: ${{ steps.filter.outputs.go }}
+      flutter: ${{ steps.filter.outputs.flutter }}
     steps:
       # On a push or in a merge queue paths-filter diffs two commits with git
       # (the push's `before` and the pushed commit; the queue's base_sha and
@@ -64,8 +65,8 @@ jobs:
             # Everything the kit build and the smoke test read: the kit's COPY
             # sources, the mise files, the Rake tasks in Rakefile and rakelib/
             # (not its specs, which tooling checks), and lefthook.yml, go.mod,
-            # go.sum and spikes/packaging/, which setup.sh and the smoke test
-            # use.
+            # go.sum, spikes/packaging/ and frontend's pubspec files, which
+            # setup.sh and the smoke test use.
             sbx:
               - ".sandbox/**"
               - ".github/workflows/ci.yml"
@@ -80,6 +81,8 @@ jobs:
               - "go.mod"
               - "go.sum"
               - "spikes/packaging/**"
+              - "frontend/pubspec.yaml"
+              - "frontend/pubspec.lock"
             # The Rake tasks, their specs and the toolchain pins, and go.mod,
             # whose tool block a spec checks the smoke test against.
             tooling:
@@ -109,6 +112,19 @@ jobs:
               - "mise.lock"
               - ".github/workflows/ci.yml"
               - ".github/workflows/go.yml"
+            # The Flutter store page, the schema its client is generated
+            # from, the coverage task and the toolchain pins.
+            flutter:
+              - "frontend/**"
+              - "schema.graphql"
+              - "Rakefile"
+              - "rakelib/flutter.rake"
+              - "rakelib/lib/humhive/flutter_cover.rb"
+              - "rakelib/lib/humhive/error.rb"
+              - "mise.toml"
+              - "mise.lock"
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/flutter.yml"
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml
@@ -128,23 +144,28 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     uses: ./.github/workflows/go.yml
 
+  flutter:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    uses: ./.github/workflows/flutter.yml
+
   ci:
     name: ci
     if: always()
     # Every CI job that must pass before merge is listed here. A new job must be
     # added to this list when it is introduced, or it does not gate merging.
-    needs: [changes, secret-scan, sbx, tooling, go]
+    needs: [changes, secret-scan, sbx, tooling, go, flutter]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       NEEDS: ${{ toJSON(needs) }}
     steps:
       # The rule: every needed job must have succeeded, except that sbx,
-      # tooling and go may also be skipped (their paths didn't change).
-      # changes and secret-scan always run, so they must succeed; a failed,
-      # cancelled or missing result anywhere fails the gate. If changes
-      # fails, sbx, tooling and go are skipped, but the gate still fails on
-      # changes.
+      # tooling, go and flutter may also be skipped (their paths didn't
+      # change). changes and secret-scan always run, so they must succeed; a
+      # failed, cancelled or missing result anywhere fails the gate. If
+      # changes fails, sbx, tooling, go and flutter are skipped, but the gate
+      # still fails on changes.
       - name: Require every needed job to have succeeded
         run: |
           {
@@ -155,7 +176,7 @@ jobs:
             jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if ! jq -e '
-            ["sbx", "tooling", "go"] as $may_skip
+            ["sbx", "tooling", "go", "flutter"] as $may_skip
             | length > 0
               and .changes.result == "success"
               and .["secret-scan"].result == "success"
