@@ -172,7 +172,7 @@ The store page lists the apps throughout.
     - the manifest is per app: `id`, `start_url` and `scope` are all `/apps/<slug>/`; `name` is the full `<title>` and `short_name` is the title cut to 12 characters (D15).
   - Areas: the packaging in the core; HTTP serving of the manifest and the icon.
   - Done check:
-    - unit tests cover the injection, including HTML with no `<head>` or no `<title>`, at 100%;
+    - unit tests cover the injection, including HTML with no `<head>` (HTML without a `<title>` is rejected at deploy, D12), at 100%;
     - on the iPhone, Add to Home Screen proposes the title cut to 12 characters (as seen in the spike) and shows the icon;
     - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per [storage-iphone.md](../docs/spikes/results/storage-iphone.md)).
   - Depends on: S1 for the injection; the iPhone checks wait for S4.
