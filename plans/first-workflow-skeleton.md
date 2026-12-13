@@ -102,7 +102,7 @@ The store page lists the apps throughout.
 - **Risk:** apps share one origin in the skeleton, so they share `localStorage` and can read each other's data. Any deployed app's script can also call `/graphql` on that origin and deploy or remove apps; the custom header doesn't stop this, since a same-origin script can send it. → This is accepted for the skeleton (no security layers yet). Per-app origins, in the later slices, close both.
 - **Risk:** a web page in the laptop's browser forges requests to the store's `localhost` API (cross-site request forgery), or reaches it through DNS rebinding. → S1 checks the `Host` header (`localhost` or `127.0.0.1`, with or without the port; from S4, also the `ts.net` name, with or without the port) and requires a custom request header (for example `X-Humhive: 1`) on every GraphQL call, uploads included.
 - **Risk:** Flutter has no Linux arm64 SDK (D20), so an arm64 sandbox (say, on an Apple silicon Mac) can't run the Flutter checks. → CI runs them on amd64; on arm64, run them on the host.
-- **Risk:** Claude Code may collapse tool output, so the terminal QR may not show. → The fallback is the store page's QR (S6b).
+- **Risk:** Claude Code may collapse tool output, so the terminal QR may not show. → The MCP instructions ask Claude to copy the QR code from the `deploy_app` reply into its answer (S4). The fallback is the store page's QR (S6b).
 
 ## Interfaces
 

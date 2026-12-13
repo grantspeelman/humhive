@@ -63,7 +63,8 @@ func TestInstructionsAndTools(t *testing.T) {
 	got := cs.InitializeResult().Instructions
 	for _, want := range []string{
 		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link",
-		"tailnet", "QR code", "exactly as it is, in a code block", "log in to Tailscale",
+		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
+		"log in to Tailscale",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -80,8 +81,8 @@ func TestInstructionsAndTools(t *testing.T) {
 	if strings.Join(names, ",") != "deploy_app,list_apps" {
 		t.Errorf("tools = %v, want deploy_app and list_apps", names)
 	}
-	if d := tools.Tools[0].Description; !strings.Contains(d, "QR code") || !strings.Contains(d, "code block") {
-		t.Errorf("deploy_app's description = %q, want it to say to show the QR code in a code block", d)
+	if d := tools.Tools[0].Description; !strings.Contains(d, "when there's a link, a QR code") || !strings.Contains(d, "code block") {
+		t.Errorf("deploy_app's description = %q, want it to say to show the QR code, when there's a link, in a code block", d)
 	}
 }
 
