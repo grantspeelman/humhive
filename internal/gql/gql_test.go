@@ -18,16 +18,21 @@ import (
 	"github.com/grantspeelman/humhive/internal/sqlite"
 )
 
-const base = "http://localhost:4747"
-
-func newService(t *testing.T) *core.Service {
+// newServiceOn returns a service over an empty in-memory store, on a fake
+// tailnet it has joined as domain ("" for not yet).
+func newServiceOn(t *testing.T, domain string) *core.Service {
 	t.Helper()
 	store, err := sqlite.Memory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
+	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}, fake.NewTailnet(domain))
+}
+
+func newService(t *testing.T) *core.Service {
+	t.Helper()
+	return newServiceOn(t, fake.TailnetDomain)
 }
 
 type response struct {
@@ -70,21 +75,35 @@ func query(q string) *http.Request {
 }
 
 func TestDeployThenList(t *testing.T) {
-	h := NewHandler(newService(t), base)
+	h := NewHandler(newService(t))
 
 	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
-	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"http://localhost:4747/apps/todo-list/"}}`; string(deployed.Data) != want {
+	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(deployed.Data) != want {
 		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
 	}
-	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"http://localhost:4747/apps/todo-list/"}]}`; string(listed.Data) != want {
+	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
+	}
+}
+
+func TestLinkIsNullBeforeJoiningTheTailnet(t *testing.T) {
+	h := NewHandler(newServiceOn(t, ""))
+
+	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
+	listed := do(t, h, query(`{ apps { slug link } }`))
+
+	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":null}}`; string(deployed.Data) != want {
+		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
+	}
+	if want := `{"apps":[{"slug":"todo-list","link":null}]}`; string(listed.Data) != want {
 		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
 	}
 }
 
 func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
-	h := NewHandler(newService(t), base)
+	h := NewHandler(newService(t))
 
 	resp := do(t, h, upload(t, "<h1>Untitled</h1>"))
 
@@ -94,7 +113,7 @@ func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
 }
 
 func TestUploadsAreCapped(t *testing.T) {
-	h := NewHandler(newService(t), base)
+	h := NewHandler(newService(t))
 
 	resp := do(t, h, upload(t, "<title>Big</title>"+strings.Repeat("x", MaxUploadSize)))
 
@@ -104,7 +123,7 @@ func TestUploadsAreCapped(t *testing.T) {
 }
 
 func TestGetIsNotAllowed(t *testing.T) {
-	h := NewHandler(newService(t), base)
+	h := NewHandler(newService(t))
 	w := httptest.NewRecorder()
 
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/graphql?query={apps{slug}}", nil))
@@ -120,7 +139,7 @@ func (failingReader) Read([]byte) (int, error)       { return 0, errors.New("dis
 func (failingReader) Seek(int64, int) (int64, error) { return 0, nil }
 
 func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
-	r := &mutationResolver{&Resolver{service: newService(t), baseURL: base}}
+	r := &mutationResolver{&Resolver{service: newService(t)}}
 
 	_, err := r.DeployApp(t.Context(), graphql.Upload{File: failingReader{}})
 

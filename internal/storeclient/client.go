@@ -84,8 +84,10 @@ func (c *Client) Deploy(ctx context.Context, html []byte) (mcpserver.App, error)
 	if err := c.do(ctx, form.FormDataContentType(), &body, &data); err != nil {
 		return mcpserver.App{}, err
 	}
-	if data.DeployApp.Slug == "" || data.DeployApp.Link == "" {
-		return mcpserver.App{}, fmt.Errorf("the Humhive store at %s answered without the app's slug and link: is it the same version?", c.url)
+	// The link is null until the store has joined the tailnet, so only the
+	// slug is checked.
+	if data.DeployApp.Slug == "" {
+		return mcpserver.App{}, fmt.Errorf("the Humhive store at %s answered without the app's slug: is it the same version?", c.url)
 	}
 	return data.DeployApp, nil
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/grantspeelman/humhive/internal/qrcode"
 )
 
 // MaxFileSize caps the HTML file deploy_app uploads. It stays under the
@@ -34,13 +36,16 @@ To make an app:
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
 4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Give the user the link from the reply.
+5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. The reply also has a QR code of the link, which the user can scan with their phone.
 
 If deploy_app returns an error, fix what it says and call it again. Each deploy makes a new app with its own link; give the user the new link.
 
+Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the link ` + "`humhive serve`" + ` printed, then call list_apps for the links.
+
 list_apps lists the apps already in Humhive, with their links.`
 
-const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link. ` +
+const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link, ` +
+	`and a QR code of the link for the user's phone. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
 	`which names the app and its address. Each call adds a new app. Give the user the link.`
 
@@ -93,10 +98,20 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 		if err != nil {
 			return nil, App{}, err
 		}
-		text := fmt.Sprintf("Deployed %q (slug %s). It opens at %s", app.Name, app.Slug, app.Link)
-		return textResult(text), app, nil
+		if app.Link == "" {
+			text := fmt.Sprintf("Deployed %q (slug %s), but it has no link yet: %s", app.Name, app.Slug, notJoined)
+			return textResult(text), app, nil
+		}
+		text := fmt.Sprintf("Deployed %q (slug %s). It opens at %s on the user's tailnet. "+
+			"Here's a QR code of the link, to open it on their phone:", app.Name, app.Slug, app.Link)
+		return withQRCode(text, app.Link), app, nil
 	}
 }
+
+// notJoined tells the assistant what to do when the store hasn't joined the
+// tailnet yet, so its apps have no links.
+const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the link " +
+	"`humhive serve` printed (restart it to see the link again), then call list_apps for the app's link."
 
 func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AppList, error) {
@@ -109,8 +124,16 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "Humhive has %d app(s), oldest first:", len(apps))
+		linked := true
 		for _, app := range apps {
-			fmt.Fprintf(&b, "\n- %q (slug %s): %s", app.Name, app.Slug, app.Link)
+			link := app.Link
+			if link == "" {
+				link, linked = "no link yet", false
+			}
+			fmt.Fprintf(&b, "\n- %q (slug %s): %s", app.Name, app.Slug, link)
+		}
+		if !linked {
+			b.WriteString("\n" + notJoined)
 		}
 		return textResult(b.String()), AppList{Apps: apps}, nil
 	}
@@ -118,6 +141,19 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 
 func textResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
+// withQRCode returns a result with text and then, as a second text block, a
+// QR code of link drawn for the terminal. A link too long for a QR code
+// (thousands of characters, which a store's links never are) gets none.
+func withQRCode(text, link string) *mcp.CallToolResult {
+	result := textResult(text)
+	code, err := qrcode.Terminal(link)
+	if err != nil {
+		return result
+	}
+	result.Content = append(result.Content, &mcp.TextContent{Text: code})
+	return result
 }
 
 // openFile opens a file for reading; tests swap it to make opening or

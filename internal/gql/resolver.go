@@ -21,17 +21,14 @@ const MaxUploadSize = 10 << 20
 // Resolver answers the schema's queries and mutations.
 type Resolver struct {
 	service *core.Service
-	// baseURL is the store's address, like http://localhost:4747, which the
-	// apps' links start with.
-	baseURL string
 }
 
 // NewHandler returns the GraphQL endpoint. It takes JSON POSTs and multipart
 // uploads only: no GET (so no queries from links) and no websockets. The
 // Host and X-Humhive checks are internal/web's.
-func NewHandler(service *core.Service, baseURL string) http.Handler {
+func NewHandler(service *core.Service) http.Handler {
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{
-		Resolvers: &Resolver{service: service, baseURL: baseURL},
+		Resolvers: &Resolver{service: service},
 	}))
 	srv.AddTransport(transport.POST{})
 	srv.AddTransport(transport.MultipartForm{MaxUploadSize: MaxUploadSize, MaxMemory: MaxUploadSize})

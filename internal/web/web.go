@@ -2,8 +2,9 @@
 // apps at /apps/<slug>/ (with their web manifests and icons), behind two
 // guards against other web pages reaching the API from the laptop's browser:
 //
-//   - every request must name the store by a local Host (localhost or
-//     127.0.0.1, with or without a port), which stops DNS rebinding;
+//   - every request must name the store by a Host it answers to (localhost,
+//     127.0.0.1 or its name on the tailnet, like humhive.tail1234.ts.net,
+//     each with or without a port), which stops DNS rebinding;
 //   - every /graphql request must carry the X-Humhive: 1 header, which a page
 //     on another site can't send without CORS, which the store doesn't
 //     allow. That stops cross-site request forgery, uploads included.
@@ -24,11 +25,11 @@ import (
 // Header is the custom header every GraphQL request needs, set to "1".
 const Header = "X-Humhive"
 
-// NewHandler returns the store's HTTP handler. baseURL, like
-// http://localhost:4747, is where the apps' links point.
-func NewHandler(service *core.Service, baseURL string) http.Handler {
+// NewHandler returns the store's HTTP handler, the same on localhost and on
+// the tailnet.
+func NewHandler(service *core.Service) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/graphql", requireHeader(gql.NewHandler(service, baseURL)))
+	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
 	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveManifest(service))
 	mux.Handle("GET /apps/{slug}/icon-192.png", serveIcon(service, 192))
@@ -36,25 +37,27 @@ func NewHandler(service *core.Service, baseURL string) http.Handler {
 	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/apps/"+url.PathEscape(r.PathValue("slug"))+"/", http.StatusMovedPermanently)
 	})
-	return checkHost(mux)
+	return checkHost(service, mux)
 }
 
-// allowedHost reports whether a request's Host names the store: localhost
-// or 127.0.0.1, with or without a port.
-func allowedHost(hostport string) bool {
+// allowedHost reports whether a request's Host names the store: localhost,
+// 127.0.0.1 or domain, the store's name on the tailnet ("" before it has
+// joined), each with or without a port.
+func allowedHost(hostport, domain string) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		host = h
 	}
-	return strings.EqualFold(host, "localhost") || host == "127.0.0.1"
+	return strings.EqualFold(host, "localhost") || host == "127.0.0.1" ||
+		(domain != "" && strings.EqualFold(host, domain))
 }
 
 // checkHost answers 421 Misdirected Request to a request whose Host isn't
 // allowed.
-func checkHost(next http.Handler) http.Handler {
+func checkHost(service *core.Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowedHost(r.Host) {
-			http.Error(w, "humhive: open the store at localhost or 127.0.0.1", http.StatusMisdirectedRequest)
+		if !allowedHost(r.Host, service.Domain()) {
+			http.Error(w, "humhive: open the store at its tailnet name, localhost or 127.0.0.1", http.StatusMisdirectedRequest)
 			return
 		}
 		next.ServeHTTP(w, r)

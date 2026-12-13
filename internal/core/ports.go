@@ -28,3 +28,13 @@ type Clock interface {
 type IDs interface {
 	NewID() string
 }
+
+// Tailnet is the store's node on the owner's tailnet, which the apps' links
+// lead to (D3, D13). The real one is internal/tailnet (tsnet); the fake is
+// internal/fake.
+type Tailnet interface {
+	// Domain returns the store's name on the tailnet, like
+	// humhive.tail1234.ts.net, or "" until the store has joined it (the
+	// owner hasn't logged in to Tailscale yet, or it's still starting).
+	Domain() string
+}

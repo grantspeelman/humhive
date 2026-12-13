@@ -1,0 +1,402 @@
+package tailnet
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"tailscale.com/ipn/store/mem"
+	"tailscale.com/net/netns"
+	"tailscale.com/tailcfg"
+	"tailscale.com/tsnet"
+	"tailscale.com/tstest/integration"
+	"tailscale.com/tstest/integration/testcontrol"
+	"tailscale.com/types/logger"
+)
+
+// domain is the node's ts.net name on the test control server.
+const domain = "humhive.tail-test.ts.net"
+
+// The tests here run tsnet against Tailscale's test control server, with an
+// in-process DERP and STUN server, as tsnet's own tests do. Nothing reaches
+// the internet: certificates are the tests' own (never Let's Encrypt).
+
+// startControl starts a test control server whose tailnet's MagicDNS domain
+// is magicDNS ("" for a tailnet without HTTPS certificates).
+func startControl(t *testing.T, magicDNS string) (url string, control *testcontrol.Server) {
+	t.Helper()
+	// Don't use the host's network namespaces or socket marks (as tsnet's
+	// tests do).
+	netns.SetEnabled(false)
+	t.Cleanup(func() { netns.SetEnabled(true) })
+	control = &testcontrol.Server{
+		DERPMap:        integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"),
+		DNSConfig:      &tailcfg.DNSConfig{Proxied: true},
+		MagicDNSDomain: magicDNS,
+		Logf:           logger.Discard,
+	}
+	control.HTTPTestServer = httptest.NewServer(control)
+	t.Cleanup(control.HTTPTestServer.Close)
+	return control.HTTPTestServer.URL, control
+}
+
+// testServer returns a tsnet node for the test control server at url, in
+// memory.
+func testServer(t *testing.T, url, hostname string) *tsnet.Server {
+	t.Helper()
+	return &tsnet.Server{
+		Dir:        filepath.Join(t.TempDir(), hostname),
+		ControlURL: url,
+		Hostname:   hostname,
+		// An in-memory store needs an ephemeral node.
+		Store:     new(mem.Store),
+		Ephemeral: true,
+		UserLogf:  logger.Discard,
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe to write from the node's goroutines
+// while the test reads it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// selfSigned returns a certificate for domain and a pool that trusts it.
+func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: domain},
+		DNSNames:     []string{domain},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
+}
+
+// started is a node serving in the background.
+type started struct {
+	node *Node
+	out  *syncBuffer
+	// done gets Serve's error.
+	done   chan error
+	cancel context.CancelFunc
+}
+
+// start runs node.Serve with handler in the background. The test's cleanup
+// stops it.
+func start(t *testing.T, node *Node, handler http.Handler) *started {
+	t.Helper()
+	out := &syncBuffer{}
+	node.out = out
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &started{node: node, out: out, done: make(chan error, 1), cancel: cancel}
+	go func() { s.done <- node.Serve(ctx, handler) }()
+	t.Cleanup(func() {
+		cancel()
+		s.wait(t)
+	})
+	return s
+}
+
+// wait returns Serve's error, once it has returned.
+func (s *started) wait(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-s.done:
+		s.done <- err
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("Serve didn't return")
+		return nil
+	}
+}
+
+// eventually waits for cond, failing the test with what after 30 s.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// echoHost answers with the request's Host.
+var echoHost = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "host "+r.Host) })
+
+func TestNewIsTheStoresNode(t *testing.T) {
+	var out bytes.Buffer
+
+	n := New("/state/humhive/tsnet", &out)
+
+	s := n.server
+	if s.Dir != "/state/humhive/tsnet" || s.Hostname != "humhive" || s.Store != nil || s.Ephemeral ||
+		s.ControlURL != "" || s.AuthKey != "" || s.UserLogf == nil || s.Logf != nil {
+		t.Errorf("New's server = %+v, want humhive with its state in the directory and tsnet's logs dropped", s)
+	}
+	if n.getCertificate != nil || n.out != &out || n.Domain() != "" {
+		t.Errorf("New = %+v, want Tailscale's certificates, out and no domain yet", n)
+	}
+}
+
+// A second node on the tailnet (the phone) opens the store over HTTPS at its
+// ts.net name.
+func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	cert, pool := selfSigned(t)
+	var asked []string
+	var mu sync.Mutex
+	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, hi.ServerName)
+		return cert, nil
+	}}
+
+	s := start(t, node, echoHost)
+
+	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
+	if out := s.out.String(); out != "humhive: on your tailnet at https://"+domain+"/\n" {
+		t.Errorf("the node said %q, want where it is", out)
+	}
+	// The certificate is fetched as soon as the node serves.
+	eventually(t, "the certificate to be fetched", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(asked) > 0
+	})
+	if asked[0] != domain {
+		t.Errorf("certificate asked for %q, want %q", asked[0], domain)
+	}
+
+	phone := testServer(t, url, "phone")
+	defer phone.Close()
+	if _, err := phone.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ip4, _ := node.server.TailscaleIPs()
+	// There's no MagicDNS resolver in tests: dial the node's address, and
+	// name it in SNI and Host.
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return phone.Dial(ctx, network, net.JoinHostPort(ip4.String(), "443"))
+		},
+		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: domain},
+	}}
+	var body []byte
+	// The first request can race the nodes' connection to DERP.
+	eventually(t, "a page over the tailnet", func() bool {
+		resp, err := client.Get("https://" + domain + "/")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		body, _ = io.ReadAll(resp.Body)
+		return true
+	})
+	if string(body) != "host "+domain {
+		t.Errorf("the page = %q, want it served with Host %s", body, domain)
+	}
+
+	s.cancel()
+	if err := s.wait(t); !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve = %v after cancel, want context.Canceled", err)
+	}
+	if got := node.Domain(); got != "" {
+		t.Errorf("Domain() after Serve = %q, want none", got)
+	}
+}
+
+// On a tailnet that needs a login, the owner gets the link, once.
+func TestShowsTheLoginLink(t *testing.T) {
+	url, control := startControl(t, "tail-test.ts.net")
+	control.RequireAuth = true
+	cert, _ := selfSigned(t)
+	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+
+	s := start(t, node, echoHost)
+
+	login := regexp.MustCompile(`^humhive: to put the store on your tailnet, open this link and log in to Tailscale: (\S+/auth/\S+)\n`)
+	var link string
+	eventually(t, "the login link", func() bool {
+		m := login.FindStringSubmatch(s.out.String())
+		if m != nil {
+			link = m[1]
+		}
+		return m != nil
+	})
+	if node.Domain() != "" {
+		t.Errorf("Domain() before the login = %q, want none", node.Domain())
+	}
+	if !control.CompleteAuth(link) {
+		t.Fatalf("the test control server doesn't know the link %s", link)
+	}
+	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
+
+	out := s.out.String()
+	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasSuffix(out, "humhive: on your tailnet at https://"+domain+"/\n") {
+		t.Errorf("the node said %q, want the login link once, then where it is", out)
+	}
+}
+
+func TestTailnetWithoutHTTPSCertificates(t *testing.T) {
+	url, _ := startControl(t, "")
+	// No certificate function: the node's own, which is never asked for
+	// one here.
+	node := &Node{server: testServer(t, url, Hostname)}
+
+	s := start(t, node, echoHost)
+
+	err := s.wait(t)
+	if !errors.Is(err, ErrNoCertificates) || !strings.Contains(err.Error(), "turn on MagicDNS and HTTPS certificates in the Tailscale admin console") {
+		t.Errorf("Serve = %v, want ErrNoCertificates", err)
+	}
+	if node.Domain() != "" {
+		t.Errorf("Domain() = %q, want none", node.Domain())
+	}
+}
+
+func TestServeFailsWhenTailscaleCantStart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Tailscale's state directory is a file.
+	node := New(file, io.Discard)
+
+	err := node.Serve(t.Context(), echoHost)
+
+	if err == nil || !strings.HasPrefix(err.Error(), "start Tailscale: ") {
+		t.Errorf("Serve = %v, want the start error", err)
+	}
+}
+
+func TestServeFailsWhenItCantJoin(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	node := &Node{server: testServer(t, url, Hostname), out: io.Discard}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := node.Serve(ctx, echoHost)
+
+	if err == nil || !strings.HasPrefix(err.Error(), "join the tailnet: ") {
+		t.Errorf("Serve = %v, want the join error", err)
+	}
+}
+
+func TestServeFailsWhenItCantListen(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	server := testServer(t, url, Hostname)
+	// Something else on the node has port 443.
+	taken, err := server.Listen("tcp", ":443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	node := &Node{server: server}
+
+	s := start(t, node, echoHost)
+
+	if err := s.wait(t); err == nil || !strings.HasPrefix(err.Error(), "listen on the tailnet: ") {
+		t.Errorf("Serve = %v, want the listen error", err)
+	}
+}
+
+func TestServeStopsWhenItsListenerCloses(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	cert, _ := selfSigned(t)
+	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+	s := start(t, node, echoHost)
+	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
+
+	// Closing the node closes its listeners.
+	node.server.Close()
+
+	if err := s.wait(t); err == nil || !strings.HasPrefix(err.Error(), "serve on the tailnet: ") {
+		t.Errorf("Serve = %v, want the serve error", err)
+	}
+}
+
+func TestSaysWhenTheCertificateCantBeFetched(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		return nil, errors.New("rate limited")
+	}}
+
+	s := start(t, node, echoHost)
+
+	want := "humhive: couldn't get the HTTPS certificate for " + domain + " yet (rate limited); it's tried again on the first visit\n"
+	eventually(t, "the certificate error", func() bool { return strings.HasSuffix(s.out.String(), want) })
+}
+
+// A fetch that fails because Serve is stopping isn't worth telling.
+func TestSaysNothingOfACertificateFetchStoppedByShutdown(t *testing.T) {
+	url, _ := startControl(t, "tail-test.ts.net")
+	fetching := make(chan struct{})
+	release := make(chan struct{})
+	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		close(fetching)
+		<-release
+		return nil, errors.New("shutting down")
+	}}
+	s := start(t, node, echoHost)
+	<-fetching
+
+	s.cancel()
+	close(release)
+	s.wait(t)
+
+	if out := s.out.String(); strings.Contains(out, "couldn't get") {
+		t.Errorf("the node said %q, want nothing of the certificate", out)
+	}
+}

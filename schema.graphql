@@ -26,6 +26,10 @@ type App {
   slug: String!
   "The app's name, from its <title>."
   name: String!
-  "Where the app opens."
-  link: String!
+  """
+  Where the app opens, on the owner's tailnet:
+  https://humhive.<tailnet>.ts.net/apps/<slug>/. Null until the store has
+  joined the tailnet (its owner hasn't logged in to Tailscale yet).
+  """
+  link: String
 }

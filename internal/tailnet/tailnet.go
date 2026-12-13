@@ -1,0 +1,181 @@
+// Package tailnet is the real adapter for core.Tailnet: the store joins the
+// owner's tailnet as one node, named humhive, through tsnet (D3), and serves
+// the store's handler there over HTTPS on port 443 with the node's ts.net
+// certificate. Its tests run it against Tailscale's test control server.
+//
+// The certificate function is injected rather than tsnet's ListenTLS used,
+// so tests can serve with their own certificate and never reach Let's
+// Encrypt (docs/spikes/results/tsnet.md).
+package tailnet
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"tailscale.com/client/local"
+	"tailscale.com/ipn"
+	"tailscale.com/tsnet"
+	"tailscale.com/types/logger"
+
+	"github.com/grantspeelman/humhive/internal/core"
+)
+
+// Hostname is the store's machine name on the tailnet, the first label of
+// its ts.net name (D3).
+const Hostname = "humhive"
+
+// ErrNoCertificates is returned by Serve when the tailnet can't give the
+// node an HTTPS certificate: HTTPS certificates (or MagicDNS) are off.
+var ErrNoCertificates = errors.New("your tailnet doesn't give out HTTPS certificates: " +
+	"turn on MagicDNS and HTTPS certificates in the Tailscale admin console (the DNS page), then restart humhive serve")
+
+// Node is the store's node on the tailnet.
+type Node struct {
+	server *tsnet.Server
+	// getCertificate gives the TLS certificate for a connection; nil means
+	// the node's own, from Tailscale (LocalClient().GetCertificate).
+	getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// out gets the messages for the owner, like the login link.
+	out io.Writer
+
+	mu     sync.Mutex
+	domain string
+}
+
+var _ core.Tailnet = (*Node)(nil)
+
+// New returns the store's node, which keeps its Tailscale state in dir
+// (created if needed) and tells the owner what it needs, like the login
+// link, on out. tsnet's own logs are dropped.
+func New(dir string, out io.Writer) *Node {
+	return &Node{
+		server: &tsnet.Server{
+			Dir:      dir,
+			Hostname: Hostname,
+			// The login link is shown by Serve instead, once.
+			UserLogf: logger.Discard,
+		},
+		out: out,
+	}
+}
+
+// Domain returns the node's ts.net name, like humhive.tail1234.ts.net, once
+// Serve has joined the tailnet and serves there, or "" until then.
+func (n *Node) Domain() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.domain
+}
+
+func (n *Node) setDomain(domain string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.domain = domain
+}
+
+// Serve joins the tailnet and serves handler there, over HTTPS on port 443,
+// until ctx ends. Until the owner has logged in to Tailscale it waits, and
+// shows them the login link on out. It always returns an error: ctx's once
+// ctx ends, or why it couldn't join or stopped serving. It closes the node
+// when it returns.
+func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
+	defer n.server.Close()
+	// LocalClient starts the node, so a failure to start shows up here (and
+	// can be tested) rather than inside Up.
+	lc, err := n.server.LocalClient()
+	if err != nil {
+		return fmt.Errorf("start Tailscale: %w", err)
+	}
+	getCertificate := n.getCertificate
+	if getCertificate == nil {
+		getCertificate = lc.GetCertificate
+	}
+
+	watching, stopWatching := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		n.showLoginLink(watching, lc)
+	}()
+	status, err := n.server.Up(ctx)
+	stopWatching()
+	<-watched
+	if err != nil {
+		return fmt.Errorf("join the tailnet: %w", err)
+	}
+	// ListenTLS would check this; with an injected certificate function the
+	// check is the node's own.
+	if len(status.CertDomains) == 0 {
+		return ErrNoCertificates
+	}
+	domain := status.CertDomains[0]
+
+	ln, err := n.server.Listen("tcp", ":443")
+	if err != nil {
+		return fmt.Errorf("listen on the tailnet: %w", err)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(tls.NewListener(ln, &tls.Config{GetCertificate: getCertificate})) }()
+	n.setDomain(domain)
+	fmt.Fprintf(n.out, "humhive: on your tailnet at https://%s/\n", domain)
+
+	// The first certificate can take a minute (about 37 s in the spike), so
+	// it's fetched now rather than on the first visit.
+	fetched := make(chan struct{})
+	go func() {
+		defer close(fetched)
+		n.fetchCertificate(ctx, getCertificate, domain)
+	}()
+
+	select {
+	case <-ctx.Done():
+		err = ctx.Err()
+	case err = <-served:
+		err = fmt.Errorf("serve on the tailnet: %w", err)
+	}
+	n.setDomain("")
+	srv.Close()
+	// Closing the node also ends a certificate fetch in progress.
+	n.server.Close()
+	<-fetched
+	return err
+}
+
+// showLoginLink shows the owner each new Tailscale login link, from the
+// node's notifications, until ctx ends.
+func (n *Node) showLoginLink(ctx context.Context, lc *local.Client) {
+	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		return
+	}
+	defer watcher.Close()
+	shown := ""
+	for {
+		note, err := watcher.Next()
+		if err != nil {
+			return
+		}
+		if link := note.BrowseToURL; link != nil && *link != shown {
+			shown = *link
+			fmt.Fprintf(n.out, "humhive: to put the store on your tailnet, open this link and log in to Tailscale: %s\n", shown)
+		}
+	}
+}
+
+// fetchCertificate gets the certificate for domain, so it's ready for the
+// first visit, and tells the owner if that failed (unless ctx has ended,
+// which ends the fetch too). A failed fetch is tried again on the first
+// visit.
+func (n *Node) fetchCertificate(ctx context.Context, getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error), domain string) {
+	_, err := getCertificate(&tls.ClientHelloInfo{ServerName: domain})
+	if err != nil && ctx.Err() == nil {
+		fmt.Fprintf(n.out, "humhive: couldn't get the HTTPS certificate for %s yet (%v); it's tried again on the first visit\n", domain, err)
+	}
+}

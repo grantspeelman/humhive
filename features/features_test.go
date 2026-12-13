@@ -30,9 +30,6 @@ import (
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
-// baseURL is the store's address in the scenarios.
-const baseURL = "http://localhost:4747"
-
 func TestFeatures(t *testing.T) {
 	suite := godog.TestSuite{
 		Name:                "humhive",
@@ -57,9 +54,11 @@ type app struct {
 }
 
 // store is one scenario's Humhive: a fresh in-memory store behind the real
-// handler.
+// handler, on a fake tailnet it has joined as humhive.tail-test.ts.net
+// (fake.TailnetDomain) unless a step says otherwise.
 type store struct {
 	handler http.Handler
+	tailnet *fake.Tailnet
 	close   func() error
 }
 
@@ -71,7 +70,8 @@ func initializeScenario(sc *godog.ScenarioContext) {
 			return ctx, err
 		}
 		clock := &fake.Clock{T: time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)}
-		s.handler = web.NewHandler(core.NewService(db, clock, &fake.IDs{}), baseURL)
+		s.tailnet = fake.NewTailnet(fake.TailnetDomain)
+		s.handler = web.NewHandler(core.NewService(db, clock, &fake.IDs{}, s.tailnet))
 		s.close = db.Close
 		return ctx, nil
 	})
@@ -79,7 +79,10 @@ func initializeScenario(sc *godog.ScenarioContext) {
 		return ctx, s.close()
 	})
 
+	sc.Given(`^the store hasn't joined my tailnet yet$`, func() { s.tailnet.Join("") })
+	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.When(`^I add an app titled "([^"]*)"$`, s.addApp)
+	sc.Then(`^"([^"]*)" has no address yet$`, s.hasNoAddress)
 	sc.Then(`^"([^"]*)" is listed in my apps$`, s.isListed)
 	sc.Then(`^"([^"]*)" has the address "([^"]*)"$`, s.hasAddress)
 	sc.Then(`^opening "([^"]*)" shows "([^"]*)"$`, s.opens)
@@ -127,6 +130,21 @@ func (s *store) find(name string) (app, error) {
 func (s *store) isListed(name string) error {
 	_, err := s.find(name)
 	return err
+}
+
+// joinTailnet makes the store join the tailnet, as it does once the owner
+// has logged in to Tailscale.
+func (s *store) joinTailnet(domain string) { s.tailnet.Join(domain) }
+
+func (s *store) hasNoAddress(name string) error {
+	a, err := s.find(name)
+	if err != nil {
+		return err
+	}
+	if a.Link != "" {
+		return fmt.Errorf("%q's address is %q, want none yet", name, a.Link)
+	}
+	return nil
 }
 
 func (s *store) hasAddress(name, address string) error {

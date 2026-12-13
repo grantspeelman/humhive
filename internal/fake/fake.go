@@ -1,6 +1,7 @@
 // Package fake holds the fakes for the ports: core.Clock and core.IDs, with
-// fixed values so tests and the godog scenarios repeat exactly, and
-// mcpserver.Store (StoreAPI), the store as `humhive mcp` sees it.
+// fixed values so tests and the godog scenarios repeat exactly,
+// core.Tailnet (Tailnet), a tailnet in memory, and mcpserver.Store
+// (StoreAPI), the store as `humhive mcp` sees it.
 package fake
 
 import (

@@ -1,6 +1,7 @@
 package fake_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -42,14 +43,26 @@ func TestStoreAPIDeploysAndLists(t *testing.T) {
 
 	apps, err := store.Apps(t.Context())
 	want := []mcpserver.App{
-		{Slug: "app-1", Name: "App 1", Link: "http://localhost:4747/apps/app-1/"},
-		{Slug: "app-2", Name: "App 2", Link: "http://localhost:4747/apps/app-2/"},
+		{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"},
+		{Slug: "app-2", Name: "App 2", Link: "https://humhive.tail-test.ts.net/apps/app-2/"},
 	}
 	if err != nil || len(apps) != 2 || apps[0] != want[0] || apps[1] != want[1] {
 		t.Errorf("Apps = %+v, %v; want %+v", apps, err, want)
 	}
 	if len(store.Deployed) != 2 || string(store.Deployed[1]) != "two" {
 		t.Errorf("Deployed = %q, want both files", store.Deployed)
+	}
+}
+
+func TestStoreAPIHasNoLinksBeforeJoiningTheTailnet(t *testing.T) {
+	store := fake.StoreAPI{NotJoined: true}
+
+	app, err := store.Deploy(t.Context(), []byte("one"))
+	apps, _ := store.Apps(t.Context())
+
+	want := mcpserver.App{Slug: "app-1", Name: "App 1"}
+	if err != nil || app != want || len(apps) != 1 || apps[0] != want {
+		t.Errorf("Deploy = %+v, %v; Apps = %+v; want %+v without a link", app, err, apps, want)
 	}
 }
 
@@ -65,5 +78,39 @@ func TestStoreAPIFailsWithErr(t *testing.T) {
 	}
 	if len(store.Deployed) != 0 {
 		t.Errorf("Deployed = %q, want nothing", store.Deployed)
+	}
+}
+
+func TestTailnetJoins(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	if got := tailnet.Domain(); got != "" {
+		t.Errorf("Domain() before joining = %q, want none", got)
+	}
+
+	tailnet.Join(fake.TailnetDomain)
+
+	if got := tailnet.Domain(); got != fake.TailnetDomain {
+		t.Errorf("Domain() after joining = %q, want %q", got, fake.TailnetDomain)
+	}
+	if got := fake.NewTailnet("x.ts.net").Domain(); got != "x.ts.net" {
+		t.Errorf("NewTailnet(x.ts.net).Domain() = %q", got)
+	}
+}
+
+func TestTailnetServeWaitsForItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := fake.NewTailnet("").Serve(ctx, nil); err != context.Canceled {
+		t.Errorf("Serve() = %v, want context.Canceled", err)
+	}
+}
+
+func TestTailnetServeFailsWithErr(t *testing.T) {
+	boom := errors.New("boom")
+	tailnet := &fake.Tailnet{Err: boom}
+
+	if err := tailnet.Serve(t.Context(), nil); err != boom {
+		t.Errorf("Serve() = %v, want Err", err)
 	}
 }

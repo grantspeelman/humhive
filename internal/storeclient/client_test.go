@@ -17,17 +17,23 @@ import (
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
-// realStore starts the store's real handler over in-memory SQLite and
-// returns a client of it.
+// realStore starts the store's real handler over in-memory SQLite, on a fake
+// tailnet it has joined, and returns a client of it.
 func realStore(t *testing.T) *Client {
+	t.Helper()
+	return realStoreOn(t, fake.NewTailnet(fake.TailnetDomain))
+}
+
+// realStoreOn is realStore on the given tailnet.
+func realStoreOn(t *testing.T, tailnet *fake.Tailnet) *Client {
 	t.Helper()
 	db, err := sqlite.Memory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
-	srv := httptest.NewServer(web.NewHandler(service, "http://localhost:4747"))
+	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}, tailnet)
+	srv := httptest.NewServer(web.NewHandler(service))
 	t.Cleanup(srv.Close)
 	// The trailing slash is dropped.
 	c, err := New(srv.URL + "/")
@@ -45,13 +51,26 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 		t.Fatalf("Apps on an empty store = %v, %v; want none", apps, err)
 	}
 	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"))
-	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "http://localhost:4747/apps/todo-list/"}
+	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
 	if err != nil || app != want {
 		t.Fatalf("Deploy = %+v, %v; want %+v", app, err, want)
 	}
 	apps, err = c.Apps(t.Context())
 	if err != nil || len(apps) != 1 || apps[0] != want {
 		t.Errorf("Apps = %+v, %v; want the app", apps, err)
+	}
+}
+
+// Until the store has joined the tailnet, its links are null.
+func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
+	c := realStoreOn(t, fake.NewTailnet(""))
+
+	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"))
+	apps, listErr := c.Apps(t.Context())
+
+	want := mcpserver.App{Slug: "todo-list", Name: "Todo list"}
+	if err != nil || app != want || listErr != nil || len(apps) != 1 || apps[0] != want {
+		t.Errorf("Deploy = %+v, %v; Apps = %+v, %v; want %+v without a link", app, err, apps, listErr, want)
 	}
 }
 
@@ -192,12 +211,12 @@ func TestARequestThatCantBeBuilt(t *testing.T) {
 }
 
 func TestDeployWithoutAnApp(t *testing.T) {
-	for _, body := range []string{`{"data":null}`, `{"data":{"deployApp":{"slug":"a","name":"A","link":""}}}`} {
+	for _, body := range []string{`{"data":null}`, `{"data":{"deployApp":{"slug":"","name":"A","link":"l"}}}`} {
 		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 
 		app, err := c.Deploy(t.Context(), []byte("<title>A</title>"))
 
-		if err == nil || !strings.Contains(err.Error(), "answered without the app's slug and link") || app != (mcpserver.App{}) {
+		if err == nil || !strings.Contains(err.Error(), "answered without the app's slug") || app != (mcpserver.App{}) {
 			t.Errorf("Deploy answered %s = %+v, %v; want an error and no app", body, app, err)
 		}
 	}

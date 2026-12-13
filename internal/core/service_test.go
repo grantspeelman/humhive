@@ -24,7 +24,7 @@ func newService(t *testing.T) (*core.Service, *sqlite.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}), store
+	return core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, fake.NewTailnet(fake.TailnetDomain)), store
 }
 
 func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
@@ -220,5 +220,34 @@ func TestIcon(t *testing.T) {
 		if _, err := service.Icon(t.Context(), "todo", size); !errors.Is(err, core.ErrNoIconSize) {
 			t.Errorf("Icon(todo, %d) error = %v, want ErrNoIconSize", size, err)
 		}
+	}
+}
+
+func TestLinksAreOnTheTailnet(t *testing.T) {
+	service, _ := newService(t)
+
+	if got := service.Domain(); got != fake.TailnetDomain {
+		t.Errorf("Domain() = %q, want %q", got, fake.TailnetDomain)
+	}
+	if got, want := service.Link("todo-list"), "https://humhive.tail-test.ts.net/apps/todo-list/"; got != want {
+		t.Errorf("Link(todo-list) = %q, want %q", got, want)
+	}
+}
+
+func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	tailnet := fake.NewTailnet("")
+	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
+
+	if domain, link := service.Domain(), service.Link("todo"); domain != "" || link != "" {
+		t.Errorf("before joining: Domain() = %q, Link(todo) = %q; want neither", domain, link)
+	}
+	tailnet.Join("humhive.example.ts.net")
+	if got, want := service.Link("todo"), "https://humhive.example.ts.net/apps/todo/"; got != want {
+		t.Errorf("after joining: Link(todo) = %q, want %q", got, want)
 	}
 }

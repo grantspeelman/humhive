@@ -21,6 +21,7 @@ import (
 	"github.com/grantspeelman/humhive/internal/sqlite"
 	"github.com/grantspeelman/humhive/internal/storeclient"
 	"github.com/grantspeelman/humhive/internal/system"
+	"github.com/grantspeelman/humhive/internal/tailnet"
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
@@ -30,7 +31,9 @@ const DefaultListen = "127.0.0.1:4747"
 const usage = `Humhive: a private, safe home for the apps you build with AI.
 
 Usage:
-  humhive serve [--listen address]   run the store
+  humhive serve [--listen address]   run the store, on this machine and on
+                                     your tailnet (the first time, it prints
+                                     a link to log in to Tailscale)
   humhive mcp [--store url]          run the MCP server for an AI assistant,
                                      over stdin and stdout; add it to Claude
                                      Code with: claude mcp add humhive -- humhive mcp
@@ -79,7 +82,12 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 		return 2
 	}
 
-	dir, err := dataDir(getenv)
+	dir, err := xdgDir(getenv, "data", "XDG_DATA_HOME", ".local/share")
+	if err != nil {
+		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
+		return 1
+	}
+	state, err := xdgDir(getenv, "state", "XDG_STATE_HOME", ".local/state")
 	if err != nil {
 		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
 		return 1
@@ -101,14 +109,29 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
 		return 1
 	}
-	// Links use localhost and the port actually listened on (which differs
-	// from --listen for port 0).
+	// The port actually listened on, which differs from --listen for port 0.
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	baseURL := "http://localhost:" + port
-	service := core.NewService(store, system.Clock{}, system.IDs{})
-	fmt.Fprintf(stderr, "humhive: serving on %s (apps stored in %s)\n", baseURL, db)
-	return run(ctx, ln, web.NewHandler(service, baseURL), stderr)
+	tsState := filepath.Join(state, "tsnet")
+	node := newTailnet(tsState, stderr)
+	service := core.NewService(store, system.Clock{}, system.IDs{}, node)
+	fmt.Fprintf(stderr, "humhive: serving on http://localhost:%s (apps stored in %s)\n", port, db)
+	fmt.Fprintf(stderr, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", tailnet.Hostname, tsState)
+	return run(ctx, ln, web.NewHandler(service), node, stderr)
 }
+
+// tailnetNode is the store's node on the tailnet: the core's Tailnet port,
+// and what serves the store there. The real one is internal/tailnet.
+type tailnetNode interface {
+	core.Tailnet
+	// Serve serves handler on the tailnet until ctx ends. It always returns
+	// an error.
+	Serve(ctx context.Context, handler http.Handler) error
+}
+
+// newTailnet returns the store's node, with its Tailscale state in dir,
+// telling the owner what it needs (the login link) on out. Tests swap it
+// for a fake, so they never reach Tailscale; they mustn't run in parallel.
+var newTailnet = func(dir string, out io.Writer) tailnetNode { return tailnet.New(dir, out) }
 
 // runMCP is `humhive mcp`: the MCP server over stdin and stdout, calling the
 // store at --store, else $HUMHIVE_URL, else where `humhive serve` listens by
@@ -145,29 +168,51 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 	return 0
 }
 
-// run serves on ln until ctx is cancelled, then shuts down gracefully.
-func run(ctx context.Context, ln net.Listener, handler http.Handler, stderr io.Writer) int {
+// run serves handler on ln, and on the tailnet through node, until ctx is
+// cancelled or either fails, then shuts both down. The local listener serves
+// at once; joining the tailnet (which waits for the owner's Tailscale login
+// the first time) goes on in the background.
+func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailnetNode, stderr io.Writer) int {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
+	// failed gets the node's error only when it stopped on its own, not
+	// because ctx ended.
+	failed := make(chan error, 1)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		if err := node.Serve(ctx, handler); ctx.Err() == nil {
+			failed <- err
+		}
+	}()
+
+	code := 0
 	select {
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		// Waits for requests in flight; past the timeout they're cut off.
-		srv.Shutdown(shutdown)
-		return 0
 	case err := <-served:
 		fmt.Fprintf(stderr, "humhive serve: %v\n", err)
-		return 1
+		code = 1
+	case err := <-failed:
+		fmt.Fprintf(stderr, "humhive serve: on the tailnet: %v\n", err)
+		code = 1
 	}
+	cancel()
+	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	// Waits for requests in flight; past the timeout they're cut off.
+	srv.Shutdown(shutdown)
+	<-stopped
+	return code
 }
 
 // loopbackOnly refuses a listen address other than localhost, 127.0.0.1 or
-// ::1: this machine's loopback, at the addresses the links (localhost) and
-// the Host check reach. The store trusts every caller as its
-// owner, so until callers are identified (Tailscale WhoIs, from S4) it mustn't
-// be reachable from the network; the tailnet gets its own listener then.
+// ::1: this machine's loopback, at the addresses the Host check accepts. The
+// store trusts every caller as its owner, so it mustn't be reachable from
+// the network; the tailnet has its own listener (internal/tailnet), and only
+// the owner's tailnet reaches it.
 func loopbackOnly(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -181,16 +226,17 @@ func loopbackOnly(addr string) error {
 		"as it lets every caller deploy apps", addr)
 }
 
-// dataDir is where the store keeps its data: $XDG_DATA_HOME/humhive, or
-// ~/.local/share/humhive when XDG_DATA_HOME isn't set to an absolute path
-// (as the XDG Base Directory spec says).
-func dataDir(getenv func(string) string) (string, error) {
-	if base := getenv("XDG_DATA_HOME"); filepath.IsAbs(base) {
+// xdgDir is the store's directory of a kind (data or state), per the XDG
+// Base Directory spec: $<variable>/humhive, or ~/<fallback>/humhive when the
+// variable isn't set to an absolute path. Data is $XDG_DATA_HOME
+// (~/.local/share), state is $XDG_STATE_HOME (~/.local/state).
+func xdgDir(getenv func(string) string, kind, variable, fallback string) (string, error) {
+	if base := getenv(variable); filepath.IsAbs(base) {
 		return filepath.Join(base, "humhive"), nil
 	}
 	home := getenv("HOME")
 	if !filepath.IsAbs(home) {
-		return "", errors.New("can't find the data directory: set XDG_DATA_HOME or HOME to an absolute path")
+		return "", fmt.Errorf("can't find the %s directory: set %s or HOME to an absolute path", kind, variable)
 	}
-	return filepath.Join(home, ".local", "share", "humhive"), nil
+	return filepath.Join(home, filepath.FromSlash(fallback), "humhive"), nil
 }

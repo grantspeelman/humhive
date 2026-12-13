@@ -15,6 +15,7 @@ import (
 
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
+	"github.com/grantspeelman/humhive/internal/qrcode"
 )
 
 // connect starts the server over store and returns a client session to it.
@@ -60,7 +61,10 @@ func TestInstructionsAndTools(t *testing.T) {
 	cs := connect(t, &fake.StoreAPI{})
 
 	got := cs.InitializeResult().Instructions
-	for _, want := range []string{"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link"} {
+	for _, want := range []string{
+		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link",
+		"tailnet", "QR code", "log in to Tailscale",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
 		}
@@ -83,17 +87,43 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	cs := connect(t, store)
 	html := "<title>Todo</title><p>hi"
 
-	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html)})
+	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html)})
 
-	if res.IsError || text != `Deployed "App 1" (slug app-1). It opens at http://localhost:4747/apps/app-1/` {
-		t.Errorf("deploy_app = %q (error %v), want the app's name, slug and link", text, res.IsError)
+	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	code, err := qrcode.Terminal(link)
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := map[string]any{"slug": "app-1", "name": "App 1", "link": "http://localhost:4747/apps/app-1/"}
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; text != `Deployed "App 1" (slug app-1). It opens at `+link+
+		` on the user's tailnet. Here's a QR code of the link, to open it on their phone:` {
+		t.Errorf("deploy_app's message = %q, want the app's name, slug and link", text)
+	}
+	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
+		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
+	}
+	want := map[string]any{"slug": "app-1", "name": "App 1", "link": link}
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, want) {
 		t.Errorf("structured result = %v, want %v", res.StructuredContent, want)
 	}
 	if len(store.Deployed) != 1 || string(store.Deployed[0]) != html {
 		t.Errorf("the store got %q, want the file", store.Deployed)
+	}
+}
+
+func TestDeployAppBeforeJoiningTheTailnet(t *testing.T) {
+	cs := connect(t, &fake.StoreAPI{NotJoined: true})
+
+	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>")})
+
+	if res.IsError || len(res.Content) != 1 || !strings.HasPrefix(text, `Deployed "App 1" (slug app-1), but it has no link yet: `) ||
+		!strings.Contains(text, "log in to Tailscale") || !strings.Contains(text, "list_apps") {
+		t.Errorf("deploy_app = %q (error %v), want no link or QR code, and what to do", text, res.IsError)
+	}
+	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1"}) {
+		t.Errorf("structured result = %v, want no link", res.StructuredContent)
 	}
 }
 
@@ -194,13 +224,28 @@ func TestListApps(t *testing.T) {
 	res, text = call(t, cs, "list_apps", map[string]any{})
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
-		`- "App 1" (slug app-1): http://localhost:4747/apps/app-1/` + "\n" +
-		`- "App 2" (slug app-2): http://localhost:4747/apps/app-2/`
+		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
+		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/`
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)
 	}
 	if got, _ := res.StructuredContent.(map[string]any); len(got["apps"].([]any)) != 2 {
 		t.Errorf("structured result = %v, want two apps", res.StructuredContent)
+	}
+}
+
+func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
+	store := &fake.StoreAPI{NotJoined: true}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"))
+
+	res, text := call(t, cs, "list_apps", nil)
+
+	want := "Humhive has 1 app(s), oldest first:\n" +
+		`- "App 1" (slug app-1): no link yet` + "\n" +
+		"Humhive hasn't joined the user's tailnet yet."
+	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") {
+		t.Errorf("list_apps = %q (error %v), want it to start %q and say what to do", text, res.IsError, want)
 	}
 }
 

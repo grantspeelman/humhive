@@ -12,7 +12,41 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/tailnet"
 )
+
+// realTailnet is the real newTailnet, which TestMain swaps for a fake so no
+// test reaches Tailscale.
+var realTailnet = newTailnet
+
+func TestMain(m *testing.M) {
+	newTailnet = func(string, io.Writer) tailnetNode { return fake.NewTailnet(fake.TailnetDomain) }
+	os.Exit(m.Run())
+}
+
+// useTailnet makes humhive serve use node for the rest of the test, and
+// records the state directory it's given.
+func useTailnet(t *testing.T, node tailnetNode) *string {
+	t.Helper()
+	old := newTailnet
+	t.Cleanup(func() { newTailnet = old })
+	var dir string
+	newTailnet = func(d string, _ io.Writer) tailnetNode {
+		dir = d
+		return node
+	}
+	return &dir
+}
+
+func TestTheRealTailnetIsTsnet(t *testing.T) {
+	node := realTailnet("/state/humhive/tsnet", io.Discard)
+
+	if _, ok := node.(*tailnet.Node); !ok || node.Domain() != "" {
+		t.Errorf("newTailnet = %#v, want a tsnet node that hasn't joined yet", node)
+	}
+}
 
 // env returns a getenv for the given variables.
 func env(vars map[string]string) func(string) string {
@@ -98,26 +132,30 @@ func TestLoopbackAddressesAreAllowed(t *testing.T) {
 	}
 }
 
-func TestDataDir(t *testing.T) {
+func TestXDGDirs(t *testing.T) {
 	tests := []struct {
-		vars map[string]string
-		want string
+		kind, variable, fallback string
+		vars                     map[string]string
+		want                     string
 	}{
-		{map[string]string{"XDG_DATA_HOME": "/data", "HOME": "/home/me"}, "/data/humhive"},
-		{map[string]string{"HOME": "/home/me"}, "/home/me/.local/share/humhive"},
+		{"data", "XDG_DATA_HOME", ".local/share", map[string]string{"XDG_DATA_HOME": "/data", "HOME": "/home/me"}, "/data/humhive"},
+		{"data", "XDG_DATA_HOME", ".local/share", map[string]string{"HOME": "/home/me"}, "/home/me/.local/share/humhive"},
 		// The XDG spec says to ignore a relative path.
-		{map[string]string{"XDG_DATA_HOME": "data", "HOME": "/home/me"}, "/home/me/.local/share/humhive"},
+		{"data", "XDG_DATA_HOME", ".local/share", map[string]string{"XDG_DATA_HOME": "data", "HOME": "/home/me"}, "/home/me/.local/share/humhive"},
+		{"state", "XDG_STATE_HOME", ".local/state", map[string]string{"XDG_STATE_HOME": "/state", "HOME": "/home/me"}, "/state/humhive"},
+		{"state", "XDG_STATE_HOME", ".local/state", map[string]string{"HOME": "/home/me"}, "/home/me/.local/state/humhive"},
 	}
 	for _, tt := range tests {
-		got, err := dataDir(env(tt.vars))
+		got, err := xdgDir(env(tt.vars), tt.kind, tt.variable, tt.fallback)
 
 		if err != nil || got != tt.want {
-			t.Errorf("dataDir(%v) = %q, %v; want %q", tt.vars, got, err, tt.want)
+			t.Errorf("xdgDir(%v, %s) = %q, %v; want %q", tt.vars, tt.variable, got, err, tt.want)
 		}
 	}
 	for _, vars := range []map[string]string{nil, {"HOME": "relative"}} {
-		if _, err := dataDir(env(vars)); err == nil {
-			t.Errorf("dataDir(%v): no error", vars)
+		_, err := xdgDir(env(vars), "state", "XDG_STATE_HOME", ".local/state")
+		if err == nil || err.Error() != "can't find the state directory: set XDG_STATE_HOME or HOME to an absolute path" {
+			t.Errorf("xdgDir(%v) error = %v, want the state directory error", vars, err)
 		}
 	}
 }
@@ -143,9 +181,10 @@ func TestServeFailures(t *testing.T) {
 		want string
 	}{
 		{"no data directory", nil, nil, "can't find the data directory"},
-		{"can't make the data directory", map[string]string{"XDG_DATA_HOME": file}, nil, "not a directory"},
-		{"can't open the database", map[string]string{"XDG_DATA_HOME": dbIsDir}, nil, "open " + filepath.Join(dbIsDir, "humhive", "humhive.db")},
-		{"can't listen", map[string]string{"XDG_DATA_HOME": tmp}, []string{"--listen", taken.Addr().String()}, "address already in use"},
+		{"no state directory", map[string]string{"XDG_DATA_HOME": tmp}, nil, "can't find the state directory"},
+		{"can't make the data directory", map[string]string{"XDG_DATA_HOME": file, "HOME": tmp}, nil, "not a directory"},
+		{"can't open the database", map[string]string{"XDG_DATA_HOME": dbIsDir, "HOME": tmp}, nil, "open " + filepath.Join(dbIsDir, "humhive", "humhive.db")},
+		{"can't listen", map[string]string{"XDG_DATA_HOME": tmp, "HOME": tmp}, []string{"--listen", taken.Addr().String()}, "address already in use"},
 	}
 	for _, tt := range tests {
 		var stderr bytes.Buffer
@@ -169,23 +208,32 @@ func (b syncBuffer) Write(p []byte) (int, error) {
 }
 
 func TestServeServesUntilCancelled(t *testing.T) {
-	data := t.TempDir()
+	data, state := t.TempDir(), t.TempDir()
+	stateDir := useTailnet(t, fake.NewTailnet(fake.TailnetDomain))
 	ctx, cancel := context.WithCancel(t.Context())
 	stderr := syncBuffer{make(chan string, 10)}
 	done := make(chan int)
+	vars := map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state}
 	go func() {
-		done <- Run(ctx, []string{"serve", "--listen", "127.0.0.1:0"}, env(map[string]string{"XDG_DATA_HOME": data}), nil, io.Discard, stderr)
+		done <- Run(ctx, []string{"serve", "--listen", "127.0.0.1:0"}, env(vars), nil, io.Discard, stderr)
 	}()
 
-	var line string
-	select {
-	case line = <-stderr.ch:
-	case <-time.After(10 * time.Second):
-		t.Fatal("serve didn't start")
+	var lines []string
+	for len(lines) < 2 {
+		select {
+		case line := <-stderr.ch:
+			lines = append(lines, line)
+		case <-time.After(10 * time.Second):
+			t.Fatal("serve didn't start")
+		}
 	}
-	m := regexp.MustCompile(`serving on (http://localhost:\d+) \(apps stored in (.*)\)`).FindStringSubmatch(line)
+	m := regexp.MustCompile(`serving on (http://localhost:\d+) \(apps stored in (.*)\)`).FindStringSubmatch(lines[0])
 	if m == nil || m[2] != filepath.Join(data, "humhive", "humhive.db") {
-		t.Fatalf("serve said %q, want its address and the database path", line)
+		t.Fatalf("serve said %q, want its address and the database path", lines[0])
+	}
+	tsState := filepath.Join(state, "humhive", "tsnet")
+	if want := "humhive: joining your tailnet as humhive (Tailscale state in " + tsState + ")\n"; lines[1] != want || *stateDir != tsState {
+		t.Errorf("serve said %q with the node's state in %q, want %q", lines[1], *stateDir, want)
 	}
 	resp, err := http.Get(m[1] + "/apps/nope/")
 	if err != nil {
@@ -215,9 +263,21 @@ func TestRunReportsAServeFailure(t *testing.T) {
 	ln.Close()
 	var stderr bytes.Buffer
 
-	code := run(t.Context(), ln, http.NotFoundHandler(), &stderr)
+	code := run(t.Context(), ln, http.NotFoundHandler(), fake.NewTailnet(""), &stderr)
 
 	if code != 1 || !strings.Contains(stderr.String(), "closed") {
 		t.Errorf("run on a closed listener: exit %d, stderr %q; want 1 and the error", code, &stderr)
+	}
+}
+
+func TestServeStopsWhenTheTailnetFails(t *testing.T) {
+	useTailnet(t, &fake.Tailnet{Err: tailnet.ErrNoCertificates})
+	var stderr bytes.Buffer
+	vars := map[string]string{"XDG_DATA_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
+
+	code := Run(t.Context(), []string{"serve", "--listen", "127.0.0.1:0"}, env(vars), nil, io.Discard, &stderr)
+
+	if code != 1 || !strings.Contains(stderr.String(), "humhive serve: on the tailnet: "+tailnet.ErrNoCertificates.Error()) {
+		t.Errorf("serve with a failing tailnet: exit %d, stderr %q; want 1 and the error", code, &stderr)
 	}
 }
