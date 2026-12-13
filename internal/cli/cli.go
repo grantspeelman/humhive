@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -111,6 +112,10 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	}
 	// The port actually listened on, which differs from --listen for port 0.
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	// Tailscale's code writes its own diagnostics (proxy and control
+	// retries) to the standard logger; the owner gets humhive's messages
+	// instead, which never go through it.
+	log.SetOutput(io.Discard)
 	tsState := filepath.Join(state, "tsnet")
 	node := newTailnet(tsState, stderr)
 	service := core.NewService(store, system.Clock{}, system.IDs{}, node)
@@ -175,7 +180,7 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailnetNode, stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(stderr, "humhive serve: ", 0)}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	// failed gets the node's error only when it stopped on its own, not

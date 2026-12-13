@@ -85,7 +85,7 @@ A throwaway program on the laptop: a `tsnet.Server` with hostname `humhive-spike
 - **This cloud environment:** the Go module proxy (`proxy.golang.org`, `sum.golang.org`) works. Real-tailnet traffic is refused: `controlplane.tailscale.com:443` and `log.tailscale.com:443` (403 from the proxy), and `acme-v02.api.letsencrypt.org:443`. tsnet does honour `HTTPS_PROXY`. No change is proposed: the tests need only the module proxy, and the real-tailnet checks run on the host.
 - **Dev sandbox** (`.sandbox/humhive/humhive.yaml`): tests need only `proxy.golang.org:443` and `sum.golang.org:443`, which S1 already adds. Running a real tailnet node in the sandbox is not recommended. It would need:
   - `controlplane.tailscale.com`;
-  - `log.tailscale.com`, or `TS_NO_LOGS_NO_SUPPORT=true`;
+  - `log.tailscale.com`, unless the log upload is off. Setting `TS_NO_LOGS_NO_SUPPORT=true` doesn't turn it off for tsnet, which starts its log uploader regardless; S4 turns the upload off in code (D23 in the plan);
   - the DERP relays (`derpN.tailscale.com`, many hosts, from the DERP map);
   - `acme-v02.api.letsencrypt.org`, since the node itself makes the ACME request;
   - UDP (STUN on 3478, WireGuard), which an HTTPS allowlist can't express, so it would be relay-only at best.

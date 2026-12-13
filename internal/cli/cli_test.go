@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +25,14 @@ var realTailnet = newTailnet
 func TestMain(m *testing.M) {
 	newTailnet = func(string, io.Writer) tailnetNode { return fake.NewTailnet(fake.TailnetDomain) }
 	os.Exit(m.Run())
+}
+
+// keepStandardLog puts the standard logger's output back after the test, as
+// humhive serve discards it.
+func keepStandardLog(t *testing.T) {
+	t.Helper()
+	out := log.Writer()
+	t.Cleanup(func() { log.SetOutput(out) })
 }
 
 // useTailnet makes humhive serve use node for the rest of the test, and
@@ -208,6 +217,7 @@ func (b syncBuffer) Write(p []byte) (int, error) {
 }
 
 func TestServeServesUntilCancelled(t *testing.T) {
+	keepStandardLog(t)
 	data, state := t.TempDir(), t.TempDir()
 	stateDir := useTailnet(t, fake.NewTailnet(fake.TailnetDomain))
 	ctx, cancel := context.WithCancel(t.Context())
@@ -230,6 +240,9 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	m := regexp.MustCompile(`serving on (http://localhost:\d+) \(apps stored in (.*)\)`).FindStringSubmatch(lines[0])
 	if m == nil || m[2] != filepath.Join(data, "humhive", "humhive.db") {
 		t.Fatalf("serve said %q, want its address and the database path", lines[0])
+	}
+	if log.Writer() != io.Discard {
+		t.Error("serve left the standard logger's output on, want it discarded (Tailscale's diagnostics)")
 	}
 	tsState := filepath.Join(state, "humhive", "tsnet")
 	if want := "humhive: joining your tailnet as humhive (Tailscale state in " + tsState + ")\n"; lines[1] != want || *stateDir != tsState {
@@ -271,6 +284,7 @@ func TestRunReportsAServeFailure(t *testing.T) {
 }
 
 func TestServeStopsWhenTheTailnetFails(t *testing.T) {
+	keepStandardLog(t)
 	useTailnet(t, &fake.Tailnet{Err: tailnet.ErrNoCertificates})
 	var stderr bytes.Buffer
 	vars := map[string]string{"XDG_DATA_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}

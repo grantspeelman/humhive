@@ -9,9 +9,10 @@ import (
 	"rsc.io/qr"
 )
 
-// quietZone is how many modules of light margin go around the code. The QR
-// spec asks for 4; 2 scans fine from a screen and keeps the code small.
-const quietZone = 2
+// quietZone is how many modules of light margin go around the code: the 4
+// the QR spec asks for, which phone cameras need to find the code, and which
+// keeps an inverted code (on a light terminal) apart from the text around it.
+const quietZone = 4
 
 // glyphs draws two modules, one above the other, as one character: the
 // index is 2 for a light top module plus 1 for a light bottom one.

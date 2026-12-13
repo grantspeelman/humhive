@@ -23,13 +23,16 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/ipn/store/mem"
+	"tailscale.com/logtail"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
+	"tailscale.com/types/logid"
 )
 
 // domain is the node's ts.net name on the test control server.
@@ -121,6 +124,37 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
 }
 
+// testCerts is the tests' certificate source: GetCertificate gives cert,
+// and CertPair (the fetch Serve starts once it's up) records the domain
+// asked for and returns what fetch does (nil for success).
+type testCerts struct {
+	cert  *tls.Certificate
+	fetch func(ctx context.Context) error
+
+	mu    sync.Mutex
+	asked []string
+}
+
+func (c *testCerts) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return c.cert, nil
+}
+
+func (c *testCerts) CertPair(ctx context.Context, domain string) ([]byte, []byte, error) {
+	c.mu.Lock()
+	c.asked = append(c.asked, domain)
+	c.mu.Unlock()
+	if c.fetch == nil {
+		return nil, nil, nil
+	}
+	return nil, nil, c.fetch(ctx)
+}
+
+func (c *testCerts) fetched() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.asked...)
+}
+
 // started is a node serving in the background.
 type started struct {
 	node *Node
@@ -184,7 +218,7 @@ func TestNewIsTheStoresNode(t *testing.T) {
 		s.ControlURL != "" || s.AuthKey != "" || s.UserLogf == nil || s.Logf != nil {
 		t.Errorf("New's server = %+v, want humhive with its state in the directory and tsnet's logs dropped", s)
 	}
-	if n.getCertificate != nil || n.out != &out || n.Domain() != "" {
+	if n.certs != nil || n.out != &out || n.Domain() != "" {
 		t.Errorf("New = %+v, want Tailscale's certificates, out and no domain yet", n)
 	}
 }
@@ -194,14 +228,8 @@ func TestNewIsTheStoresNode(t *testing.T) {
 func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 	url, _ := startControl(t, "tail-test.ts.net")
 	cert, pool := selfSigned(t)
-	var asked []string
-	var mu sync.Mutex
-	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		asked = append(asked, hi.ServerName)
-		return cert, nil
-	}}
+	certs := &testCerts{cert: cert}
+	node := &Node{server: testServer(t, url, Hostname), certs: certs}
 
 	s := start(t, node, echoHost)
 
@@ -210,13 +238,9 @@ func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 		t.Errorf("the node said %q, want where it is", out)
 	}
 	// The certificate is fetched as soon as the node serves.
-	eventually(t, "the certificate to be fetched", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(asked) > 0
-	})
-	if asked[0] != domain {
-		t.Errorf("certificate asked for %q, want %q", asked[0], domain)
+	eventually(t, "the certificate to be fetched", func() bool { return len(certs.fetched()) > 0 })
+	if asked := certs.fetched(); asked[0] != domain {
+		t.Errorf("certificate fetched for %q, want %q", asked[0], domain)
 	}
 
 	phone := testServer(t, url, "phone")
@@ -262,7 +286,7 @@ func TestShowsTheLoginLink(t *testing.T) {
 	url, control := startControl(t, "tail-test.ts.net")
 	control.RequireAuth = true
 	cert, _ := selfSigned(t)
-	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert}}
 
 	s := start(t, node, echoHost)
 
@@ -355,7 +379,11 @@ func TestServeFailsWhenItCantListen(t *testing.T) {
 func TestServeStopsWhenItsListenerCloses(t *testing.T) {
 	url, _ := startControl(t, "tail-test.ts.net")
 	cert, _ := selfSigned(t)
-	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+	// The certificate fetch never ends by itself: stopping must end it.
+	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert, fetch: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}}
 	s := start(t, node, echoHost)
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
 
@@ -369,9 +397,9 @@ func TestServeStopsWhenItsListenerCloses(t *testing.T) {
 
 func TestSaysWhenTheCertificateCantBeFetched(t *testing.T) {
 	url, _ := startControl(t, "tail-test.ts.net")
-	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-		return nil, errors.New("rate limited")
-	}}
+	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{fetch: func(context.Context) error {
+		return errors.New("rate limited")
+	}}}
 
 	s := start(t, node, echoHost)
 
@@ -379,24 +407,62 @@ func TestSaysWhenTheCertificateCantBeFetched(t *testing.T) {
 	eventually(t, "the certificate error", func() bool { return strings.HasSuffix(s.out.String(), want) })
 }
 
-// A fetch that fails because Serve is stopping isn't worth telling.
-func TestSaysNothingOfACertificateFetchStoppedByShutdown(t *testing.T) {
+// Stopping ends a certificate fetch in progress (the first one can take a
+// minute), and a fetch stopped that way isn't worth telling.
+func TestStoppingEndsACertificateFetch(t *testing.T) {
 	url, _ := startControl(t, "tail-test.ts.net")
 	fetching := make(chan struct{})
-	release := make(chan struct{})
-	node := &Node{server: testServer(t, url, Hostname), getCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{fetch: func(ctx context.Context) error {
 		close(fetching)
-		<-release
-		return nil, errors.New("shutting down")
-	}}
+		<-ctx.Done()
+		return ctx.Err()
+	}}}
 	s := start(t, node, echoHost)
 	<-fetching
 
 	s.cancel()
-	close(release)
-	s.wait(t)
+	stopped := time.Now()
+	err := s.wait(t)
 
+	if !errors.Is(err, context.Canceled) || time.Since(stopped) > 10*time.Second {
+		t.Errorf("Serve = %v %v after cancel, want context.Canceled promptly", err, time.Since(stopped))
+	}
 	if out := s.out.String(); strings.Contains(out, "couldn't get") {
 		t.Errorf("the node said %q, want nothing of the certificate", out)
+	}
+}
+
+// The log uploader tsnet starts outside tests uploads nothing once New has
+// run: no request reaches the log server.
+func TestNewTurnsOffTheLogUpload(t *testing.T) {
+	var mu sync.Mutex
+	got := 0
+	logServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got++
+		mu.Unlock()
+	}))
+	defer logServer.Close()
+
+	New(t.TempDir(), io.Discard)
+	lg := logtail.NewLogger(logtail.Config{
+		Collection: "test.log.tailscale.io",
+		PrivateID:  logid.PrivateID{1},
+		BaseURL:    logServer.URL,
+		HTTPC:      logServer.Client(),
+		Stderr:     io.Discard,
+	}, logger.Discard)
+	lg.Logf("hello from the node")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lg.Shutdown(ctx)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got != 0 {
+		t.Errorf("the log server got %d uploads, want none", got)
+	}
+	if !envknob.NoLogsNoSupport() {
+		t.Error("TS_NO_LOGS_NO_SUPPORT isn't set, want it set for the control server")
 	}
 }

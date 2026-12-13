@@ -68,9 +68,10 @@ func TestTerminalIsCompact(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(drawn, "\n"), "\n")
 
-	// A link this long is a version 3 code: 29 modules, 33 with the margin.
-	if len(lines) != 17 || utf8.RuneCountInString(lines[0]) != 33 {
-		t.Errorf("the code is %d lines of %d characters, want 17 of 33:\n%s", len(lines), utf8.RuneCountInString(lines[0]), drawn)
+	// A link this long is a version 3 code: 29 modules, 37 with the margin,
+	// so 19 lines of two rows.
+	if len(lines) != 19 || utf8.RuneCountInString(lines[0]) != 37 {
+		t.Errorf("the code is %d lines of %d characters, want 19 of 37:\n%s", len(lines), utf8.RuneCountInString(lines[0]), drawn)
 	}
 }
 
