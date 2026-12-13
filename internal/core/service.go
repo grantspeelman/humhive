@@ -46,8 +46,9 @@ func (s *Service) Apps(ctx context.Context) ([]App, error) {
 	return s.store.List(ctx)
 }
 
-// App returns the app with the slug, HTML included as uploaded, or
-// ErrNotFound.
+// App returns the app with the slug, or ErrNotFound. Its HTML is as
+// uploaded, without the injected Home Screen tags, for clients that need the
+// original, such as S7's update.
 func (s *Service) App(ctx context.Context, slug string) (App, error) {
 	return s.store.Get(ctx, slug)
 }
