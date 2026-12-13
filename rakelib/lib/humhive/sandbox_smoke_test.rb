@@ -122,6 +122,15 @@ module Humhive
 
       check_playwright(want["npm:playwright"])
 
+      # The root Go module vets and builds with the dependencies setup.sh
+      # downloaded, without the network (GOPROXY=off), and its tools run.
+      offline = { "GOPROXY" => "off" }
+      unless system(offline, "go", "vet", "./...") && system(offline, "go", "build", "-o", File::NULL, "./cmd/humhive") &&
+             system(offline, "go", "tool", "gobco", "-version", out: File::NULL)
+        fail! "the root Go module doesn't vet and build from the module cache (did setup.sh's go mod download run?)"
+      end
+      pass "the root Go module vets and builds offline"
+
       # The packaging spike's Go server vets and builds (it has no dependencies).
       spike = "spikes/packaging"
       unless system("go", "vet", "./...", chdir: spike) && system("go", "build", "-o", File::NULL, ".", chdir: spike)

@@ -56,8 +56,9 @@ status=0
 # Go, lefthook, Node, Playwright and Ruby come from mise.toml, installed through mise
 # at the exact versions and checksums in mise.lock (--locked refuses anything
 # not in it). mise.lock also pins a digest of .mise/locks/, which holds the npm
-# integrity hashes for Playwright.
-deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml)
+# integrity hashes for Playwright. The root Go module's dependencies (and its
+# tools, gqlgen and gobco) come from go.mod, checked against go.sum.
+deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml go.mod go.sum)
 deps_ready() {
     local t
     for t in go lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
@@ -71,9 +72,12 @@ deps_install() {
     # sandbox's .git/hooks and so only run here, not on your host. Rewrites
     # .git/hooks only, and does the same thing every time it runs.
     lefthook install || return 1
+    # The root Go module's dependencies, from proxy.golang.org, checked
+    # against go.sum (and sum.golang.org for any go.sum lacks). Into Go's
+    # module cache, so builds, tests and `go tool` work offline after.
+    # spikes/packaging has no Go dependencies (no go.sum).
+    mise exec -- go mod download || return 1
 }
-# spikes/packaging has no Go dependencies (no go.sum), so there is no
-# `go mod download`.
 
 # Node finds modules in ~/.node_modules, so link mise's Playwright package
 # there rather than depend on environment variables that may not reach every
