@@ -39,7 +39,7 @@ below is a plan, not a promise.
 
 ### Developer setup
 
-The toolchain (Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
+The toolchain (Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
 installed, run this once in the repo to install the tools and the git hooks:
 
 ```bash
@@ -47,7 +47,7 @@ mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
-The first run downloads Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
+The first run downloads Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
 runs their specs (`rakelib/test/`). They need mise's Ruby on PATH: activate mise in your shell

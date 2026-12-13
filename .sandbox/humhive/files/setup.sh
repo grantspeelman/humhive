@@ -53,12 +53,17 @@ status=0
 #                   node_modules or .venv is reinstalled even if the hash matches
 #   deps_install    the lockfile-respecting install command
 
-# Go, lefthook, Node, Playwright and Ruby come from mise.toml, installed through mise
-# at the exact versions and checksums in mise.lock (--locked refuses anything
-# not in it). mise.lock also pins a digest of .mise/locks/, which holds the npm
-# integrity hashes for Playwright. The root Go module's dependencies (and its
-# tools, gqlgen and gobco) come from go.mod, checked against go.sum.
-deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml go.mod go.sum)
+# Flutter, Go, lefthook, Node, Playwright and Ruby come from mise.toml,
+# installed through mise at the exact versions and checksums in mise.lock
+# (--locked refuses anything not in it). mise.lock also pins a digest of
+# .mise/locks/, which holds the npm integrity hashes for Playwright. The root
+# Go module's dependencies (and its tools, gqlgen and gobco) come from go.mod,
+# checked against go.sum, and the store page's Dart packages from
+# frontend/pubspec.lock, checked against the hashes in it.
+# Flutter publishes no Linux arm64 SDK, so mise.toml installs it on linux/x64
+# only; on arm64 the Flutter steps are skipped.
+deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml go.mod go.sum frontend/pubspec.lock)
+has_flutter() { [ "$(uname -m)" = x86_64 ]; }
 deps_ready() {
     local t
     for t in go lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
@@ -66,6 +71,13 @@ deps_ready() {
     # network off, go mod download succeeds only then (and quickly), so a
     # cleared cache means a reinstall.
     GOPROXY=off mise exec -- go mod download >/dev/null 2>&1 || return 1
+    # The store page's Dart packages are all in the pub cache: offline,
+    # flutter pub get succeeds only then, so a cleared cache means a
+    # reinstall, as for Go above.
+    if has_flutter; then
+        mise which flutter >/dev/null 2>&1 || return 1
+        (cd frontend && mise exec -- flutter pub get --offline --enforce-lockfile) >/dev/null 2>&1 || return 1
+    fi
 }
 deps_install() {
     # mise refuses a config it hasn't been told to trust.
@@ -81,6 +93,16 @@ deps_install() {
     # module cache, so builds, tests and `go tool` work offline after.
     # spikes/packaging has no Go dependencies (no go.sum).
     mise exec -- go mod download || return 1
+    if has_flutter; then
+        # Flutter and Dart would send usage reports to Google Analytics,
+        # which the network policy blocks anyway; turn them off.
+        mise exec -- flutter config --no-analytics >/dev/null || return 1
+        mise exec -- dart --disable-analytics >/dev/null || return 1
+        # The store page's Dart packages, from pub.dev, checked against the
+        # hashes in frontend/pubspec.lock (--enforce-lockfile refuses any
+        # change to it). Into the pub cache, so builds and tests work offline.
+        (cd frontend && mise exec -- flutter pub get --enforce-lockfile) || return 1
+    fi
 }
 
 # Node finds modules in ~/.node_modules, so link mise's Playwright package

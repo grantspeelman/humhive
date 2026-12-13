@@ -40,8 +40,9 @@ claude plugin install gps-skills --marketplace grantspeelman/skills --scope user
   fail "gps-skills plugin install failed"
 
 # mise install runs every time. It is quick and needs no network when the tools
-# are already installed; on a fresh clone it downloads Go, lefthook, Node,
-# Playwright and Ruby (for the Rake tasks), which takes longer.
+# are already installed; on a fresh clone it downloads Flutter (about 1 GB, a
+# few minutes to unpack), Go, lefthook, Node, Playwright and Ruby (for the
+# Rake tasks), which takes longer.
 mise trust --quiet mise.toml || fail "mise trust failed"
 mise install || fail "mise install failed; run 'mise install' to see why"
 
