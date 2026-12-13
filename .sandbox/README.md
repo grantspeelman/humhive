@@ -14,10 +14,11 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Go, lefthook, Node, Playwright and Ruby through mise, and the root Go module's dependencies, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod` or `go.sum` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies and the store page's Dart packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum` or `frontend/pubspec.lock` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
-| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the four workflows below, and ends with the `ci` job, which passes only if every other job did. |
+| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the five workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches), when the module's files, its Rake task or the mise files change. |
+| `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` is clean, the GraphQL client generated from `schema.graphql` is current, and `rake flutter:cover` passes (100% of lines), when its files, the schema, its Rake task or the mise files change. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/`, `go.mod` or the mise files change. |
@@ -363,6 +364,16 @@ allow. This kit allows:
   SSH). GitHub release downloads start at `github.com`.
 - `dl.google.com` (443): mise downloads Go here, checked against the SHA-256
   in `mise.lock`.
+- `storage.googleapis.com` (443): mise downloads the Flutter SDK from
+  Flutter's release bucket, checked against the SHA-256 in `mise.lock`
+  (amd64 only: Flutter publishes no Linux arm64 SDK, so `mise.toml` limits
+  it to `linux/x64`, macOS and Windows). The policy has no path rules, so
+  this opens all of Google Cloud Storage, not just that bucket.
+- `pub.dev` (443): `setup.sh` runs `flutter pub get --enforce-lockfile` in
+  `frontend/`, which fetches the store page's Dart packages (index and
+  archives both come from `pub.dev`), checked against the sha256 hashes in
+  `frontend/pubspec.lock`. Flutter's and Dart's analytics
+  (`www.google-analytics.com`) are not allowed; `setup.sh` turns them off.
 - `proxy.golang.org` and `sum.golang.org` (443): `setup.sh` downloads the
   root Go module's dependencies (`go mod download`) from Go's module proxy,
   checked against `go.sum`; `sum.golang.org` is Go's checksum database, for a
@@ -400,13 +411,15 @@ allow. This kit allows:
   (80 and 443), for the apt packages below.
 
 Nothing else: no wildcards. Only mise and the Chromium zips are downloaded
-when the overlay is built, on the builder's network (`cdn.playwright.dev`, with
-its redirects to `storage.googleapis.com` and
-`playwright.download.prss.microsoft.com`, is a build-time host only, so none of
-them is allowed here). Go, lefthook, Node, Playwright, Ruby and the Go
-modules are fetched when the sandbox starts, which is why `github.com`,
-`dl.google.com`, `release-assets.githubusercontent.com`, `nodejs.org`,
-`registry.npmjs.org`, `proxy.golang.org` and `sum.golang.org` are above. A bare `playwright install` inside the sandbox fails by design:
+when the overlay is built, on the builder's network (`cdn.playwright.dev`,
+with its redirects to `storage.googleapis.com` and
+`playwright.download.prss.microsoft.com`, is a build-time host only, so it
+and the Microsoft host aren't allowed here; `storage.googleapis.com` is, for
+Flutter). Flutter, Go, lefthook, Node, Playwright, Ruby, the Go modules and
+the Dart packages are fetched when the sandbox starts, which is why
+`github.com`, `dl.google.com`, `storage.googleapis.com`, `pub.dev`,
+`release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org`,
+`proxy.golang.org` and `sum.golang.org` are above. A bare `playwright install` inside the sandbox fails by design:
 use the pre-installed browsers.
 
 Observed on a real sandbox start (sbx v0.54.1, mise 2026.12.2): the npm
@@ -533,11 +546,14 @@ jobs show as `sbx / kit (ubuntu-24.04)` and `sbx / kit (ubuntu-24.04-arm)`,
 and one failing doesn't cancel the other. `ci.yml` runs it only when
 `.sandbox/`, `ci.yml` or `sbx-ci.yml`, `mise.toml`, `mise.lock`, `.mise/`,
 `lefthook.yml`, `Rakefile`, `rakelib/` (except its specs in `rakelib/test/`),
-`go.mod`, `go.sum` or `spikes/packaging/` change. `ci.yml` also calls
+`go.mod`, `go.sum`, `spikes/packaging/`, `frontend/pubspec.yaml` or
+`frontend/pubspec.lock` change. `ci.yml` also calls
 `secret-scan.yml`, which scans the full history with gitleaks on every run,
 `tooling.yml`, which checks the Rake tasks' Ruby files and runs their specs,
-and `go.yml`, which checks the store's Go module (build, vet, tidy,
-generated code, `rake go:cover`). **It doesn't
+`go.yml`, which checks the store's Go module (build, vet, tidy,
+generated code, `rake go:cover`), and `flutter.yml`, which checks the
+Flutter store page (packages, `flutter analyze`, generated code, `rake
+flutter:cover`). **It doesn't
 exercise the microVM**: no network policy, credential proxy or SSH-agent
 checks. GitHub's Linux runners have KVM, but sbx needs a Docker sign-in and
 Docker doesn't document local sandboxes there. `sbx kit validate --offline`
@@ -566,9 +582,9 @@ a pin means changing the version and every checksum next to it together.
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
 | Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` when the image is built and again at sandbox start before the installer unpacks them |
-| Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's match the digests GitHub lists for the `jdx/ruby` release assets, and cover linux-x64, linux-arm64, macos-arm64 and windows-x64 only: see `mise.toml`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
+| Flutter 3.50.3 (amd64 only), Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Flutter (from Flutter's `releases_linux.json`, `releases_macos.json` and `releases_windows.json`), Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's match the digests GitHub lists for the `jdx/ruby` release assets, and cover linux-x64, linux-arm64, macos-arm64 and windows-x64 only: see `mise.toml`); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
-- **Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
+- **Flutter, Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
   runs `mise install --locked` on every start (skipped when `mise.toml`,
   `mise.lock` and `.mise/locks/` are unchanged), so `mise.toml` stays the one
   place their versions live. `mise.lock` pins each download's SHA-256 (Go's
@@ -577,8 +593,9 @@ a pin means changing the version and every checksum next to it together.
   which mise checks before installing (an edited `aube-lock.yaml` fails
   `mise install --locked` with "digest mismatch"; the sidecar's `package.json`
   is regenerated and isn't integrity-checked). After changing `mise.toml`, run `mise lock` and commit
-  `mise.lock` and `.mise/`. `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`,
-  `playwright`, `ruby` and `rake` are links in `/usr/local/bin` that
+  `mise.lock` and `.mise/`. `dart`, `flutter`, `go`, `gofmt`, `lefthook`,
+  `node`, `npm`, `npx`, `playwright`, `ruby` and `rake` are links in
+  `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in
   any shell and from git hooks, but only inside the repo. The links look up
   the real binary (`mise which`), fall back to `mise install --locked --yes`
@@ -631,7 +648,7 @@ a pin means changing the version and every checksum next to it together.
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test (`rake sandbox:smoke`) checks each version (all five against `mise.toml`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
+- The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), runs `go vet` and `go build` on the root Go module with the
   network off (`GOPROXY=off`, so from the module cache) and checks its tools
@@ -644,3 +661,9 @@ a pin means changing the version and every checksum next to it together.
   hash decides whether to reinstall, and a module cache missing any of them
   (checked with `GOPROXY=off go mod download`) reinstalls too.
   `spikes/packaging` has no Go dependencies (no `go.sum`).
+- **Dart packages** (amd64 only, with Flutter): after the mise install,
+  `setup.sh` turns off Flutter's and Dart's analytics and runs `flutter pub
+  get --enforce-lockfile` in `frontend/`, so the store page's packages are in
+  the pub cache, checked against `frontend/pubspec.lock`, which is among the
+  files whose hash decides whether to reinstall; a missing
+  `frontend/.dart_tool/package_config.json` reinstalls too.

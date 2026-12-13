@@ -37,4 +37,17 @@ describe Humhive::SandboxSmokeTest do
     _(checked).must_include "gobco"
     _(checked.sort).must_equal tools.sort
   end
+
+  describe ".flutter_machine?" do
+    it "is true on x86_64 only, as mise.toml's os option for flutter says" do
+      _(Humhive::SandboxSmokeTest.flutter_machine?("x86_64")).must_equal true
+      _(Humhive::SandboxSmokeTest.flutter_machine?("aarch64")).must_equal false
+    end
+
+    it "matches the os option in mise.toml" do
+      line = File.foreach(File.expand_path("../../../mise.toml", __dir__)).find { |l| l.start_with?("flutter =") }
+
+      _(line).must_include 'os = ["linux/x64", "macos", "windows"]'
+    end
+  end
 end

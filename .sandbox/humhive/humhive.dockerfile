@@ -30,9 +30,9 @@ RUN apt-get update \
 # chrome-headless-shell from the same release, and ffmpeg 1011) are listed with
 # their SHA-256 in playwright/browsers-<arch>.sha256, taken by downloading them
 # from cdn.playwright.dev on 2026-12-10. `install-browsers.sh fetch` downloads
-# each from there on the builder's network (cdn.playwright.dev redirects to
-# storage.googleapis.com and playwright.download.prss.microsoft.com, which the
-# sandbox policy blocks, so this can't happen at sandbox start), keeps it only
+# each from there on the builder's network (cdn.playwright.dev, which
+# redirects to storage.googleapis.com and playwright.download.prss.microsoft.com,
+# isn't in the sandbox policy, so this can't happen at sandbox start), keeps it only
 # if the hash matches, and stores it in the layout Playwright's download host
 # serves (builds/cft/..., builds/ffmpeg/...; the ffmpeg path differs from the
 # one in the .sha256 file, see the script). The sandbox needs no network for
@@ -62,10 +62,12 @@ COPY --chmod=0755 files/ /out/usr/local/libexec/sbx-humhive/
 RUN mkdir -p /out/usr/local/bin \
  && ln -s /usr/local/libexec/sbx-humhive/pager /out/usr/local/bin/pager
 
-# ---- mise: installs Go, lefthook, Node, Playwright and Ruby per mise.toml --
-# None of them is baked in. setup.sh runs `mise install --locked` from the
-# workspace, so mise.toml stays the one place their versions live, and
-# mise.lock holds their checksums: SHA-256 for Go (dl.google.com), lefthook
+# ---- mise: installs Flutter, Go, lefthook, Node, Playwright and Ruby -------
+# per mise.toml. None of them is baked in. setup.sh runs `mise install
+# --locked` from the workspace, so mise.toml stays the one place their
+# versions live, and mise.lock holds their checksums: SHA-256 for Flutter
+# (storage.googleapis.com, from Flutter's releases_linux.json; amd64 only,
+# as there is no Linux arm64 SDK), Go (dl.google.com), lefthook
 # (its GitHub release), Node (nodejs.org, the same values as the release's
 # SHASUMS256.txt) and Ruby (a precompiled build from github.com/jdx/ruby's
 # releases), and, for Playwright, a digest of .mise/locks/npm-playwright/
@@ -88,12 +90,13 @@ RUN case "$TARGETARCH" in \
  && install -m 0755 /tmp/mise/bin/mise /out/usr/local/bin/mise \
  && rm -rf /tmp/mise /tmp/mise.tar.gz
 
-# `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`, `playwright`, `ruby` and
-# `rake` on PATH: each link runs the tool through mise for the current
-# directory (see files/mise-shim), because a mixin can't change the
-# workload's PATH. The git hooks' lefthook, gofmt and go go through these
-# too.
-RUN for t in go gofmt lefthook node npm npx playwright ruby rake; do \
+# `dart`, `flutter`, `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`,
+# `playwright`, `ruby` and `rake` on PATH: each link runs the tool through
+# mise for the current directory (see files/mise-shim), because a mixin
+# can't change the workload's PATH. The git hooks' lefthook, gofmt, go and
+# dart go through these too. (dart comes with flutter, which mise installs
+# on amd64 only; on arm64 those two links say mise doesn't provide them.)
+RUN for t in dart flutter go gofmt lefthook node npm npx playwright ruby rake; do \
       ln -s /usr/local/libexec/sbx-humhive/mise-shim "/out/usr/local/bin/$t"; \
     done
 

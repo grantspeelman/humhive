@@ -4,6 +4,8 @@
 # exits 1 with "FAIL: ...". The checks that need a real sandbox (network
 # policy, SSH agent) only run where IS_SANDBOX=1.
 
+require "etc"
+require "json"
 require "open3"
 require_relative "error"
 require_relative "mise_pins"
@@ -21,6 +23,13 @@ module Humhive
     # just print its version: gobco for rake go:cover, gqlgen for go
     # generate. The spec checks this matches go.mod.
     GO_TOOLS = [%w[gobco -version], %w[gqlgen version]].freeze
+
+    # The machines (uname -m) mise installs Flutter on: mise.toml limits it
+    # to linux/x64, as Flutter publishes no Linux arm64 SDK.
+    FLUTTER_MACHINES = %w[x86_64].freeze
+
+    # Whether mise.toml installs Flutter on a Linux machine of this kind.
+    def self.flutter_machine?(machine) = FLUTTER_MACHINES.include?(machine)
 
     # The name of each tool in a go.mod's tool block (or single-line tool
     # directives): the last path element, or the one before a major-version
@@ -130,7 +139,7 @@ module Humhive
       section "project"
       # Expected versions come from their source of truth, mise.toml.
       pins = MisePins.read("mise.toml")
-      want = %w[go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
+      want = %w[flutter go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
       if want.values.any?(&:nil?)
         fail! "couldn't read the pinned versions (#{want.map { |tool, version| "#{tool}='#{version}'" }.join(' ')})"
       end
@@ -154,6 +163,7 @@ module Humhive
       pass "ruby #{want['ruby']}"
 
       check_playwright(want["npm:playwright"])
+      check_flutter(want["flutter"])
 
       # The root Go module vets and builds with the dependencies setup.sh
       # downloaded, without the network (GOPROXY=off), and its tools run.
@@ -202,6 +212,29 @@ module Humhive
 
       fail! "Chromium doesn't launch headless" unless system("node", LAUNCH_CHROMIUM)
       pass "Chromium launches headless"
+    end
+
+    # Flutter, where mise installs it, and the store page's packages
+    # (frontend/pubspec.lock) from the pub cache setup.sh filled.
+    def check_flutter(want)
+      machine = Etc.uname[:machine]
+      unless self.class.flutter_machine?(machine)
+        skip "flutter (mise.toml installs it on linux/x64 only, not #{machine})"
+        return
+      end
+
+      version = begin
+        JSON.parse(output("flutter", "--version", "--machine", err: File::NULL))["frameworkVersion"]
+      rescue JSON::ParserError
+        nil
+      end
+      fail! "flutter is '#{version}', want #{want} (mise.toml)" unless version == want
+      pass "flutter #{want}"
+
+      unless system("flutter", "pub", "get", "--offline", "--enforce-lockfile", chdir: "frontend", out: File::NULL)
+        fail! "frontend's packages don't resolve from the pub cache (did setup.sh's flutter pub get run?)"
+      end
+      pass "frontend's packages resolve offline"
     end
 
     def check_boundary
