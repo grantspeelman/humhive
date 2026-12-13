@@ -1,6 +1,6 @@
 // Package cli is the humhive command line. Run is the whole program; main
-// only connects it to the process (arguments, environment, signals, exit
-// code), so it can be tested in-process.
+// only connects it to the process (arguments, environment, stdin and
+// stdout, signals, exit code), so it can be tested in-process.
 package cli
 
 import (
@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/mcpserver"
 	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storeclient"
 	"github.com/grantspeelman/humhive/internal/system"
 	"github.com/grantspeelman/humhive/internal/web"
 )
@@ -29,13 +31,16 @@ const usage = `Humhive: a private, safe home for the apps you build with AI.
 
 Usage:
   humhive serve [--listen address]   run the store
+  humhive mcp [--store url]          run the MCP server for an AI assistant,
+                                     over stdin and stdout; add it to Claude
+                                     Code with: claude mcp add humhive -- humhive mcp
   humhive help                       show this help
 `
 
 // Run runs the command line args (without the program name) until it's done
 // or ctx is cancelled, and returns the exit code. getenv reads the
 // environment.
-func Run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func Run(ctx context.Context, args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -43,6 +48,8 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	switch args[0] {
 	case "serve":
 		return serve(ctx, args[1:], getenv, stderr)
+	case "mcp":
+		return runMCP(ctx, args[1:], getenv, stdin, stdout, stderr)
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -101,6 +108,40 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	service := core.NewService(store, system.Clock{}, system.IDs{})
 	fmt.Fprintf(stderr, "humhive: serving on %s (apps stored in %s)\n", baseURL, db)
 	return run(ctx, ln, web.NewHandler(service, baseURL), stderr)
+}
+
+// runMCP is `humhive mcp`: the MCP server over stdin and stdout, calling the
+// store at --store, else $HUMHIVE_URL, else storeclient.DefaultURL.
+func runMCP(ctx context.Context, args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("humhive mcp", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	def := getenv("HUMHIVE_URL")
+	if def == "" {
+		def = storeclient.DefaultURL
+	}
+	storeURL := flags.String("store", def, "the store's `url`; HUMHIVE_URL sets the default")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "humhive mcp: unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+	client, err := storeclient.New(*storeURL)
+	if err != nil {
+		fmt.Fprintf(stderr, "humhive mcp: %v\n", err)
+		return 2
+	}
+	// The session ends when stdin closes (the assistant quit) or ctx is
+	// cancelled (a signal); both are a normal end.
+	if err := mcpserver.Serve(ctx, client, stdin, stdout); err != nil && ctx.Err() == nil {
+		fmt.Fprintf(stderr, "humhive mcp: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // run serves on ln until ctx is cancelled, then shuts down gracefully.

@@ -1,4 +1,4 @@
-// Command humhive runs the Humhive store. See internal/cli for the commands.
+// Command humhive runs the Humhive store and its MCP server. See internal/cli for the commands.
 package main
 
 import (
@@ -15,7 +15,7 @@ var exit = os.Exit
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := cli.Run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	code := cli.Run(ctx, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	exit(code)
 }

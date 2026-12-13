@@ -1,0 +1,187 @@
+package storeclient
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/mcpserver"
+	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/web"
+)
+
+// realStore starts the store's real handler over in-memory SQLite and
+// returns a client of it.
+func realStore(t *testing.T) *Client {
+	t.Helper()
+	db, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{})
+	srv := httptest.NewServer(web.NewHandler(service, "http://localhost:4747"))
+	t.Cleanup(srv.Close)
+	// The trailing slash is dropped.
+	c, err := New(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDeployAndListAgainstTheRealStore(t *testing.T) {
+	c := realStore(t)
+
+	apps, err := c.Apps(t.Context())
+	if err != nil || len(apps) != 0 {
+		t.Fatalf("Apps on an empty store = %v, %v; want none", apps, err)
+	}
+	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"))
+	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "http://localhost:4747/apps/todo-list/"}
+	if err != nil || app != want {
+		t.Fatalf("Deploy = %+v, %v; want %+v", app, err, want)
+	}
+	apps, err = c.Apps(t.Context())
+	if err != nil || len(apps) != 1 || apps[0] != want {
+		t.Errorf("Apps = %+v, %v; want the app", apps, err)
+	}
+}
+
+func TestDeployPassesOnTheStoresError(t *testing.T) {
+	c := realStore(t)
+
+	_, err := c.Deploy(t.Context(), []byte("<p>no title"))
+
+	if err == nil || err.Error() != "the Humhive store said: "+core.ErrNoTitle.Error() {
+		t.Errorf("Deploy without a <title> = %v, want the store's error asking for one", err)
+	}
+}
+
+func TestNewTakesOnlyHTTPURLs(t *testing.T) {
+	for _, u := range []string{"", "127.0.0.1:4747", "ftp://localhost", "http://", "http://%zz", "file:///tmp/x"} {
+		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL") {
+			t.Errorf("New(%q) = %v, want an error", u, err)
+		}
+	}
+	for _, u := range []string{DefaultURL, "https://humhive.example.ts.net"} {
+		if _, err := New(u); err != nil {
+			t.Errorf("New(%q) = %v, want nil", u, err)
+		}
+	}
+}
+
+func TestUnreachableStore(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "http://" + ln.Addr().String()
+	ln.Close()
+	c, _ := New(url)
+
+	_, err = c.Apps(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "the Humhive store isn't running at "+url) ||
+		!strings.Contains(err.Error(), "start it with `humhive serve`") {
+		t.Errorf("Apps with no store = %v, want the not-running error", err)
+	}
+}
+
+// stub returns a client of a server that runs handler, and the requests it
+// got.
+func stub(t *testing.T, handler http.HandlerFunc) (*Client, chan *http.Request) {
+	t.Helper()
+	got := make(chan *http.Request, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseMultipartForm(1 << 20)
+		got <- r
+		handler(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := New(srv.URL)
+	return c, got
+}
+
+func TestRequestsCarryTheHeaderAndTheUpload(t *testing.T) {
+	c, got := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"deployApp":{"slug":"a","name":"A","link":"l"}}}`))
+	})
+
+	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>")); err != nil {
+		t.Fatal(err)
+	}
+
+	r := <-got
+	if r.URL.Path != "/graphql" || r.Header.Get("X-Humhive") != "1" {
+		t.Errorf("request to %s with X-Humhive %q, want /graphql and 1", r.URL.Path, r.Header.Get("X-Humhive"))
+	}
+	if ops := r.FormValue("operations"); !strings.Contains(ops, "deployApp(file: $file)") || !strings.Contains(ops, `"variables":{"file":null}`) {
+		t.Errorf("operations = %q", ops)
+	}
+	if m := r.FormValue("map"); m != `{"0":["variables.file"]}` {
+		t.Errorf("map = %q", m)
+	}
+	if f := r.MultipartForm.File["0"]; len(f) != 1 || f[0].Filename != "app.html" || f[0].Size != int64(len("<title>A</title>")) {
+		t.Errorf("file part = %+v, want app.html with the HTML", f)
+	}
+}
+
+func TestOddAnswers(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"refused", http.StatusForbidden, "humhive: the API needs the header X-Humhive: 1\n",
+			"the Humhive store at %s answered 403 Forbidden: humhive: the API needs the header X-Humhive: 1"},
+		{"not JSON", http.StatusOK, "<html>", "answered 200 OK: <html>"},
+		{"errors with a status", http.StatusUnprocessableEntity, `{"errors":[{"message":"one"},{"message":"two"}]}`,
+			"the Humhive store said: one; two"},
+		{"no data", http.StatusOK, `{}`, "with data this humhive doesn't understand"},
+		{"wrong data", http.StatusOK, `{"data":{"apps":"x"}}`, "with data this humhive doesn't understand"},
+	}
+	for _, tt := range tests {
+		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tt.status)
+			w.Write([]byte(tt.body))
+		})
+		want := strings.ReplaceAll(tt.want, "%s", c.url)
+
+		_, err := c.Apps(t.Context())
+
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: Apps = %v, want an error with %q", tt.name, err, want)
+		}
+	}
+}
+
+func TestCutOffAnswer(t *testing.T) {
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.Write([]byte(`{"data"`))
+	})
+
+	_, err := c.Apps(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "didn't answer in full") {
+		t.Errorf("Apps = %v, want the cut-off error", err)
+	}
+}
+
+func TestBadRequest(t *testing.T) {
+	c := &Client{url: "x", endpoint: "://bad", http: http.DefaultClient}
+
+	_, err := c.Apps(context.Background())
+
+	if err == nil || !strings.Contains(err.Error(), "can't call the Humhive store at x") {
+		t.Errorf("Apps = %v, want the request error", err)
+	}
+}
