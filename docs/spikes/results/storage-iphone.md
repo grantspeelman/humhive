@@ -1,8 +1,6 @@
-# Storage on iPhone: data in the app frame (interim)
+# Storage on iPhone: data in the app frame
 
-Spike result · 12 Dec 2026 · an interim finding from the iPhone half of the [packaging spike](../packaging.md), run by hand with the [iPhone guide](../iphone.md)
-
-**Interim.** The iPhone run is still in progress. This note records one finding early, because it affects the setup decision. The full iPhone write-ups of Q2, Q3, Q4 and the backup save will follow.
+Spike result · 12 Dec 2026 · a finding from the iPhone half of the [packaging spike](../packaging.md), run by hand with the [iPhone guide](../iphone.md). It is part of the iPhone results, with [Q2](q2-iphone.md), [Q3](q3-iphone.md), [Q4](q4-iphone.md) and the [backup save](backup-iphone.md)
 
 ## Answer
 
@@ -10,7 +8,7 @@ Spike result · 12 Dec 2026 · an interim finding from the iPhone half of the [p
 
 - Q2's "data after reload" check passed on the iPhone, probably because the page stayed alive; a reload within one page does not test persistence.
 - **Interpretation, not proven:** Safari gives the cross-origin app frame inside the wrapper storage that is partitioned under the wrapper and kept in memory only (session-only), not the frame origin's own persistent storage. That may fit WebKit's handling of storage in third-party frames (not checked against WebKit's documentation), even though the wrapper and the frame share one site (`spike.test`).
-- **Consequence:** as it stands, setup (b) does not keep users' data on iPhone. This affects Q2 and Q3 on iPhone, and probably the setup decision recorded on 9 Dec 2026 ([Q2 results](q2-chromium.md#what-it-means-for-the-setup-choice)).
+- **Consequence:** as it stands, setup (b) does not keep users' data on iPhone. Q2 on the iPhone passes only within one Safari session ([Q2 on the iPhone](q2-iphone.md)), and Q3 fails for lack of data ([Q3 on the iPhone](q3-iphone.md)). It probably affects the setup decision recorded on 9 Dec 2026 ([Q2 results](q2-chromium.md#what-it-means-for-the-setup-choice)).
 
 ## What was tested
 
@@ -18,7 +16,7 @@ All observed on 12 Dec 2026, by hand, on an iPhone.
 
 | Item | Value |
 | --- | --- |
-| Phone | iPhone, iOS 18.7 (Safari's user agent says "iPhone OS 18_7") |
+| Phone | iPhone 14, iOS 27.2.1. Safari's user agent says "iPhone OS 18_7 … Version/27.2": the OS token in the user agent is frozen and does not give the real iOS version |
 | Browser | Safari, normal tabs, and a home-screen app |
 | Path | Tailscale: a split DNS nameserver for `spike.test` and `attacker.test`, pointing at the computer's tailnet address |
 | Server | The spike server in a Docker sandbox (`sbx`) on the Linux computer, its ports forwarded from the computer's tailnet address ([guide appendix](../iphone.md#appendix-the-server-in-a-docker-sandbox)). HTTPS on port 9443, not 8443, because `tailscaled` already listened on 8443 on the computer (Tailscale Serve) |
@@ -30,6 +28,8 @@ All observed on 12 Dec 2026, by hand, on an iPhone.
 ## Results
 
 ### Q2 in a Safari tab, the five required apps
+
+The full write-up is [Q2 on the iPhone](q2-iphone.md).
 
 | App | Renders | Main action | Data after reload | Dialogs |
 | --- | --- | --- | --- | --- |
@@ -45,6 +45,8 @@ All observed on 12 Dec 2026, by hand, on an iPhone.
 - "After reload" here means within one live page. See the finding below.
 
 ### Q3, budget-tracker-grok only
+
+The full write-up is [Q3 on the iPhone](q3-iphone.md).
 
 - **Add to Home Screen:** iOS proposed the name "Monthly Budg" (the 12-character `short_name`). The icon was a plain blue square (the placeholder).
 - **Opens** full screen.
@@ -80,7 +82,7 @@ None of these was tested.
 
 ## Known gaps
 
-- **Interim, one app.** The persistence table is for budget-tracker-grok only. The other Q3 apps, Q4 and the backup save are still to do.
+- **One app.** The persistence table is for budget-tracker-grok only. The other Q3 apps were skipped, since they cannot pass while the frame's data is lost ([Q3 on the iPhone](q3-iphone.md)). The [backup save](backup-iphone.md) did not check its restored notes after closing the home-screen app.
 - **The cause is inferred**, from what the phone showed. Web Inspector was not used, and Safari's storage was not inspected directly.
 - **Chromium was not checked for this.** Its Q2 run reloaded within one browser session, the same blind spot as the iPhone's reload check. Q3's host-gone step did close Chromium and start it again on the same profile, and the marker the script had written into the frame's `localStorage` online was still there ([Q3 results](q3-chromium.md#what-was-tested)). That suggests Chromium keeps the frame's storage, but it was not looked at further here.
 - **The methods should change.** Q2 should add a close-and-reopen check: close Safari completely, reopen the app, and check the data is still there. Q3 already closes and reopens the home-screen app (guide steps 9.3 and 9.4), which is how this was found, but only before going offline; it should also check the data after a close-and-reopen while still online.
