@@ -312,7 +312,7 @@ class Query$Apps$apps {
   Query$Apps$apps({
     required this.slug,
     required this.name,
-    required this.link,
+    this.link,
     this.$__typename = 'App',
   });
 
@@ -324,7 +324,7 @@ class Query$Apps$apps {
     return Query$Apps$apps(
       slug: (l$slug as String),
       name: (l$name as String),
-      link: (l$link as String),
+      link: (l$link as String?),
       $__typename: (l$$__typename as String),
     );
   }
@@ -333,7 +333,7 @@ class Query$Apps$apps {
 
   final String name;
 
-  final String link;
+  final String? link;
 
   final String $__typename;
 
@@ -431,9 +431,7 @@ class _CopyWithImpl$Query$Apps$apps<TRes>
       name: name == _undefined || name == null
           ? _instance.name
           : (name as String),
-      link: link == _undefined || link == null
-          ? _instance.link
-          : (link as String),
+      link: link == _undefined ? _instance.link : (link as String?),
       $__typename: $__typename == _undefined || $__typename == null
           ? _instance.$__typename
           : ($__typename as String),

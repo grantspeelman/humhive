@@ -36,13 +36,13 @@ void main() {
             '__typename': 'App',
             'slug': 'todo',
             'name': 'Todo',
-            'link': 'http://localhost:4747/apps/todo/',
+            'link': 'https://humhive.tail-test.ts.net/apps/todo/',
           },
           {
             '__typename': 'App',
             'slug': 'budget',
             'name': 'Budget',
-            'link': 'http://localhost:4747/apps/budget/',
+            'link': 'https://humhive.tail-test.ts.net/apps/budget/',
           },
         ],
       },
@@ -52,7 +52,7 @@ void main() {
 
     expect(apps.map((a) => a.slug), ['todo', 'budget']);
     expect(apps.first.name, 'Todo');
-    expect(apps.first.link, 'http://localhost:4747/apps/todo/');
+    expect(apps.first.link, 'https://humhive.tail-test.ts.net/apps/todo/');
 
     final request = requests.single;
     expect(request.method, 'POST');

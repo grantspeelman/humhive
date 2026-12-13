@@ -36,7 +36,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Todo'), findsOneWidget);
-    expect(find.text('http://localhost:4747/apps/todo/'), findsOneWidget);
+    expect(
+      find.text('https://humhive.tail-test.ts.net/apps/todo/'),
+      findsOneWidget,
+    );
     expect(find.bySemanticsLabel('Open Todo'), findsOneWidget);
     expect(find.bySemanticsLabel('QR code for Todo'), findsOneWidget);
     expect(find.text('Budget'), findsOneWidget);
@@ -47,8 +50,8 @@ void main() {
     // qr_flutter keeps the encoded data private, so the page keys each QR
     // code by the data it encodes.
     expect(tester.widgetList(find.byType(QrImageView)).map((qr) => qr.key), [
-      const ValueKey('http://localhost:4747/apps/todo/'),
-      const ValueKey('http://localhost:4747/apps/budget/'),
+      const ValueKey('https://humhive.tail-test.ts.net/apps/todo/'),
+      const ValueKey('https://humhive.tail-test.ts.net/apps/budget/'),
     ]);
   });
 
@@ -64,7 +67,7 @@ void main() {
     );
     expect(
       link.getSemanticsData().linkUrl,
-      Uri.parse('http://localhost:4747/apps/todo/'),
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
     );
   });
 
@@ -76,7 +79,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(links.opened, [Uri.parse('http://localhost:4747/apps/todo/')]);
+    expect(links.opened, [
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+    ]);
     expect(find.byType(SnackBar), findsNothing);
   });
 
@@ -88,7 +93,9 @@ void main() {
     tester.semantics.tap(find.semantics.byLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(links.opened, [Uri.parse('http://localhost:4747/apps/todo/')]);
+    expect(links.opened, [
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+    ]);
   });
 
   testWidgets('says so when a link could not be opened', (tester) async {
@@ -101,7 +108,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text("Couldn't open http://localhost:4747/apps/todo/"),
+      find.text("Couldn't open https://humhive.tail-test.ts.net/apps/todo/"),
       findsOneWidget,
     );
   });
@@ -117,7 +124,7 @@ void main() {
 
     expect(links.opened, hasLength(1));
     expect(
-      find.text("Couldn't open http://localhost:4747/apps/todo/"),
+      find.text("Couldn't open https://humhive.tail-test.ts.net/apps/todo/"),
       findsOneWidget,
     );
   });
@@ -139,6 +146,25 @@ void main() {
     await tester.tap(find.text('http://[oops/'));
     await tester.pump();
     expect(links.opened, isEmpty);
+  });
+
+  testWidgets('shows an app without a link until the tailnet is joined', (
+    tester,
+  ) async {
+    await showPage(tester);
+    source.calls.single.complete([
+      Query$Apps$apps(slug: 'todo', name: 'Todo', link: null),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Todo'), findsOneWidget);
+    expect(
+      find.text('No link yet: Humhive is waiting for the Tailscale login.'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Open Todo'), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
   });
 
   testWidgets('says there are no apps yet', (tester) async {

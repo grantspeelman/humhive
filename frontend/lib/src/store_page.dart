@@ -131,9 +131,29 @@ class _AppCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final name = Text(app.name, style: Theme.of(context).textTheme.titleLarge);
+    final text = app.link;
+    // No link until the store has joined the person's tailnet.
+    if (text == null) {
+      return Card(
+        semanticContainer: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              name,
+              const Text(
+                'No link yet: Humhive is waiting for the Tailscale login.',
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     // The store builds the links, but a malformed one must not break the
     // page: it is shown as plain text, without a tap action.
-    final link = Uri.tryParse(app.link);
+    final link = Uri.tryParse(text);
     return Card(
       // Keep the name, link and QR code separate nodes for screen readers
       // (and Playwright); a semantic container would merge them into one.
@@ -143,9 +163,9 @@ class _AppCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(app.name, style: Theme.of(context).textTheme.titleLarge),
+            name,
             if (link == null)
-              Text(app.link)
+              Text(text)
             else
               // A link, by role and name, for screen readers and Playwright.
               Semantics(
@@ -156,14 +176,14 @@ class _AppCard extends StatelessWidget {
                 excludeSemantics: true,
                 child: TextButton(
                   onPressed: () => onOpen(link),
-                  child: Text(app.link),
+                  child: Text(text),
                 ),
               ),
             QrImageView(
               // qr_flutter keeps the encoded data private, so the widget is
               // keyed by it for the tests to check.
-              key: ValueKey(app.link),
-              data: app.link,
+              key: ValueKey(text),
+              data: text,
               size: 160,
               // Dark modules on white, so a phone can read it in any theme.
               backgroundColor: Colors.white,

@@ -29,12 +29,12 @@ void main() {
     UrlLauncherPlatform.instance = launcher;
 
     final opened = await const UrlLauncherLinkOpener().open(
-      Uri.parse('http://localhost:4747/apps/todo/'),
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
     );
 
     expect(opened, isTrue);
     final (url, options) = launcher.launches.single;
-    expect(url, 'http://localhost:4747/apps/todo/');
+    expect(url, 'https://humhive.tail-test.ts.net/apps/todo/');
     expect(options.webOnlyWindowName, '_blank');
   });
 
@@ -42,7 +42,7 @@ void main() {
     UrlLauncherPlatform.instance = FakeUrlLauncher(succeeds: false);
 
     final opened = await const UrlLauncherLinkOpener().open(
-      Uri.parse('http://localhost:4747/apps/todo/'),
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
     );
 
     expect(opened, isFalse);
