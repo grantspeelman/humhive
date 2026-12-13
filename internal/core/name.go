@@ -39,7 +39,8 @@ func title(doc []byte) string {
 }
 
 // latin spells out the Latin letters that NFKD doesn't split into a base
-// letter and an accent.
+// letter and an accent. It runs after NFKD, so an accented form ("ǽ") is
+// spelled out too.
 var latin = strings.NewReplacer("ß", "ss", "æ", "ae", "œ", "oe", "ø", "o")
 
 // slugify makes an address-safe slug from a name: lower-case ASCII letters
@@ -51,7 +52,7 @@ var latin = strings.NewReplacer("ß", "ss", "æ", "ae", "œ", "oe", "ø", "o")
 func slugify(name string) string {
 	var b strings.Builder
 	gap := false
-	for _, r := range norm.NFKD.String(latin.Replace(strings.ToLower(name))) {
+	for _, r := range latin.Replace(norm.NFKD.String(strings.ToLower(name))) {
 		switch {
 		case unicode.Is(unicode.Mn, r):
 			// An accent, split off its letter by NFKD.

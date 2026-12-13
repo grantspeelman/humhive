@@ -22,8 +22,9 @@ module Humhive
     # generate. The spec checks this matches go.mod.
     GO_TOOLS = [%w[gobco -version], %w[gqlgen version]].freeze
 
-    # The last path element of each tool in a go.mod's tool block (or
-    # single-line tool directives).
+    # The name of each tool in a go.mod's tool block (or single-line tool
+    # directives): the last path element, or the one before a major-version
+    # suffix (github.com/x/tool/v2 is "tool").
     def self.go_mod_tools(path)
       tools = []
       block = false
@@ -34,13 +35,20 @@ module Humhive
         elsif block && line == ")"
           block = false
         elsif block && !line.empty?
-          tools << line.split("/").last
+          tools << tool_name(line)
         elsif (single = line.match(/\Atool\s+(\S+)\z/))
-          tools << single[1].split("/").last
+          tools << tool_name(single[1])
         end
       end
       tools
     end
+
+    def self.tool_name(path)
+      parts = path.split("/")
+      parts.pop if parts.length > 1 && parts.last.match?(/\Av\d+\z/)
+      parts.last
+    end
+    private_class_method :tool_name
 
     def run
       check_overlay

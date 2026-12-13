@@ -47,6 +47,7 @@ func TestSlugify(t *testing.T) {
 		{"sharp s spelled out", "Straße", "strasse"},
 		{"capital sharp s spelled out", "STRAẞE", "strasse"},
 		{"other letters spelled out", "Ærø Œuvre", "aero-oeuvre"},
+		{"accented ones too", "Ǽ ǿ", "ae-o"},
 		{"other scripts dropped", "Notes 日本語 v2", "notes-v2"},
 		{"nothing usable", "!!!", fallbackSlug},
 		{"only another script", "日本語", fallbackSlug},

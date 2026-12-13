@@ -117,7 +117,7 @@ The store page lists the apps throughout.
 
 ## Slices
 
-- [ ] **S1: deploy over the API and open on the laptop** (thinnest path that proves the idea)
+- [x] **S1: deploy over the API and open on the laptop** (thinnest path that proves the idea)
   - Aim:
     - `humhive serve` stores an uploaded HTML file and serves it at `http://localhost:4747/apps/<slug>/`, through the GraphQL schema (`deployApp`, `apps`). The slug comes from `<title>`; a duplicate title gets a suffixed slug, and HTML without a `<title>` is rejected with an error asking for one (D12). The schema has no `slug` argument yet.
     - Storage is in SQLite, with an in-memory mode for tests. Clock and IDs sit behind ports.
@@ -268,3 +268,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: revised after review (D11–D15, S6 split)
 - 13 Dec 2026: second review fixes
 - 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
+- 13 Dec 2026: S1 built: `humhive serve`, the GraphQL deploy API with its Host and header guards, the godog scenario and `rake go:cover` (gobco), in CI and the sandbox

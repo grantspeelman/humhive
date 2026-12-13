@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -120,8 +121,9 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, stderr io.W
 	}
 }
 
-// loopbackOnly refuses a listen address other than this machine's loopback
-// (localhost, 127.0.0.0/8 or ::1). The store trusts every caller as its
+// loopbackOnly refuses a listen address other than localhost, 127.0.0.1 or
+// ::1: this machine's loopback, at the addresses the links (localhost) and
+// the Host check reach. The store trusts every caller as its
 // owner, so until callers are identified (Tailscale WhoIs, from S4) it mustn't
 // be reachable from the network; the tailnet gets its own listener then.
 func loopbackOnly(addr string) error {
@@ -129,7 +131,8 @@ func loopbackOnly(addr string) error {
 	if err != nil {
 		return fmt.Errorf("--listen %q: %v", addr, err)
 	}
-	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
 		return nil
 	}
 	return fmt.Errorf("--listen %q: the store only listens on this machine (localhost, 127.0.0.1 or [::1]), "+

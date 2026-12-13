@@ -69,7 +69,11 @@ func TestServeFlags(t *testing.T) {
 }
 
 func TestServeOnlyListensOnLoopback(t *testing.T) {
-	for _, addr := range []string{"0.0.0.0:4747", ":4747", "192.168.1.10:4747", "[::]:4747", "example.com:4747", "humhive.tailnet.ts.net:443"} {
+	for _, addr := range []string{
+		"0.0.0.0:4747", ":4747", "192.168.1.10:4747", "[::]:4747", "example.com:4747", "humhive.tailnet.ts.net:443",
+		// Loopback, but not where the links (localhost) lead.
+		"127.0.0.2:4747", "[::ffff:127.0.0.1]:4747",
+	} {
 		var stderr bytes.Buffer
 
 		code := Run(t.Context(), []string{"serve", "--listen", addr}, env(nil), io.Discard, &stderr)
@@ -87,7 +91,7 @@ func TestServeOnlyListensOnLoopback(t *testing.T) {
 }
 
 func TestLoopbackAddressesAreAllowed(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:4747", "localhost:4747", "127.0.0.2:0", "[::1]:4747"} {
+	for _, addr := range []string{"127.0.0.1:4747", "localhost:4747", "LocalHost:0", "[::1]:4747"} {
 		if err := loopbackOnly(addr); err != nil {
 			t.Errorf("loopbackOnly(%q) = %v, want nil", addr, err)
 		}

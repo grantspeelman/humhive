@@ -80,10 +80,12 @@ jobs:
               - "go.mod"
               - "go.sum"
               - "spikes/packaging/**"
-            # The Rake tasks, their specs and the toolchain pins.
+            # The Rake tasks, their specs and the toolchain pins, and go.mod,
+            # whose tool block a spec checks the smoke test against.
             tooling:
               - "Rakefile"
               - "rakelib/**"
+              - "go.mod"
               - "mise.toml"
               - "mise.lock"
               - ".github/workflows/ci.yml"

@@ -186,4 +186,15 @@ describe Humhive::GoCover do
     _(ok).must_equal true
     _(File.realpath(output.chomp)).must_equal File.realpath(dir)
   end
+
+  it "runs real commands in the physical directory, with PWD to match, when given a symlink" do
+    FileUtils.mkdir_p(File.join(dir, "real"))
+    File.symlink(File.join(dir, "real"), File.join(dir, "link"))
+    real = File.realpath(File.join(dir, "real"))
+
+    output, ok = Humhive::GoCover.new(root: File.join(dir, "link")).send(:capture, "sh", "-c", 'echo "$PWD"; pwd -P')
+
+    _(ok).must_equal true
+    _(output.lines(chomp: true)).must_equal [real, real]
+  end
 end

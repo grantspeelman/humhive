@@ -21,6 +21,12 @@ describe Humhive::SandboxSmokeTest do
 
       _(Humhive::SandboxSmokeTest.go_mod_tools(path)).must_equal %w[gqlgen gobco stringer]
     end
+
+    it "names a tool with a major-version suffix after the element before it" do
+      path = write("go.mod", "module m\n\ntool (\n\texample.com/thing/v2\n\texample.com/v3/cmd/other\n)\n\ntool example.com/single/v10\n")
+
+      _(Humhive::SandboxSmokeTest.go_mod_tools(path)).must_equal %w[thing other single]
+    end
   end
 
   it "runs every tool in the root go.mod offline, gqlgen and gobco included" do

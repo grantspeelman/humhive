@@ -139,8 +139,13 @@ module Humhive
       output
     end
 
+    # Runs in the module's physical directory, with PWD to match: go trusts an
+    # inherited PWD that names the same directory, so through a symlink it
+    # would report the symlinked path while gobco, which copies the module,
+    # resolves the real one, and they'd disagree about where files are.
     def capture(*command)
-      output, status = Open3.capture2e(*command, chdir: @root)
+      root = File.realpath(@root)
+      output, status = Open3.capture2e({ "PWD" => root }, *command, chdir: root)
       [output, status.success?]
     end
 
