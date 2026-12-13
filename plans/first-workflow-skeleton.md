@@ -69,6 +69,8 @@ The store page lists the apps throughout.
 | D13 | Which link replies carry | Before S4, the `localhost` link. From S4, only the `ts.net` link; the laptop opens it through its own Tailscale app, which this user has | Both links in every reply | Delegated |
 | D14 | Layout and defaults for S1 | See "Starting S1" below | – | Delegated |
 | D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
+| D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
+| D17 | Slug rules | The `<title>` lower-cased, accents dropped, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 
 ### Starting S1
 
@@ -257,7 +259,6 @@ The store page lists the apps throughout.
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
 | Are HTTPS certificates on for the tailnet ([A1])? | tsnet can't get a `ts.net` certificate without them | The user (Tailscale admin console, DNS page) | S4 |
-| Which coverage tool for branch coverage (gobco or another)? | D7's 100% branch bar needs a tool in CI | Delegated: chosen in S1, run by `rake go:cover` | S1 |
 | Can the stdio MCP transport and the tsnet adapter reach 100% coverage in practice? | D7 may need a documented exception for thin adapters | Found during S2 and S4 | – |
 | Which Flutter version and GraphQL codegen package? | They get pinned in `mise.toml` and the Flutter project | Delegated to S6a | S6a |
 
@@ -266,3 +267,4 @@ The store page lists the apps throughout.
 - 13 Dec 2026: Plan agreed.
 - 13 Dec 2026: revised after review (D11–D15, S6 split)
 - 13 Dec 2026: second review fixes
+- 13 Dec 2026: D16 (gobco for branch coverage, resolving that open question) and D17 (slug rules), decided in S1
