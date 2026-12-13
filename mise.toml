@@ -11,7 +11,6 @@ node = "26.13.1"
 "npm:playwright" = "1.63.0"
 # Ruby runs the project's scripts as Rake tasks (Rakefile, rakelib/; `rake -T`
 # lists them). mise installs a precompiled build from github.com/jdx/ruby
-# rather than compiling from source. macos-x64 and the musl platforms have no
-# precompiled build, so mise.lock pins the source tarball from
-# cache.ruby-lang.org for them instead.
+# where one exists. macos-x64 and the musl platforms have none, so there mise
+# builds from the source tarball locked in mise.lock, which needs a C toolchain.
 ruby = "4.0.10"
