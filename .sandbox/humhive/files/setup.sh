@@ -71,11 +71,12 @@ deps_ready() {
     # network off, go mod download succeeds only then (and quickly), so a
     # cleared cache means a reinstall.
     GOPROXY=off mise exec -- go mod download >/dev/null 2>&1 || return 1
-    # flutter pub get writes package_config.json once every package is in
-    # the pub cache. (Running the check offline, as for Go, takes seconds.)
+    # The store page's Dart packages are all in the pub cache: offline,
+    # flutter pub get succeeds only then, so a cleared cache means a
+    # reinstall, as for Go above.
     if has_flutter; then
         mise which flutter >/dev/null 2>&1 || return 1
-        [ -f frontend/.dart_tool/package_config.json ] || return 1
+        (cd frontend && mise exec -- flutter pub get --offline --enforce-lockfile) >/dev/null 2>&1 || return 1
     fi
 }
 deps_install() {

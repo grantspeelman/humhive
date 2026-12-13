@@ -18,7 +18,7 @@ What's here:
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the five workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches), when the module's files, its Rake task or the mise files change. |
-| `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` is clean, the GraphQL client generated from `schema.graphql` is current, and `rake flutter:cover` passes (100% of lines), when its files, the schema, its Rake task or the mise files change. |
+| `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` and `dart format` are clean, the GraphQL client generated from `schema.graphql` is current, `rake flutter:cover` passes (100% of lines) and `flutter build web` compiles, when its files, the schema, its Rake task or the mise files change. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/`, `go.mod` or the mise files change. |
@@ -552,8 +552,8 @@ and one failing doesn't cancel the other. `ci.yml` runs it only when
 `tooling.yml`, which checks the Rake tasks' Ruby files and runs their specs,
 `go.yml`, which checks the store's Go module (build, vet, tidy,
 generated code, `rake go:cover`), and `flutter.yml`, which checks the
-Flutter store page (packages, `flutter analyze`, generated code, `rake
-flutter:cover`). **It doesn't
+Flutter store page (packages, `flutter analyze`, `dart format`, generated
+code, `rake flutter:cover`, `flutter build web`). **It doesn't
 exercise the microVM**: no network policy, credential proxy or SSH-agent
 checks. GitHub's Linux runners have KVM, but sbx needs a Docker sign-in and
 Docker doesn't document local sandboxes there. `sbx kit validate --offline`
@@ -665,5 +665,6 @@ a pin means changing the version and every checksum next to it together.
   `setup.sh` turns off Flutter's and Dart's analytics and runs `flutter pub
   get --enforce-lockfile` in `frontend/`, so the store page's packages are in
   the pub cache, checked against `frontend/pubspec.lock`, which is among the
-  files whose hash decides whether to reinstall; a missing
-  `frontend/.dart_tool/package_config.json` reinstalls too.
+  files whose hash decides whether to reinstall; a pub cache missing any of
+  them (checked with `flutter pub get --offline --enforce-lockfile`)
+  reinstalls too.

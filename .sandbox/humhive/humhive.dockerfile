@@ -31,11 +31,12 @@ RUN apt-get update \
 # their SHA-256 in playwright/browsers-<arch>.sha256, taken by downloading them
 # from cdn.playwright.dev on 2026-12-10. `install-browsers.sh fetch` downloads
 # each from there on the builder's network (cdn.playwright.dev, which
-# redirects to storage.googleapis.com and playwright.download.prss.microsoft.com,
-# isn't in the sandbox policy, so this can't happen at sandbox start), keeps it only
-# if the hash matches, and stores it in the layout Playwright's download host
-# serves (builds/cft/..., builds/ffmpeg/...; the ffmpeg path differs from the
-# one in the .sha256 file, see the script). The sandbox needs no network for
+# redirects to storage.googleapis.com and
+# playwright.download.prss.microsoft.com, isn't in the sandbox policy, so
+# this can't happen at sandbox start), keeps it only if the hash matches,
+# and stores it in the layout Playwright's download host serves
+# (builds/cft/..., builds/ffmpeg/...; the ffmpeg path differs from the one in
+# the .sha256 file, see the script). The sandbox needs no network for
 # them: setup.sh serves these files locally. Bumping Playwright means new
 # hashes (`playwright install --dry-run chromium` lists the URLs) and an image
 # rebuild.

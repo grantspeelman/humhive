@@ -1,7 +1,7 @@
 # Checks the Flutter store page in frontend/: its packages match
 # pubspec.lock, `flutter analyze` and `dart format` are clean, its GraphQL
-# client matches schema.graphql, and `rake flutter:cover` passes at 100% of
-# lines. Called by ci.yml, which runs it only when the page's files, the
+# client matches schema.graphql, `rake flutter:cover` passes at 100% of
+# lines, and the web build compiles. Called by ci.yml, which runs it only when the page's files, the
 # schema or the toolchain change (the path list is there).
 name: flutter
 
@@ -68,3 +68,9 @@ jobs:
       # rakelib/lib/humhive/flutter_cover.rb.
       - name: Coverage
         run: rake flutter:cover
+
+      # The page only ships as a web build, and the tests run on the Dart VM,
+      # so code that only breaks when compiled for the web would pass the
+      # steps above. The output (build/) isn't kept.
+      - name: Build for the web
+        run: flutter build web
