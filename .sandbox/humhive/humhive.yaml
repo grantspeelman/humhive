@@ -32,8 +32,8 @@ capabilities:
   # network, so they need no rule here (cdn.playwright.dev redirects to hosts
   # this policy blocks, so a bare `playwright install` in the sandbox fails by
   # design; the agent should use the pre-installed browsers). Go, lefthook,
-  # Node, Playwright and Ruby are fetched when the sandbox starts, which is why
-  # the download hosts below are needed.
+  # Node, Playwright, Ruby and the Go modules are fetched when the sandbox
+  # starts, which is why the download hosts below are needed.
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
@@ -54,6 +54,11 @@ capabilities:
           # mise installs Go (go.dev's release files live here), at the
           # checksum in mise.lock.
           - dl.google.com:443
+          # Go modules for the root module (go.mod), fetched by setup.sh's
+          # `go mod download` and checked against go.sum; sum.golang.org is
+          # Go's checksum database, for a module go.sum doesn't list yet.
+          - proxy.golang.org:443
+          - sum.golang.org:443
           # mise installs Node (nodejs.org/dist tarballs), at the checksum in
           # mise.lock.
           - nodejs.org:443
@@ -107,7 +112,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install Go, lefthook, Node, Playwright and Ruby through mise, install Chromium from the image
+          description: Install Go, lefthook, Node, Playwright and Ruby through mise, the Go modules, and Chromium from the image
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
