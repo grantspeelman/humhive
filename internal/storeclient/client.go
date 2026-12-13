@@ -54,7 +54,7 @@ var _ mcpserver.Store = (*Client)(nil)
 func New(storeURL string) (*Client, error) {
 	u, err := url.Parse(storeURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("the store's URL %q isn't an http:// or https:// URL with no query, like http://127.0.0.1:4747", storeURL)
+		return nil, fmt.Errorf("the store's URL %q isn't an http:// or https:// URL with no query or fragment, like http://127.0.0.1:4747", storeURL)
 	}
 	return &Client{
 		url:      strings.TrimSuffix(storeURL, "/"),

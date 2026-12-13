@@ -121,7 +121,8 @@ func textResult(text string) *mcp.CallToolResult {
 }
 
 // openFile opens a file for reading; tests swap it to make opening or
-// reading fail, which a regular file the test can stat rarely does.
+// reading fail, which a regular file the test can stat rarely does. Tests
+// that swap it must not run in parallel.
 var openFile = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 
 // readApp reads the HTML file at path, with errors that tell the assistant

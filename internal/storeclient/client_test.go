@@ -70,7 +70,7 @@ func TestNewTakesOnlyHTTPURLs(t *testing.T) {
 		"", "127.0.0.1:4747", "ftp://localhost", "http://", "http://%zz", "file:///tmp/x",
 		"http://127.0.0.1:4747?x=1", "http://127.0.0.1:4747/#top",
 	} {
-		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL with no query") {
+		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL with no query or fragment") {
 			t.Errorf("New(%q) = %v, want an error", u, err)
 		}
 	}

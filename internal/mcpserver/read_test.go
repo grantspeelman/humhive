@@ -14,7 +14,8 @@ type failingReader struct{}
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("disk on fire") }
 
 // Opening or reading a regular file the test could stat rarely fails, so
-// these swap how files are opened.
+// these swap how files are opened (openFile). Not parallel: openFile is
+// package state.
 func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.html")
 	if err := os.WriteFile(path, []byte("<title>x</title>"), 0o600); err != nil {
