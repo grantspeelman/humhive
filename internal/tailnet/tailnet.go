@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"tailscale.com/client/local"
-	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
@@ -94,13 +93,12 @@ func (n *Node) Domain() string {
 }
 
 // disableLogUpload turns off the upload of Tailscale's logs to
-// log.tailscale.com for the process, as tailscaled's control server can ask
-// it to: tsnet starts its log uploader whatever TS_NO_LOGS_NO_SUPPORT says,
-// so it's turned off in code. logtail.Disable stops the uploads; the
-// no-logs-no-support setting also tells the control server.
+// log.tailscale.com for the process: tsnet starts its log uploader whatever
+// TS_NO_LOGS_NO_SUPPORT says, so it's turned off in code. The
+// no-logs-no-support setting itself isn't used: on a tailnet with network
+// flow logs, it stops the node from running at all.
 func disableLogUpload() {
 	logtail.Disable()
-	envknob.SetNoLogsNoSupport()
 }
 
 func (n *Node) setDomain(domain string) {

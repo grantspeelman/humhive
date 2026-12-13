@@ -462,7 +462,8 @@ func TestNewTurnsOffTheLogUpload(t *testing.T) {
 	if got != 0 {
 		t.Errorf("the log server got %d uploads, want none", got)
 	}
-	if !envknob.NoLogsNoSupport() {
-		t.Error("TS_NO_LOGS_NO_SUPPORT isn't set, want it set for the control server")
+	// No-logs-no-support would stop the node on a tailnet with flow logs.
+	if envknob.NoLogsNoSupport() {
+		t.Error("TS_NO_LOGS_NO_SUPPORT is set, want it left alone")
 	}
 }
