@@ -4,7 +4,7 @@ Spike result · 13 Dec 2026 · Spike S3 of the [first workflow plan](../../../pl
 
 ## Answer
 
-- **tsnet works against `testcontrol` inside `go test` (A3 confirmed).** Two in-process nodes join a fake tailnet, and one fetches a page over HTTPS from the other, in about 0.2 s. No outside network is needed, only the Go module proxy to download modules. **An adapter sketch reached 100% of statements, and every error branch is reachable, so no exception to D7 looks needed** for S4's thin adapter. Branch coverage gets measured once S1 picks its tool. The adapter has to be built this way:
+- **tsnet works against `testcontrol` inside `go test` (A3 confirmed).** Two in-process nodes join a fake tailnet, and one fetches a page over HTTPS from the other, in under 0.2 s. No outside network is needed, only the Go module proxy to download modules. **An adapter sketch reached 100% of statements, and every error branch is reachable, so no exception to D7 looks needed** for S4's thin adapter. Branch coverage gets measured once S1 picks its tool. The adapter has to be built this way:
   - the certificate function is injected (`GetCertificate`), so tests use a self-signed certificate and never reach Let's Encrypt;
   - it listens with `Server.Listen` and wraps that in `tls.NewListener`, rather than using `ListenTLS`;
   - it calls `LocalClient()` before `Up()`, so a start failure shows up there and every error branch can be reached in a test.
@@ -39,7 +39,7 @@ All the packages (`tstest/integration`, `tstest/integration/testcontrol`, `ipn/s
 
 All tests pass, also with `-race -count=5`.
 
-- **Serving:** node `humhive` is up in under 50 ms. A second node, `phone`, dials humhive's tailnet address with `phone.Dial` and does an HTTPS GET with `Host` set to `humhive.tail-test.ts.net`. The whole test takes about 0.2 s (runs varied from 0.14 to 0.17 s). There is no MagicDNS resolver in tests, so the client dials the tailnet address and sets SNI and `Host` to the `ts.net` name.
+- **Serving:** node `humhive` is up in under 50 ms. A second node, `phone`, dials humhive's tailnet address with `phone.Dial` and does an HTTPS GET with `Host` set to `humhive.tail-test.ts.net`. The whole test takes under 0.2 s. There is no MagicDNS resolver in tests, so the client dials the tailnet address and sets SNI and `Host` to the `ts.net` name.
 - **Cert domains:** under `testcontrol`, `CertDomains` is `[<hostname>.<MagicDNSDomain>]`. With `MagicDNSDomain` empty, `CertDomains` is empty, which simulates "HTTPS certificates off".
 - **Certificates:** tsnet's own tests fake certificates through an unexported field (`s.lb`), which code outside package tsnet can't use. The real certificate path (`LocalClient().CertPair`, or `ListenTLS` on a handshake) tries real ACME even under `testcontrol`: the test tried to reach `acme-v02.api.letsencrypt.org`, which the proxy blocked here. So tests must never take the real certificate path.
 - **The design that works:** the adapter listens with `Server.Listen("tcp", ":443")` and `tls.NewListener`, with an injectable `GetCertificate`. Production passes `LocalClient().GetCertificate`; tests pass a self-signed certificate for `humhive.tail-test.ts.net` and trust it in the client. `ListenTLS` isn't used. `ListenTLS` also refuses to start when MagicDNS or `CertDomains` are missing; since the adapter doesn't use it, the adapter needs its own check for an empty `CertDomains`.
