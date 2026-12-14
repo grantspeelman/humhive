@@ -14,11 +14,12 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies and the store page's Dart packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum` or `frontend/pubspec.lock` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
-| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the five workflows below, and ends with the `ci` job, which passes only if every other job did. |
-| `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches), when the module's files, its Rake task or the mise files change. |
-| `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` and `dart format` are clean, the GraphQL client generated from `schema.graphql` is current, `rake flutter:cover` passes (100% of lines) and `flutter build web` compiles, when its files, the schema, its Rake task or the mise files change. |
+| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the six workflows below, and ends with the `ci` job, which passes only if every other job did. |
+| `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches, with and without `-tags e2e`), when the module's files, its Rake task or the mise files change. |
+| `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` and `dart format` are clean, the GraphQL client generated from `schema.graphql` is current, `rake flutter:cover` passes (100% of lines) and `rake page:build` builds the page for the web, when its files, the schema, its Rake tasks or the mise files change. |
+| `.github/workflows/e2e.yml` | Runs the Playwright end-to-end tests in `e2e/` (`rake e2e`) against humhive built with `-tags e2e` and the store page built in, when the store, the page, the tests, their Rake tasks or the mise files change. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/`, `go.mod` or the mise files change. |
@@ -389,7 +390,9 @@ allow. This kit allows:
   check runs, it may need `tuf-repo.github.com:443`. That host is not
   allowed; add it only if `sbx policy log` shows it blocked.
 - `registry.npmjs.org` (443): mise installs Playwright from here, checked
-  against the integrity hashes in `.mise/locks/`, and
+  against the integrity hashes in `.mise/locks/`, `setup.sh` installs the
+  end-to-end tests' `@playwright/test` (`npm ci` in `e2e/`), checked against
+  `e2e/package-lock.json`, and
   `spikes/packaging/scripts/vendor.js` fetches npm tarballs, checking them
   against the registry's sha512 and its own pins.
 - `tuf-repo-cdn.sigstore.dev` (443): mise 2026.12.2 verifies the npm
@@ -546,14 +549,16 @@ jobs show as `sbx / kit (ubuntu-24.04)` and `sbx / kit (ubuntu-24.04-arm)`,
 and one failing doesn't cancel the other. `ci.yml` runs it only when
 `.sandbox/`, `ci.yml` or `sbx-ci.yml`, `mise.toml`, `mise.lock`, `.mise/`,
 `lefthook.yml`, `Rakefile`, `rakelib/` (except its specs in `rakelib/test/`),
-`go.mod`, `go.sum`, `spikes/packaging/`, `frontend/pubspec.yaml` or
-`frontend/pubspec.lock` change. `ci.yml` also calls
+`go.mod`, `go.sum`, `spikes/packaging/`, `frontend/pubspec.yaml`,
+`frontend/pubspec.lock`, `e2e/package.json` or `e2e/package-lock.json`
+change. `ci.yml` also calls
 `secret-scan.yml`, which scans the full history with gitleaks on every run,
 `tooling.yml`, which checks the Rake tasks' Ruby files and runs their specs,
 `go.yml`, which checks the store's Go module (build, vet, tidy,
-generated code, `rake go:cover`), and `flutter.yml`, which checks the
+generated code, `rake go:cover`), `flutter.yml`, which checks the
 Flutter store page (packages, `flutter analyze`, `dart format`, generated
-code, `rake flutter:cover`, `flutter build web`). **It doesn't
+code, `rake flutter:cover`, `rake page:build`), and `e2e.yml`, which runs
+the Playwright end-to-end tests (`rake e2e`). **It doesn't
 exercise the microVM**: no network policy, credential proxy or SSH-agent
 checks. GitHub's Linux runners have KVM, but sbx needs a Docker sign-in and
 Docker doesn't document local sandboxes there. `sbx kit validate --offline`
@@ -648,9 +653,9 @@ a pin means changing the version and every checksum next to it together.
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
+- The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that `e2e/`'s `@playwright/test` is installed at the pinned Playwright version, that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
-  scripts use), runs `go vet` and `go build` on the root Go module with the
+  scripts use), runs `go vet` (also with `-tags e2e`) and `go build` on the root Go module with the
   network off (`GOPROXY=off`, so from the module cache) and checks its tools
   (`go tool gobco` and `go tool gqlgen`) run, and runs `go vet` and `go
   build` in `spikes/packaging`.
@@ -668,3 +673,9 @@ a pin means changing the version and every checksum next to it together.
   files whose hash decides whether to reinstall; a pub cache missing any of
   them (checked with `flutter pub get --offline --enforce-lockfile`)
   reinstalls too.
+- **npm packages for the end-to-end tests**: after the mise install,
+  `setup.sh` runs `npm ci --ignore-scripts` in `e2e/`, so `rake e2e` has
+  `@playwright/test` (pinned at the same version as mise's Playwright, so it
+  uses the same Chromium), checked against `e2e/package-lock.json`, which is
+  among the files whose hash decides whether to reinstall; a missing
+  `e2e/node_modules` reinstalls too.

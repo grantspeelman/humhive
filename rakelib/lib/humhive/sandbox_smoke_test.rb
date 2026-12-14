@@ -168,7 +168,8 @@ module Humhive
       # The root Go module vets and builds with the dependencies setup.sh
       # downloaded, without the network (GOPROXY=off), and its tools run.
       offline = { "GOPROXY" => "off" }
-      unless system(offline, "go", "vet", "./...") && system(offline, "go", "build", "-o", File::NULL, "./cmd/humhive")
+      unless system(offline, "go", "vet", "./...") && system(offline, "go", "vet", "-tags", "e2e", "./...") &&
+             system(offline, "go", "build", "-o", File::NULL, "./cmd/humhive")
         fail! "the root Go module doesn't vet and build from the module cache (did setup.sh's go mod download run?)"
       end
       pass "the root Go module vets and builds offline"
@@ -212,6 +213,12 @@ module Humhive
 
       fail! "Chromium doesn't launch headless" unless system("node", LAUNCH_CHROMIUM)
       pass "Chromium launches headless"
+
+      # The end-to-end tests' own copy (e2e/package-lock.json), which setup.sh
+      # installs, at the same version, so it uses the same browsers.
+      e2e = output("node", "-p", "require('./e2e/node_modules/@playwright/test/package.json').version", err: File::NULL)
+      fail! "e2e's @playwright/test is '#{e2e}', want #{want} (did setup.sh's npm ci in e2e/ run?)" unless e2e == want
+      pass "e2e's @playwright/test #{want}"
     end
 
     # Flutter, where mise installs it, and the store page's packages
