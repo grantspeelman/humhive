@@ -46,6 +46,8 @@ pre-commit:
     # an entry like this one for each new module (a directory with a go.mod).
     # The root module is the exception: its globs match Go files anywhere,
     # and `exclude` leaves out spikes/, whose modules have their own entries.
+    # It's vetted twice, also as the end-to-end test build (-tags e2e), whose
+    # tagged files a plain go vet skips.
     go-vet-packaging:
       priority: 2
       root: spikes/packaging/
@@ -61,4 +63,4 @@ pre-commit:
         - "**/*.go"
       exclude:
         - "spikes/**"
-      run: go vet ./...
+      run: go vet ./... && go vet -tags e2e ./...

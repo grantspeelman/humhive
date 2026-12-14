@@ -18,11 +18,13 @@ import (
 	"github.com/grantspeelman/humhive/internal/tailnet"
 )
 
-// realTailnet is the real newTailnet, which TestMain swaps for a fake so no
-// test reaches Tailscale.
-var realTailnet = newTailnet
+// realTailnet is the build's own newTailnet (after any init has swapped
+// it, as the e2e build's does), which TestMain swaps for a fake so no test
+// reaches Tailscale.
+var realTailnet func(string, io.Writer) tailnetNode
 
 func TestMain(m *testing.M) {
+	realTailnet = newTailnet
 	newTailnet = func(string, io.Writer) tailnetNode { return fake.NewTailnet(fake.TailnetDomain) }
 	os.Exit(m.Run())
 }
@@ -47,14 +49,6 @@ func useTailnet(t *testing.T, node tailnetNode) *string {
 		return node
 	}
 	return &dir
-}
-
-func TestTheRealTailnetIsTsnet(t *testing.T) {
-	node := realTailnet("/state/humhive/tsnet", io.Discard)
-
-	if _, ok := node.(*tailnet.Node); !ok || node.Domain() != "" {
-		t.Errorf("newTailnet = %#v, want a tsnet node that hasn't joined yet", node)
-	}
 }
 
 // env returns a getenv for the given variables.

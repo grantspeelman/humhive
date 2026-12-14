@@ -1,0 +1,21 @@
+//go:build e2e
+
+package cli
+
+import (
+	"io"
+
+	"github.com/grantspeelman/humhive/internal/fake"
+)
+
+// The end-to-end test build (`go build -tags e2e`, D29) puts the store on a
+// local fake tailnet instead of the real one: it serves over HTTPS on
+// 127.0.0.1, and the apps' links lead there, so Playwright can open them
+// without Tailscale. A humhive built without the tag has none of this.
+//
+// It's an init that swaps newTailnet, rather than a second definition of
+// it behind a !e2e tag, because gobco (rake go:cover) reads every file in a
+// package whatever its build tags, and two definitions wouldn't compile.
+func init() {
+	newTailnet = func(_ string, out io.Writer) tailnetNode { return fake.NewLocalTailnet(out) }
+}

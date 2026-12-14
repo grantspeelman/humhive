@@ -134,8 +134,9 @@ type tailnetNode interface {
 }
 
 // newTailnet returns the store's node, with its Tailscale state in dir,
-// telling the owner what it needs (the login link) on out. Tests swap it
-// for a fake, so they never reach Tailscale; they mustn't run in parallel.
+// telling the owner what it needs (the login link) on out. The end-to-end
+// test build swaps it for a local one (tailnet_e2e.go). Tests swap it for a
+// fake, so they never reach Tailscale; they mustn't run in parallel.
 var newTailnet = func(dir string, out io.Writer) tailnetNode { return tailnet.New(dir, out) }
 
 // runMCP is `humhive mcp`: the MCP server over stdin and stdout, calling the
