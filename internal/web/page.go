@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/grantspeelman/humhive/internal/storepage"
 )
 
 // pageTypes are the content types of the files in the store page's web
@@ -29,15 +32,22 @@ var pageTypes = map[string]string{
 
 // servePage serves the store page's web build, files, at the root: / is
 // its index.html, and /<name> is the file called name. Everything gets
-// Cache-Control: no-cache and an ETag of its content, so the browser checks
-// for a new build on each load and gets 304 Not Modified when there's none:
-// the build's file names don't change between versions. A name that isn't a
-// file in the build is 404, as is / when the binary was built without the
-// page (see internal/storepage). Only GET and HEAD are allowed.
+// Cache-Control: no-cache and an ETag of its content (worked out on its
+// first request, then kept), so the browser checks for a new build on each
+// load and gets 304 Not Modified when there's none: the build's file names
+// don't change between versions. A name that isn't a file in the build is
+// 404, as are the build's placeholder and / when the binary was built
+// without the page (see internal/storepage). Only GET and HEAD are allowed;
+// anything else is 405. Every answer forbids framing the page, so another
+// site can't put it in a frame (clickjacking).
 func servePage(files fs.FS) http.Handler {
+	var etags sync.Map // file name → ETag
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
+			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -48,7 +58,7 @@ func servePage(files fs.FS) http.Handler {
 		// fs.ReadFile refuses names that aren't fs.ValidPath (like "a/../b"
 		// or "dir/"), and directories.
 		body, err := fs.ReadFile(files, name)
-		if err != nil {
+		if err != nil || name == storepage.Placeholder {
 			msg := "404 page not found"
 			if name == "index.html" {
 				msg = "humhive: this build has no store page; build it with rake page:build, then rebuild humhive"
@@ -60,12 +70,16 @@ func servePage(files fs.FS) http.Handler {
 		if !ok {
 			contentType = "application/octet-stream"
 		}
-		sum := sha256.Sum256(body)
-		h := w.Header()
+		etag, ok := etags.Load(name)
+		if !ok {
+			sum := sha256.Sum256(body)
+			etag = `"` + hex.EncodeToString(sum[:16]) + `"`
+			etags.Store(name, etag)
+		}
 		h.Set("Content-Type", contentType)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", noCache)
-		h.Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+		h.Set("ETag", etag.(string))
 		// Answers If-None-Match with 304, and HEAD and range requests.
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 	})

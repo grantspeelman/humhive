@@ -40,7 +40,7 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	// The store page, and its files; the routes below are more specific, so
 	// they win. Anything else under / that isn't one of the page's files is
 	// 404. It has no method in its pattern, which would conflict with
-	// /graphql's; servePage checks the method itself.
+	// /graphql's; servePage answers 405 to anything but GET and HEAD.
 	mux.Handle("/", servePage(page))
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))

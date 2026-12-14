@@ -22,6 +22,7 @@ var testPage = fstest.MapFS{
 	"assets/NOTICES":           {Data: []byte("licences")},
 	"assets/shaders/a.frag":    {Data: []byte("shader")},
 	"version.txt":              {Data: []byte("1")},
+	"placeholder.txt":          {Data: []byte("build the page")},
 }
 
 func get(h http.Handler, path string, host string) *httptest.ResponseRecorder {
@@ -54,9 +55,11 @@ func TestServesTheStorePage(t *testing.T) {
 				t.Errorf("GET %s on %s = %d %q, want 200 %q", path, host, w.Code, w.Body, want.body)
 			}
 			for k, want := range map[string]string{
-				"Content-Type":           want.contentType,
-				"X-Content-Type-Options": "nosniff",
-				"Cache-Control":          "no-cache",
+				"Content-Type":            want.contentType,
+				"X-Content-Type-Options":  "nosniff",
+				"Cache-Control":           "no-cache",
+				"X-Frame-Options":         "DENY",
+				"Content-Security-Policy": "frame-ancestors 'none'",
 			} {
 				if got := w.Header().Get(k); got != want {
 					t.Errorf("GET %s: %s = %q, want %q", path, k, got, want)
@@ -101,10 +104,13 @@ func TestTheStorePageGetsTheHostCheck(t *testing.T) {
 
 func TestTheStorePageNotFound(t *testing.T) {
 	h, _ := newHandler(t)
-	for _, path := range []string{"/nope.js", "/canvaskit/", "/canvaskit", "/graphql/x"} {
+	for _, path := range []string{"/nope.js", "/canvaskit/", "/canvaskit", "/graphql/x", "/placeholder.txt"} {
 		w := get(h, path, "localhost")
 		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "rake page:build") {
 			t.Errorf("GET %s = %d %q, want a plain 404", path, w.Code, w.Body)
+		}
+		if w.Header().Get("X-Frame-Options") != "DENY" {
+			t.Errorf("GET %s: X-Frame-Options = %q, want DENY", path, w.Header().Get("X-Frame-Options"))
 		}
 	}
 }
@@ -124,9 +130,17 @@ func TestNewHandlerServesTheEmbeddedBuild(t *testing.T) {
 	service, _ := newStore(t)
 	h := NewHandler(service)
 
-	// The placeholder is in the build whether or not the page was built.
-	if w := get(h, "/placeholder.txt", "localhost"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "rake page:build") {
-		t.Errorf("GET /placeholder.txt = %d %q, want the placeholder", w.Code, w.Body)
+	// The page, when it was built before go test, or else the 404 that
+	// says to build it: either way, the embedded build.
+	w := get(h, "/", "localhost")
+	built := w.Code == http.StatusOK && strings.Contains(w.Body.String(), "flutter_bootstrap.js")
+	unbuilt := w.Code == http.StatusNotFound && strings.Contains(w.Body.String(), "rake page:build")
+	if !built && !unbuilt {
+		t.Errorf("GET / = %d %q, want the store page or the 404 saying how to build it", w.Code, w.Body)
+	}
+	// The placeholder is in every build, but isn't served.
+	if w := get(h, "/placeholder.txt", "localhost"); w.Code != http.StatusNotFound {
+		t.Errorf("GET /placeholder.txt = %d, want 404", w.Code)
 	}
 }
 
@@ -135,7 +149,8 @@ func TestOtherMethodsOnThePageAreRefused(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("x"))
 	r.Host = "localhost"
 
-	if w := serve(h, r); w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST / = %d, want 405", w.Code)
+	if w := serve(h, r); w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" ||
+		w.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+		t.Errorf("POST / = %d %v, want 405, allowing GET and HEAD, and no framing", w.Code, w.Header())
 	}
 }

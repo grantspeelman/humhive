@@ -6,7 +6,7 @@
 // dist/placeholder.txt there, so go build and go test work without Flutter:
 // a binary built that way has no store page (no index.html), and the store
 // says so at /. The build never writes a file of that name, so building the
-// page leaves git status clean.
+// page leaves git status clean. The store doesn't serve the placeholder.
 package storepage
 
 import (
@@ -14,7 +14,13 @@ import (
 	"io/fs"
 )
 
-//go:embed dist
+// Placeholder is the one file in dist/ that git tracks.
+const Placeholder = "placeholder.txt"
+
+// all: so files whose names start with . or _ are kept, should a build have
+// any.
+//
+//go:embed all:dist
 var dist embed.FS
 
 // Files returns the build, with index.html at its root once the page has

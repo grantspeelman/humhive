@@ -6,7 +6,7 @@ import (
 )
 
 func TestFilesAreTheBuildDirectory(t *testing.T) {
-	body, err := fs.ReadFile(Files(), "placeholder.txt")
+	body, err := fs.ReadFile(Files(), Placeholder)
 	if err != nil {
 		t.Fatalf("the placeholder isn't at the build's root: %v", err)
 	}
