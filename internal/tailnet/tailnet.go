@@ -155,7 +155,7 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(tls.NewListener(ln, &tls.Config{GetCertificate: certs.GetCertificate})) }()
-	fmt.Fprintf(n.out, "humhive: on your tailnet at https://%s/\n", domain)
+	fmt.Fprintf(n.out, "humhive: on your tailnet; the store page is at https://%s/\n", domain)
 	n.setDomain(domain)
 
 	// The first certificate can take a minute (about 37 s in the spike), so

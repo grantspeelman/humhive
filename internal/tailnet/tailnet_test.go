@@ -234,7 +234,7 @@ func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 	s := start(t, node, echoHost)
 
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
-	if out := s.out.String(); out != "humhive: on your tailnet at https://"+domain+"/\n" {
+	if out := s.out.String(); out != "humhive: on your tailnet; the store page is at https://"+domain+"/\n" {
 		t.Errorf("the node said %q, want where it is", out)
 	}
 	// The certificate is fetched as soon as the node serves.
@@ -308,7 +308,7 @@ func TestShowsTheLoginLink(t *testing.T) {
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
 
 	out := s.out.String()
-	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasSuffix(out, "humhive: on your tailnet at https://"+domain+"/\n") {
+	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasSuffix(out, "humhive: on your tailnet; the store page is at https://"+domain+"/\n") {
 		t.Errorf("the node said %q, want the login link once, then where it is", out)
 	}
 }

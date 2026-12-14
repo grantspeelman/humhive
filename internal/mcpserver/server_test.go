@@ -64,7 +64,7 @@ func TestInstructionsAndTools(t *testing.T) {
 	for _, want := range []string{
 		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link",
 		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
-		"log in to Tailscale",
+		"log in to Tailscale", "store page", "lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -102,8 +102,9 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
 	}
 	if text := res.Content[0].(*mcp.TextContent).Text; text != `Deployed "App 1" (slug app-1). It opens at `+link+
-		` on the user's tailnet. Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app's name, slug and link", text)
+		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
+		`Here's a QR code of the link, to open it on their phone:` {
+		t.Errorf("deploy_app's message = %q, want the app's name, slug and link and the store page", text)
 	}
 	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
 		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
@@ -229,7 +230,8 @@ func TestListApps(t *testing.T) {
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
-		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/`
+		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
+		"The store page, https://humhive.tail-test.ts.net/, lists them all with a QR code for the phone."
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)
 	}
