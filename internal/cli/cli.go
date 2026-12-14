@@ -120,7 +120,6 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	node := newTailnet(tsState, stderr)
 	service := core.NewService(store, system.Clock{}, system.IDs{}, node)
 	fmt.Fprintf(stderr, "humhive: serving on http://localhost:%s (apps stored in %s)\n", port, db)
-	fmt.Fprintf(stderr, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", tailnet.Hostname, tsState)
 	return run(ctx, ln, web.NewHandler(service), node, stderr)
 }
 

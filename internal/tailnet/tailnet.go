@@ -108,12 +108,14 @@ func (n *Node) setDomain(domain string) {
 }
 
 // Serve joins the tailnet and serves handler there, over HTTPS on port 443,
-// until ctx ends. Until the owner has logged in to Tailscale it waits, and
+// until ctx ends. It says on out that it's joining, and where the store page
+// is once it has. Until the owner has logged in to Tailscale it waits, and
 // shows them the login link on out. It always returns an error: ctx's once
 // ctx ends, or why it couldn't join or stopped serving. It closes the node
 // when it returns.
 func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	defer n.server.Close()
+	fmt.Fprintf(n.out, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", n.server.Hostname, n.server.Dir)
 	// LocalClient starts the node, so a failure to start shows up here (and
 	// can be tested) rather than inside Up.
 	lc, err := n.server.LocalClient()
@@ -155,8 +157,10 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(tls.NewListener(ln, &tls.Config{GetCertificate: certs.GetCertificate})) }()
-	fmt.Fprintf(n.out, "humhive: on your tailnet; the store page is at https://%s/\n", domain)
+	// Joined before saying so, so whoever reads the line finds the links
+	// working.
 	n.setDomain(domain)
+	fmt.Fprintf(n.out, "humhive: on your tailnet; the store page is at https://%s/\n", domain)
 
 	// The first certificate can take a minute (about 37 s in the spike), so
 	// it's fetched now rather than on the first visit. Stopping ends the

@@ -223,7 +223,7 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	}()
 
 	var lines []string
-	for len(lines) < 2 {
+	for len(lines) < 1 {
 		select {
 		case line := <-stderr.ch:
 			lines = append(lines, line)
@@ -239,8 +239,9 @@ func TestServeServesUntilCancelled(t *testing.T) {
 		t.Error("serve left the standard logger's output on, want it discarded (Tailscale's diagnostics)")
 	}
 	tsState := filepath.Join(state, "humhive", "tsnet")
-	if want := "humhive: joining your tailnet as humhive (Tailscale state in " + tsState + ")\n"; lines[1] != want || *stateDir != tsState {
-		t.Errorf("serve said %q with the node's state in %q, want %q", lines[1], *stateDir, want)
+	// The node says how it joins (the fake says nothing).
+	if *stateDir != tsState {
+		t.Errorf("serve gave the node its state in %q, want %q", *stateDir, tsState)
 	}
 	resp, err := http.Get(m[1] + "/apps/nope/")
 	if err != nil {

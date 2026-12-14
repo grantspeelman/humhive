@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -34,15 +35,31 @@ func NewLocalTailnet(out io.Writer) *LocalTailnet {
 	return &LocalTailnet{Tailnet: NewTailnet(""), out: out}
 }
 
-// Serve serves handler until ctx ends, then returns ctx's error.
+// Serve serves handler until ctx ends, then returns ctx's error. Like the
+// real one, it says how it joins, then joins, then says where the store page
+// is.
 func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler) error {
+	fmt.Fprintln(t.out, "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale")
 	srv := httptest.NewUnstartedServer(handler)
-	srv.Config.ErrorLog = log.New(t.out, "humhive: on the local tailnet: ", 0)
+	srv.Config.ErrorLog = log.New(withoutHandshakeErrors{t.out}, "humhive: on the local tailnet: ", 0)
 	srv.StartTLS()
 	defer srv.Close()
 	domain := strings.TrimPrefix(srv.URL, "https://")
-	fmt.Fprintf(t.out, "humhive: on the local test tailnet; the store page is at https://%s/\n", domain)
 	t.Join(domain)
+	fmt.Fprintf(t.out, "humhive: on the local test tailnet; the store page is at https://%s/\n", domain)
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// withoutHandshakeErrors writes the server's log lines to out, but for its
+// "TLS handshake error" ones: a browser that doesn't yet trust httptest's
+// certificate makes one on each first connection, which is only noise here.
+// log.Logger writes each line in one call.
+type withoutHandshakeErrors struct{ out io.Writer }
+
+func (w withoutHandshakeErrors) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("TLS handshake error")) {
+		return len(p), nil
+	}
+	return w.out.Write(p)
 }

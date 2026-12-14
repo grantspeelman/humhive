@@ -55,8 +55,19 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	if !regexp.MustCompile(`^127\.0\.0\.1:\d+$`).MatchString(domain) {
 		t.Fatalf("Domain() = %q, want 127.0.0.1:<port>", domain)
 	}
-	if want := "humhive: on the local test tailnet; the store page is at https://" + domain + "/\n"; out.String() != want {
+	want := "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale\n" +
+		"humhive: on the local test tailnet; the store page is at https://" + domain + "/\n"
+	for out.String() != want && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if out.String() != want {
 		t.Errorf("output = %q, want %q", out.String(), want)
+	}
+
+	// A client that doesn't trust the certificate makes a handshake error,
+	// which isn't logged.
+	if _, err := http.Get("https://" + domain + "/"); err == nil {
+		t.Error("GET without trusting the certificate worked, want an error")
 	}
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
@@ -77,5 +88,19 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "on the local tailnet:") {
 		t.Errorf("the server logged an error: %s", out.String())
+	}
+}
+
+func TestLocalTailnetLogsOtherServerErrors(t *testing.T) {
+	var out bytes.Buffer
+	w := withoutHandshakeErrors{&out}
+
+	w.Write([]byte("x: http: TLS handshake error from 127.0.0.1:1: remote error\n"))
+	if n, err := w.Write([]byte("x: http: panic serving\n")); n != 23 || err != nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+
+	if out.String() != "x: http: panic serving\n" {
+		t.Errorf("logged %q, want only the other error", out.String())
 	}
 }
