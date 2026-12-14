@@ -15,10 +15,10 @@ import (
 // the lowest number no app in the store has: 1, 2, ... and, as in the real
 // store, a removed app's slug is free again (D32). An update keeps the
 // app's slug and name (the fake reads no <title>) and its earlier versions,
-// like the real store (D30). An unknown slug is mcpserver.ErrNoAppToUpdate for an
-// update and mcpserver.ErrNoSuchApp for a removal, as the Store port asks. While Err is set, every call
-// fails with it. The zero value is an empty store that has joined the
-// tailnet.
+// like the real store (D30). An unknown slug is mcpserver.ErrNoAppToUpdate
+// for an update and mcpserver.ErrNoSuchApp for a removal, as the Store port
+// asks. While Err is set, every call fails with it. The zero value is an
+// empty store that has joined the tailnet.
 type StoreAPI struct {
 	mu sync.Mutex
 	// Err, when set, is what every call returns.
