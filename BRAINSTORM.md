@@ -136,6 +136,7 @@ The goal is that a user meets the word "Tailscale" once, during setup, and never
 
 - **One installer per platform.** A Mac app, a Windows app and a Linux script. Each installs everything, then opens a browser for a single sign-in with an account the user already has (Google, Apple, Microsoft).
 - **Decision: Tailscale is built into the store.** With Tailscale's Go library (tsnet), the store joins the tailnet itself, so the host needs no separate Tailscale app and setup is one install plus one sign-in. More work for us, one less thing for the user. This also gives each app its own HTTPS name. TSLink already works this way.
+- **Later: Headscale for people who run it all themselves.** Headscale is an open-source, self-hosted replacement for Tailscale's coordination server. The Tailscale apps and tsnet (through its control URL setting) can point at it, so the store should need little change beyond where devices sign in; it also lowers lock-in to Tailscale's hosted service. The cost falls on those users: they run and maintain the control server, and lose the one sign-in with an account they already have unless they set up their own identity provider (OIDC). Some Tailscale features the plan relies on, such as Tailscale Services, sharing a machine with another tailnet and `ts.net` HTTPS names, may be missing or work differently there; that needs checking. Not in v1: the default stays Tailscale's hosted service.
 - **A setup checklist the store verifies.** "Store is online ✓ · Phone connected ✓ · First app added ✓", each ticked by the store, not by the user.
 
 ### Adding a phone or laptop
@@ -185,6 +186,7 @@ No existing product combines tailnet-only access, sandboxed runtimes, a supply-c
 | [Ambit](https://www.skills.sh/toxicpine/ambit-skills/ambit-mcp) | Agent deploys to private networks on Fly.io | The "private by construction" rule: no option to go public |
 | [Tailscale Services](https://tailscale.com/blog/services-ga) | Stable name and virtual IP per service, generally available since Feb 2026 | One name per app, independent of the host |
 | [TSDProxy](https://almeidapaulopt.github.io/tsdproxy/docs/faq/) | Puts labelled Docker containers on a tailnet | A lighter option for plain containers |
+| [Headscale](https://github.com/juanfont/headscale) | Open-source, self-hosted Tailscale coordination server | A later option for users who run everything themselves |
 | [Tailscale skill](https://tailscale.com/docs/features/tailscale-skill) | Reference material for coding agents (alpha) | Useful context for the deploy skill; gives no access itself |
 | [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security/isolation/) | MicroVM per sandbox, deny-by-default egress, private Docker engine | Runtime for backend apps |
 | Umbrel, Runtipi, CasaOS, Cosmos | Home-server app stores for existing open-source apps | The home-screen and app-store feel |
@@ -375,3 +377,4 @@ Fifteen design questions are settled; the first build is the drop page and its c
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
 - [ ] Later: network-level controls against the WebRTC and host-name leaks, such as the store's devices resolving only the tailnet and known names; this would apply to all browsing on those devices, and would stop the host-name leak and WebRTC by name but not WebRTC to an IP address (untested) ([Q4 results](docs/spikes/results/q4-chromium.md))
 - [ ] Later: agent deploy skill (pushes apps for the store to pull; separate from the build skills), backend tier in sbx with its own build skill and stack templates, data sync
+- [ ] Later: Headscale as a self-hosted option for technical users; before offering it, check which of the Tailscale features the store uses (tsnet sign-in, per-app HTTPS names, Tailscale Services, sharing a machine) work with Headscale
