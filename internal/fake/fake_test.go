@@ -143,12 +143,15 @@ func TestStoreAPIRemovesAnApp(t *testing.T) {
 	if v := store.Versions("app-1"); v != nil {
 		t.Errorf("Versions(app-1) = %q, want none", v)
 	}
-	if _, err := store.Remove(t.Context(), "app-1"); err != core.ErrNotFound {
-		t.Errorf("Remove again = %v, want ErrNotFound", err)
+	if _, err := store.Remove(t.Context(), "app-1"); err != mcpserver.ErrNoSuchApp {
+		t.Errorf("Remove again = %v, want ErrNoSuchApp", err)
 	}
-	// A removed app's slug isn't given again.
-	if next, _ := store.Deploy(t.Context(), []byte("three"), ""); next.Slug != "app-3" {
-		t.Errorf("the next app's slug = %q, want app-3", next.Slug)
+	// As in the real store, a removed app's slug is free again.
+	if next, _ := store.Deploy(t.Context(), []byte("three"), ""); next.Slug != "app-1" || next.Name != "App 1" {
+		t.Errorf("the next app = %+v, want app-1 again", next)
+	}
+	if next, _ := store.Deploy(t.Context(), []byte("four"), ""); next.Slug != "app-3" {
+		t.Errorf("the app after that = %+v, want app-3", next)
 	}
 }
 

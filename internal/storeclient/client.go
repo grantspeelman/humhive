@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
 
@@ -100,7 +101,13 @@ func (c *Client) Remove(ctx context.Context, slug string) (mcpserver.App, error)
 		RemoveApp mcpserver.App `json:"removeApp"`
 	}
 	body := encode(request{Query: removeMutation, Variables: map[string]any{"slug": slug}})
-	if err := c.do(ctx, "application/json", strings.NewReader(body), &data); err != nil {
+	err := c.do(ctx, "application/json", strings.NewReader(body), &data)
+	// The store's one message for a slug no app has is core.ErrNotFound's.
+	var said storeSaid
+	if errors.As(err, &said) && len(said) == 1 && said[0] == core.ErrNotFound.Error() {
+		return mcpserver.App{}, fmt.Errorf("the Humhive store said: %w", mcpserver.ErrNoSuchApp)
+	}
+	if err != nil {
 		return mcpserver.App{}, err
 	}
 	return c.checked(data.RemoveApp)
@@ -153,11 +160,11 @@ func (c *Client) do(ctx context.Context, contentType string, body io.Reader, dat
 		return fmt.Errorf("the Humhive store at %s answered %s: %s", c.url, resp.Status, strings.TrimSpace(string(raw)))
 	}
 	if len(answer.Errors) > 0 {
-		messages := make([]string, len(answer.Errors))
+		said := make(storeSaid, len(answer.Errors))
 		for i, e := range answer.Errors {
-			messages[i] = e.Message
+			said[i] = e.Message
 		}
-		return fmt.Errorf("the Humhive store said: %s", strings.Join(messages, "; "))
+		return said
 	}
 	if err := json.Unmarshal(answer.Data, data); err != nil {
 		return fmt.Errorf("the Humhive store at %s answered with data this humhive doesn't understand (%v): is it the same version?", c.url, err)
@@ -176,6 +183,14 @@ func (c *Client) callFailed(ctx context.Context, err error) error {
 			"is working (restart it if not), then try again", c.url, c.http.Timeout)
 	}
 	return fmt.Errorf("the Humhive store isn't running at %s (%v): ask the user to start it with `humhive serve`, then try again", c.url, err)
+}
+
+// storeSaid is an answer with errors: the store's messages, which say what
+// to do next.
+type storeSaid []string
+
+func (e storeSaid) Error() string {
+	return "the Humhive store said: " + strings.Join(e, "; ")
 }
 
 // request is a GraphQL request body.

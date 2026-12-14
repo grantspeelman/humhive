@@ -11,13 +11,14 @@ import (
 )
 
 // StoreAPI is the fake mcpserver.Store, the store as `humhive mcp` sees it.
-// Each new app is named "App 1", "App 2", ... with the slug app-1, app-2,
-// ... at https://humhive.tail-test.ts.net/apps/<slug>/ (TailnetDomain); the
-// numbers count every app ever added, so a removed app's slug isn't given
-// again. An update keeps the app's slug and name (the fake reads no
-// <title>) and its earlier versions, like the real store (D30). An unknown
-// slug is core.ErrNoAppToUpdate for an update and core.ErrNotFound for a
-// removal, the errors the real store gives. While Err is set, every call
+// Each new app is named "App <n>" with the slug app-<n>, at
+// https://humhive.tail-test.ts.net/apps/<slug>/ (TailnetDomain), where n is
+// the lowest number no app in the store has: 1, 2, ... and, as in the real
+// store, a removed app's slug is free again (D32). An update keeps the
+// app's slug and name (the fake reads no <title>) and its earlier versions,
+// like the real store (D30). An unknown slug is core.ErrNoAppToUpdate for an
+// update, the error the real store gives, and mcpserver.ErrNoSuchApp for a
+// removal, as the Store port asks. While Err is set, every call
 // fails with it. The zero value is an empty store that has joined the
 // tailnet.
 type StoreAPI struct {
@@ -30,7 +31,6 @@ type StoreAPI struct {
 	// Deployed holds each deployed HTML file, updates included, in order.
 	Deployed [][]byte
 	apps     []storedApp
-	added    int
 }
 
 // storedApp is an app in the fake, with every version of its HTML.
@@ -59,10 +59,13 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte, slug string) (mcpserve
 		return s.linked(s.apps[i].app), nil
 	}
 	s.Deployed = append(s.Deployed, html)
-	s.added++
+	n := 1
+	for s.find(fmt.Sprintf("app-%d", n)) >= 0 {
+		n++
+	}
 	app := mcpserver.App{
-		Slug: fmt.Sprintf("app-%d", s.added),
-		Name: fmt.Sprintf("App %d", s.added),
+		Slug: fmt.Sprintf("app-%d", n),
+		Name: fmt.Sprintf("App %d", n),
 	}
 	s.apps = append(s.apps, storedApp{app: app, versions: [][]byte{html}})
 	return s.linked(app), nil
@@ -91,7 +94,7 @@ func (s *StoreAPI) Remove(_ context.Context, slug string) (mcpserver.App, error)
 	}
 	i := s.find(slug)
 	if i < 0 {
-		return mcpserver.App{}, core.ErrNotFound
+		return mcpserver.App{}, mcpserver.ErrNoSuchApp
 	}
 	app := s.apps[i].app
 	s.apps = slices.Delete(s.apps, i, i+1)

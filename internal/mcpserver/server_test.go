@@ -64,10 +64,14 @@ func TestInstructionsAndTools(t *testing.T) {
 
 	got := cs.InitializeResult().Instructions
 	for _, want := range []string{
-		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link",
+		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says",
 		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
 		"log in to Tailscale", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
-		"keeps its link", "Without a slug, each deploy makes a new app", "remove_app with its slug", "only when the user asks",
+		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
+		"leave the slug out only when the user wants a new app",
+		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
+		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
+		"If there's no app with that slug, call list_apps for the right one",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -96,9 +100,9 @@ func TestInstructionsAndTools(t *testing.T) {
 	if a := list.Annotations; !a.ReadOnlyHint {
 		t.Errorf("list_apps' annotations = %+v, want it read-only", a)
 	}
-	if a := remove.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || !*a.DestructiveHint ||
+	if a := remove.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || !*a.DestructiveHint || !a.IdempotentHint ||
 		a.OpenWorldHint == nil || *a.OpenWorldHint {
-		t.Errorf("remove_app's annotations = %+v, want it destructive, not read-only, and closed-world", a)
+		t.Errorf("remove_app's annotations = %+v, want it destructive, idempotent, not read-only, and closed-world", a)
 	}
 	if d := remove.Description; !strings.Contains(d, "link stops working") || !strings.Contains(d, "Only call it when the user asks") {
 		t.Errorf("remove_app's description = %q, want it to say what removing does and when to call it", d)
@@ -240,8 +244,8 @@ func TestRemoveApp(t *testing.T) {
 
 	res, text = call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
 
-	if !res.IsError || text != "no app with that slug" {
-		t.Errorf("remove_app again = %q (error %v), want the store's error as a tool error", text, res.IsError)
+	if want := "no app with that slug: call list_apps for the slugs of the apps in Humhive, then remove_app with the right one"; !res.IsError || text != want {
+		t.Errorf("remove_app again = %q (error %v), want %q as a tool error", text, res.IsError, want)
 	}
 }
 

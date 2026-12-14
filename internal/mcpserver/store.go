@@ -1,6 +1,13 @@
 package mcpserver
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrNoSuchApp is what Store.Remove returns, wrapped, for a slug no app
+// has, so remove_app can tell the assistant how to find the right one.
+var ErrNoSuchApp = errors.New("no app with that slug")
 
 // Store is the Humhive store as the MCP server sees it. The real one is
 // internal/storeclient, a GraphQL client of the running store (`humhive
@@ -13,7 +20,8 @@ type Store interface {
 	Deploy(ctx context.Context, html []byte, slug string) (App, error)
 	// Apps lists every app, oldest first.
 	Apps(ctx context.Context) ([]App, error)
-	// Remove removes the app with the slug, and returns it as it was.
+	// Remove removes the app with the slug, and returns it as it was. A
+	// slug no app has is an error wrapping ErrNoSuchApp.
 	Remove(ctx context.Context, slug string) (App, error)
 }
 

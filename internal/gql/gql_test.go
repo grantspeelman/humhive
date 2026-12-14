@@ -175,6 +175,23 @@ func TestDeployWithAnUnknownSlugIsAnError(t *testing.T) {
 	}
 }
 
+// An empty slug is a slug like any other, so no app has it (D31); only a
+// missing or null slug adds a new app.
+func TestDeployWithAnEmptySlugIsAnUnknownSlug(t *testing.T) {
+	h := NewHandler(newService(t))
+	slug := ""
+
+	resp := do(t, h, uploadTo(t, "<title>Todo list</title>", &slug))
+	listed := do(t, h, query(`{ apps { slug } }`))
+
+	if want := core.ErrNoAppToUpdate.Error(); len(resp.Errors) != 1 || resp.Errors[0].Message != want {
+		t.Errorf("errors = %+v, want %q", resp.Errors, want)
+	}
+	if want := `{"apps":[]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s, want %s", listed.Data, want)
+	}
+}
+
 func TestRemoveApp(t *testing.T) {
 	h := NewHandler(newService(t))
 	do(t, h, upload(t, "<title>Todo list</title>"))

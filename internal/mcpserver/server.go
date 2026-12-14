@@ -36,14 +36,14 @@ To make an app:
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
 4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone.
+5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
 6. When deploy_app's reply has a link, it also has a QR code of it, for the user's phone. Tool output is usually collapsed, so the user may not see it: copy the QR code into your answer exactly as it is, in a code block, next to the link. Only deploy_app replies have a QR code; never draw one yourself. For apps from list_apps, give the link.
 
 If deploy_app returns an error, fix what it says and call it again.
 
-To change an app that's already in Humhive, update it: write the whole new HTML file, then call deploy_app with its path and the app's slug. You get the slug from the deploy reply or from list_apps. The app keeps its link, so the user's Home Screen icon and the app's data keep working; its name follows the new <title>. Without a slug, each deploy makes a new app with its own link; give the user the new link.
+To change an app that's already in Humhive, update it: write the whole new HTML file, then call deploy_app with its path and the app's slug. You get the slug from the deploy reply or from list_apps. The app keeps its link, so the user's Home Screen icon and the app's data keep working; its name follows the new <title>. If deploy_app says there's no app with that slug, call list_apps to find the right slug and try again; don't drop the slug, which would add a second app instead of updating this one.
 
-To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working.
+To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
 Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the link ` + "`humhive serve`" + ` printed, then call list_apps for the links.
 
@@ -95,7 +95,8 @@ func New(store Store) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "remove_app",
 		Description: removeDescription,
-		Annotations: &mcp.ToolAnnotations{Title: "Remove an app", DestructiveHint: &yes, OpenWorldHint: &no},
+		// Removing an app twice leaves the store as removing it once does.
+		Annotations: &mcp.ToolAnnotations{Title: "Remove an app", DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 	}, removeApp(store))
 	return server
 }
@@ -137,6 +138,9 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, App, error) {
 		app, err := store.Remove(ctx, in.Slug)
+		if errors.Is(err, ErrNoSuchApp) {
+			return nil, App{}, fmt.Errorf("%w: call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+		}
 		if err != nil {
 			return nil, App{}, err
 		}

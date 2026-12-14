@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -281,32 +282,82 @@ func TestReplaceUnknownSlugIsNotFound(t *testing.T) {
 func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 	tests := []struct {
 		name, sql string
+		// rollback is set for the case that fails after the old version is
+		// copied, so only it shows the copy is rolled back.
+		rollback bool
 	}{
-		{"can't keep the old version", `DROP TABLE versions`},
-		{"can't update", `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`},
+		{"can't keep the old version", `DROP TABLE versions`, false},
+		{"can't update", `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`, true},
 	}
 	for _, tt := range tests {
-		store := memory(t)
-		if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.db.ExecContext(t.Context(), tt.sql); err != nil {
-			t.Fatal(err)
-		}
-
-		_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
-
-		if err == nil || errors.Is(err, core.ErrNotFound) {
-			t.Errorf("%s: Replace() error = %v, want a database error", tt.name, err)
-		}
-		if app, err := store.Get(t.Context(), "todo"); err != nil || app.Name != "Todo" {
-			t.Errorf("%s: Get() = %+v, %v; want the app unchanged", tt.name, app, err)
-		}
-		if tt.name == "can't update" {
-			if got := versions(t, store, "id-1"); len(got) != 0 {
-				t.Errorf("%s: versions = %q, want none kept", tt.name, got)
+		t.Run(tt.name, func(t *testing.T) {
+			store := memory(t)
+			if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+				t.Fatal(err)
 			}
-		}
+			if _, err := store.db.ExecContext(t.Context(), tt.sql); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+
+			if err == nil || errors.Is(err, core.ErrNotFound) {
+				t.Errorf("Replace() error = %v, want a database error", err)
+			}
+			if app, err := store.Get(t.Context(), "todo"); err != nil || app.Name != "Todo" {
+				t.Errorf("Get() = %+v, %v; want the app unchanged", app, err)
+			}
+			if tt.rollback {
+				if got := versions(t, store, "id-1"); len(got) != 0 {
+					t.Errorf("versions = %q, want the copy rolled back", got)
+				}
+			}
+		})
+	}
+}
+
+// A database made before S7 has only the apps table; opening it adds the
+// versions table and its trigger, so updates and removals work on its apps.
+// There's no schema version (user_version) or migration step yet: a later
+// change to an existing table will need one (D30).
+func TestOpenUpgradesADatabaseFromBeforeVersions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "humhive.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(t.Context(), `
+CREATE TABLE apps (
+	id         TEXT PRIMARY KEY,
+	slug       TEXT NOT NULL UNIQUE,
+	name       TEXT NOT NULL,
+	html       BLOB NOT NULL,
+	created_at INTEGER NOT NULL -- Unix nanoseconds
+);
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+	if err != nil || updated.ID != "id-1" || updated.Name != "Tasks" {
+		t.Fatalf("Replace() = %+v, %v; want the old app updated", updated, err)
+	}
+	if got, want := versions(t, store, "id-1"), []string{"Todo <title>Todo</title> 2026-12-13T09:00:00Z"}; !slices.Equal(got, want) {
+		t.Errorf("versions after Replace() = %q, want %q", got, want)
+	}
+	if _, err := store.Remove(t.Context(), "todo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := versions(t, store, "id-1"); len(got) != 0 {
+		t.Errorf("versions after Remove() = %q, want none", got)
 	}
 }
 

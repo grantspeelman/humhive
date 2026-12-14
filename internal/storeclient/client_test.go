@@ -103,8 +103,25 @@ func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
 	if want := "the Humhive store said: " + core.ErrNoAppToUpdate.Error(); deployErr == nil || deployErr.Error() != want {
 		t.Errorf("Deploy with an unknown slug = %v, want %q", deployErr, want)
 	}
-	if want := "the Humhive store said: " + core.ErrNotFound.Error(); removeErr == nil || removeErr.Error() != want {
-		t.Errorf("Remove of an unknown slug = %v, want %q", removeErr, want)
+	if want := "the Humhive store said: " + core.ErrNotFound.Error(); !errors.Is(removeErr, mcpserver.ErrNoSuchApp) ||
+		removeErr.Error() != want {
+		t.Errorf("Remove of an unknown slug = %v, want %q, an ErrNoSuchApp", removeErr, want)
+	}
+}
+
+func TestRemovePassesOnOtherErrors(t *testing.T) {
+	for _, body := range []string{
+		`{"errors":[{"message":"disk on fire"}]}`,
+		`{"errors":[{"message":"no app with that slug"},{"message":"disk on fire"}]}`,
+	} {
+		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+
+		_, err := c.Remove(t.Context(), "a")
+
+		if err == nil || errors.Is(err, mcpserver.ErrNoSuchApp) || !strings.Contains(err.Error(), "the Humhive store said: ") ||
+			!strings.Contains(err.Error(), "disk on fire") {
+			t.Errorf("Remove answered %s = %v, want the store's error, not ErrNoSuchApp", body, err)
+		}
 	}
 }
 
