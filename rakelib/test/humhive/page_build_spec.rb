@@ -165,6 +165,13 @@ describe Humhive::PageBuild do
     fails_with "full CanvasKit"
   end
 
+  it "doesn't count settings named only in comments" do
+    bootstrap('canvasKitVariant: "full",', '// canvasKitVariant: "full",')
+    fails_with "full CanvasKit"
+    bootstrap('fontFallbackBaseUrl: "fonts-fallback/",', '/* fontFallbackBaseUrl: "fonts-fallback/", */')
+    fails_with "fontFallbackBaseUrl"
+  end
+
   it "fails for a build that leaves fallback fonts on Google's servers" do
     bootstrap('fontFallbackBaseUrl: "fonts-fallback/",', "")
     fails_with "fontFallbackBaseUrl"

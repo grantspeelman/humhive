@@ -49,6 +49,7 @@ module Humhive
     BUILD = { "compileTarget" => "dart2js", "renderer" => "canvaskit" }.freeze
     # What frontend/web/flutter_bootstrap.js must set.
     FULL_VARIANT = /canvasKitVariant:\s*["']full["']/
+    FONT_FALLBACK = /fontFallbackBaseUrl:\s*["']/
 
     # root is the repository. run(*command, chdir:) returns the command's
     # combined output and whether it succeeded; specs pass a fake.
@@ -92,7 +93,8 @@ module Humhive
       config = JSON.parse(match[1])
       # The page's own call to the loader, after the build config: Flutter's
       # loader code before it names serviceWorkerSettings itself.
-      loader = match.post_match
+      # Comments are dropped, so naming a setting in one doesn't count.
+      loader = match.post_match.gsub(%r{/\*.*?\*/}m, "").gsub(%r{//[^\n]*}, "")
       unless config["useLocalCanvasKit"] == true
         fail! "the build loads CanvasKit from Google's CDN (useLocalCanvasKit isn't true); " \
               "it must bundle it (--no-web-resources-cdn)"
@@ -103,7 +105,7 @@ module Humhive
       end
       fail! "flutter_bootstrap.js registers a service worker (serviceWorkerSettings)" if loader.include?("serviceWorkerSettings")
       fail! "flutter_bootstrap.js doesn't choose the full CanvasKit (canvasKitVariant: \"full\")" unless loader.match?(FULL_VARIANT)
-      fail! "flutter_bootstrap.js leaves fallback fonts on fonts.gstatic.com (no fontFallbackBaseUrl)" unless loader.include?("fontFallbackBaseUrl")
+      fail! "flutter_bootstrap.js leaves fallback fonts on fonts.gstatic.com (no fontFallbackBaseUrl)" unless loader.match?(FONT_FALLBACK)
     rescue JSON::ParserError => e
       fail! "flutter_bootstrap.js's build config isn't JSON: #{e.message}"
     end
