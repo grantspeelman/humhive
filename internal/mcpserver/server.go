@@ -105,9 +105,9 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 			text := fmt.Sprintf("Deployed %q (slug %s), but it has no link yet: %s", app.Name, app.Slug, notJoined)
 			return textResult(text), app, nil
 		}
-		text := fmt.Sprintf("Deployed %q (slug %s). It opens at %s on the user's tailnet. "+
-			"The store page, %s, lists every app with a QR code for the phone. "+
-			"Here's a QR code of the link, to open it on their phone:", app.Name, app.Slug, app.Link, storePage(app.Link))
+		text := fmt.Sprintf("Deployed %q (slug %s). It opens at %s on the user's tailnet. ", app.Name, app.Slug, app.Link) +
+			storePageNote(app.Link, "The store page, %s, lists every app with a QR code for the phone. ") +
+			"Here's a QR code of the link, to open it on their phone:"
 		return withQRCode(text, app.Link), app, nil
 	}
 }
@@ -139,7 +139,7 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 		if !linked {
 			b.WriteString("\n" + notJoined)
 		} else {
-			fmt.Fprintf(&b, "\nThe store page, %s, lists them all with a QR code for the phone.", storePage(apps[0].Link))
+			b.WriteString(storePageNote(apps[0].Link, "\nThe store page, %s, lists them all with a QR code for the phone."))
 		}
 		return textResult(b.String()), AppList{Apps: apps}, nil
 	}
