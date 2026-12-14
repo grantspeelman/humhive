@@ -5,8 +5,14 @@ import (
 	"errors"
 )
 
+// ErrNoAppToUpdate is what Store.Deploy returns, wrapped, for an update of a
+// slug no app has, so deploy_app can tell the assistant how to find the
+// right one. Its message is the store's.
+var ErrNoAppToUpdate = errors.New("no app with that slug; omit slug to create one")
+
 // ErrNoSuchApp is what Store.Remove returns, wrapped, for a slug no app
-// has, so remove_app can tell the assistant how to find the right one.
+// has, so remove_app can tell the assistant how to find the right one. Its
+// message is the store's.
 var ErrNoSuchApp = errors.New("no app with that slug")
 
 // Store is the Humhive store as the MCP server sees it. The real one is
@@ -16,7 +22,8 @@ var ErrNoSuchApp = errors.New("no app with that slug")
 type Store interface {
 	// Deploy adds a new app from its HTML file or, given the slug of an app
 	// in the store, updates that app, which keeps its slug and link (D12).
-	// slug is "" for a new app.
+	// slug is "" for a new app. A slug no app has is an error wrapping
+	// ErrNoAppToUpdate.
 	Deploy(ctx context.Context, html []byte, slug string) (App, error)
 	// Apps lists every app, oldest first.
 	Apps(ctx context.Context) ([]App, error)

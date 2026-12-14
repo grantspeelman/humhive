@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
@@ -115,7 +114,7 @@ func TestStoreAPIUpdateOfAnUnknownSlug(t *testing.T) {
 
 	_, err := store.Deploy(t.Context(), []byte("one"), "nope")
 
-	if err != core.ErrNoAppToUpdate {
+	if err != mcpserver.ErrNoAppToUpdate {
 		t.Errorf("Deploy with an unknown slug = %v, want ErrNoAppToUpdate", err)
 	}
 	if apps, _ := store.Apps(t.Context()); len(apps) != 0 || len(store.Deployed) != 0 || store.Versions("nope") != nil {

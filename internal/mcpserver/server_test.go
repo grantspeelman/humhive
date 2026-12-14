@@ -219,8 +219,10 @@ func TestDeployAppWithAnUnknownSlugIsAToolError(t *testing.T) {
 
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "nope"})
 
-	if !res.IsError || text != "no app with that slug; omit slug to create one" {
-		t.Errorf("deploy_app = %q (error %v), want the store's error as a tool error", text, res.IsError)
+	want := "no app with that slug; omit slug to create one; if you meant to update an app, call list_apps for its slug; " +
+		"leave the slug out only when the user wants a new app"
+	if !res.IsError || text != want {
+		t.Errorf("deploy_app = %q (error %v), want %q as a tool error", text, res.IsError, want)
 	}
 }
 
@@ -244,7 +246,7 @@ func TestRemoveApp(t *testing.T) {
 
 	res, text = call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
 
-	if want := "no app with that slug: call list_apps for the slugs of the apps in Humhive, then remove_app with the right one"; !res.IsError || text != want {
+	if want := "no app with that slug; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one"; !res.IsError || text != want {
 		t.Errorf("remove_app again = %q (error %v), want %q as a tool error", text, res.IsError, want)
 	}
 }

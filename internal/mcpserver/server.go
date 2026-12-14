@@ -118,6 +118,10 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 			return nil, App{}, err
 		}
 		app, err := store.Deploy(ctx, html, in.Slug)
+		if errors.Is(err, ErrNoAppToUpdate) {
+			return nil, App{}, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
+				"leave the slug out only when the user wants a new app", err)
+		}
 		if err != nil {
 			return nil, App{}, err
 		}
@@ -139,7 +143,7 @@ func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, App, error) {
 		app, err := store.Remove(ctx, in.Slug)
 		if errors.Is(err, ErrNoSuchApp) {
-			return nil, App{}, fmt.Errorf("%w: call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+			return nil, App{}, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
 		}
 		if err != nil {
 			return nil, App{}, err

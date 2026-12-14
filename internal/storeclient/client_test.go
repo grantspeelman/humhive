@@ -100,12 +100,38 @@ func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
 	_, deployErr := c.Deploy(t.Context(), []byte("<title>Todo</title>"), "nope")
 	_, removeErr := c.Remove(t.Context(), "nope")
 
-	if want := "the Humhive store said: " + core.ErrNoAppToUpdate.Error(); deployErr == nil || deployErr.Error() != want {
-		t.Errorf("Deploy with an unknown slug = %v, want %q", deployErr, want)
+	if want := "the Humhive store said: " + core.ErrNoAppToUpdate.Error(); !errors.Is(deployErr, mcpserver.ErrNoAppToUpdate) ||
+		deployErr.Error() != want {
+		t.Errorf("Deploy with an unknown slug = %v, want %q, an ErrNoAppToUpdate", deployErr, want)
 	}
 	if want := "the Humhive store said: " + core.ErrNotFound.Error(); !errors.Is(removeErr, mcpserver.ErrNoSuchApp) ||
 		removeErr.Error() != want {
 		t.Errorf("Remove of an unknown slug = %v, want %q, an ErrNoSuchApp", removeErr, want)
+	}
+}
+
+// The client knows the store's not-found messages by heart (schema.graphql
+// documents them); they must stay the core's, and the mcpserver errors'.
+func TestNotFoundMessagesAreTheStores(t *testing.T) {
+	for _, tt := range []struct{ client, core, mcp string }{
+		{noAppToUpdate, core.ErrNoAppToUpdate.Error(), mcpserver.ErrNoAppToUpdate.Error()},
+		{noSuchApp, core.ErrNotFound.Error(), mcpserver.ErrNoSuchApp.Error()},
+	} {
+		if tt.client != tt.core || tt.client != tt.mcp {
+			t.Errorf("client message %q, core's %q, mcpserver's %q; want them the same", tt.client, tt.core, tt.mcp)
+		}
+	}
+}
+
+func TestDeployPassesOnOtherErrors(t *testing.T) {
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"no app with that slug; omit slug to create one"},{"message":"disk on fire"}]}`))
+	})
+
+	_, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "a")
+
+	if err == nil || errors.Is(err, mcpserver.ErrNoAppToUpdate) || !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("Deploy = %v, want the store's errors, not ErrNoAppToUpdate", err)
 	}
 }
 

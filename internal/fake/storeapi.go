@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
 
@@ -16,9 +15,8 @@ import (
 // the lowest number no app in the store has: 1, 2, ... and, as in the real
 // store, a removed app's slug is free again (D32). An update keeps the
 // app's slug and name (the fake reads no <title>) and its earlier versions,
-// like the real store (D30). An unknown slug is core.ErrNoAppToUpdate for an
-// update, the error the real store gives, and mcpserver.ErrNoSuchApp for a
-// removal, as the Store port asks. While Err is set, every call
+// like the real store (D30). An unknown slug is mcpserver.ErrNoAppToUpdate for an
+// update and mcpserver.ErrNoSuchApp for a removal, as the Store port asks. While Err is set, every call
 // fails with it. The zero value is an empty store that has joined the
 // tailnet.
 type StoreAPI struct {
@@ -52,7 +50,7 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte, slug string) (mcpserve
 	if slug != "" {
 		i := s.find(slug)
 		if i < 0 {
-			return mcpserver.App{}, core.ErrNoAppToUpdate
+			return mcpserver.App{}, mcpserver.ErrNoAppToUpdate
 		}
 		s.Deployed = append(s.Deployed, html)
 		s.apps[i].versions = append(s.apps[i].versions, html)
