@@ -32,7 +32,7 @@ func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
 func newHandler(t *testing.T) (http.Handler, *core.Service) {
 	t.Helper()
 	service, _ := newStore(t)
-	return NewHandler(service), service
+	return storeHandler(service, testPage), service
 }
 
 func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
@@ -237,7 +237,7 @@ func TestAppWithoutTheSlashRedirects(t *testing.T) {
 func TestNotFound(t *testing.T) {
 	h, _ := newHandler(t)
 	for _, path := range []string{
-		"/apps/nope/", "/apps/nope/other.js", "/", "/apps/",
+		"/apps/nope/", "/apps/nope/other.js", "/apps/",
 		"/apps/nope/manifest.webmanifest", "/apps/nope/icon-192.png", "/apps/nope/icon-512.png", "/apps/nope/icon-180.png",
 	} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)

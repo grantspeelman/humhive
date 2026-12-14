@@ -1,4 +1,5 @@
-// Package web is the store's HTTP side: the GraphQL API at /graphql and the
+// Package web is the store's HTTP side: the store page at / (the Flutter
+// web build, see internal/storepage), the GraphQL API at /graphql and the
 // apps at /apps/<slug>/ (with their web manifests and icons), behind two
 // guards against other web pages reaching the API from the laptop's browser:
 //
@@ -13,6 +14,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,15 +22,26 @@ import (
 
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/gql"
+	"github.com/grantspeelman/humhive/internal/storepage"
 )
 
 // Header is the custom header every GraphQL request needs, set to "1".
 const Header = "X-Humhive"
 
 // NewHandler returns the store's HTTP handler, the same on localhost and on
-// the tailnet.
+// the tailnet, with the store page built into the binary.
 func NewHandler(service *core.Service) http.Handler {
+	return storeHandler(service, storepage.Files())
+}
+
+// storeHandler is NewHandler with page as the store page's web build.
+func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux := http.NewServeMux()
+	// The store page, and its files; the routes below are more specific, so
+	// they win. Anything else under / that isn't one of the page's files is
+	// 404. It has no method in its pattern, which would conflict with
+	// /graphql's; servePage checks the method itself.
+	mux.Handle("/", servePage(page))
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
 	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveManifest(service))
