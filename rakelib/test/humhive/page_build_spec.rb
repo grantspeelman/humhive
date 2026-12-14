@@ -6,6 +6,19 @@ describe Humhive::PageBuild do
   # A fake `flutter build web`: writes the files into frontend/build/web, or
   # fails. Records every command and where it ran.
   class FakePageFlutter
+    # What Flutter makes of frontend/web/flutter_bootstrap.js.
+    BOOTSTRAP = <<~JS
+      (function(){async load({serviceWorkerSettings:e,config:t}={}){}})();
+      _flutter.buildConfig = {"engineRevision":"x","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"}],"useLocalCanvasKit":true};
+
+      _flutter.loader.load({
+        config: {
+          canvasKitVariant: "full",
+          fontFallbackBaseUrl: "fonts-fallback/",
+        },
+      });
+    JS
+
     attr_reader :commands
     attr_accessor :files, :fail
 
@@ -14,10 +27,16 @@ describe Humhive::PageBuild do
       @commands = []
       @files = {
         "index.html" => "<html>",
-        "flutter_bootstrap.js" => '_flutter.buildConfig = {"useLocalCanvasKit":true};',
+        "flutter_bootstrap.js" => BOOTSTRAP,
         "main.dart.js" => "main",
+        "canvaskit/canvaskit.js" => "js",
         "canvaskit/canvaskit.wasm" => "wasm",
         "canvaskit/canvaskit.js.symbols" => "symbols",
+        "canvaskit/chromium/canvaskit.wasm" => "chromium",
+        "canvaskit/webparagraph/canvaskit.wasm" => "webparagraph",
+        "canvaskit/skwasm.wasm" => "skwasm",
+        "canvaskit/skwasm_heavy.js" => "skwasm",
+        "canvaskit/wimp.wasm" => "wimp",
         "flutter.js.map" => "map",
         "flutter_service_worker.js" => "sw",
         ".last_build_id" => "id"
@@ -57,10 +76,11 @@ describe Humhive::PageBuild do
 
     _(flutter.commands).must_equal [[%w[flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
                                         --suppress-analytics], File.join(dir, "frontend")]]
-    _(dist_files).must_equal %w[canvaskit/canvaskit.wasm flutter_bootstrap.js index.html main.dart.js placeholder.txt]
+    _(dist_files).must_equal %w[canvaskit/canvaskit.js canvaskit/canvaskit.wasm flutter_bootstrap.js index.html
+                                main.dart.js placeholder.txt]
     _(File.read(File.join(dist, "placeholder.txt"))).must_equal "placeholder"
     _(File.read(File.join(dist, "canvaskit/canvaskit.wasm"))).must_equal "wasm"
-    _(out.string).must_include "built 4 files into internal/storepage/dist"
+    _(out.string).must_include "built 5 files into internal/storepage/dist"
   end
 
   it "makes dist when it's missing" do
@@ -95,18 +115,64 @@ describe Humhive::PageBuild do
     _(File.read(File.join(dist, "placeholder.txt"))).must_equal "placeholder"
   end
 
-  it "fails for a build that loads CanvasKit from the CDN" do
-    flutter.files["flutter_bootstrap.js"] = '_flutter.buildConfig = {"builds":[]};'
+  # The bootstrap with one change.
+  def bootstrap(from, to)
+    flutter.files["flutter_bootstrap.js"] = FakePageFlutter::BOOTSTRAP.sub(from, to)
+  end
 
+  def fails_with(message)
     error = _ { build.run }.must_raise Humhive::Error
-    _(error.message).must_include "Google's CDN"
+    _(error.message).must_include message
+  end
+
+  it "fails for a build that loads CanvasKit from the CDN" do
+    bootstrap('"useLocalCanvasKit":true', '"useLocalCanvasKit":false')
+    fails_with "Google's CDN"
+  end
+
+  it "fails for a build without the full CanvasKit" do
+    flutter.files.delete("canvaskit/canvaskit.wasm")
+    fails_with "no canvaskit/canvaskit.wasm"
+  end
+
+  it "fails for a build with anything but dart2js on CanvasKit" do
+    bootstrap('"mainJsPath":"main.dart.js"}]', '"mainJsPath":"main.dart.js"},{"compileTarget":"dart2wasm","renderer":"skwasm"}]')
+    fails_with "want only dart2js on CanvasKit"
+    bootstrap('"mainJsPath":"main.dart.js"}]', '"mainJsPath":"main.dart.js"},{}]')
+    fails_with "want only dart2js on CanvasKit"
+    bootstrap(/"builds":\[.*?\]/, '"builds":[]')
+    fails_with "want only dart2js on CanvasKit"
+    bootstrap(/"builds":\[.*?\],/, "")
+    fails_with "want only dart2js on CanvasKit"
+  end
+
+  it "fails for a build without a readable build config" do
+    bootstrap(/^_flutter\.buildConfig.*$/, "")
+    fails_with "no build config"
+    bootstrap(/^_flutter\.buildConfig = .*;$/, "_flutter.buildConfig = {nope};")
+    fails_with "isn't JSON"
+    bootstrap(/^_flutter\.buildConfig = .*;$/, "_flutter.buildConfig = {}[0];")
+    fails_with "no build config"
+  end
+
+  it "fails for a build that registers a service worker" do
+    bootstrap("config: {", 'serviceWorkerSettings: {serviceWorkerVersion: "1"}, config: {')
+    fails_with "service worker"
+  end
+
+  it "fails for a build that doesn't choose the full CanvasKit" do
+    bootstrap('canvasKitVariant: "full"', 'canvasKitVariant: "auto"')
+    fails_with "full CanvasKit"
+  end
+
+  it "fails for a build that leaves fallback fonts on Google's servers" do
+    bootstrap('fontFallbackBaseUrl: "fonts-fallback/",', "")
+    fails_with "fontFallbackBaseUrl"
   end
 
   it "fails for a build without flutter_bootstrap.js" do
     flutter.files.delete("flutter_bootstrap.js")
-
-    error = _ { build.run }.must_raise Humhive::Error
-    _(error.message).must_include "Google's CDN"
+    fails_with "no flutter_bootstrap.js"
   end
 
   it "runs real commands in the given directory" do

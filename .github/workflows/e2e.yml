@@ -36,16 +36,18 @@ jobs:
           install_args: go flutter node ruby
           cache: false
 
-      # As in go.yml: a warm cache makes the tsnet build take seconds.
+      # As in go.yml: a warm cache makes the tsnet build take seconds. Its
+      # own key (go-e2e-), so this job, which builds less, never saves the
+      # cache go.yml restores.
       - name: Cache Go builds and modules
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          key: go-e2e-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-
+            go-e2e-${{ runner.os }}-
 
       # Dart packages from pub.dev, checked against frontend/pubspec.lock.
       - name: Get the page's packages

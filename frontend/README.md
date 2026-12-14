@@ -22,7 +22,8 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
   `lib/src/store_page.dart`: `AppsSource` (the GraphQL client) and
   `LinkOpener` (url_launcher, opening a new tab). The widget tests use the
   fakes in `test/fakes.dart`.
-- `web/flutter_bootstrap.js` loads the page without a service worker, and
+- `web/flutter_bootstrap.js` loads the page without a service worker, tells
+  every browser to use the full CanvasKit (the only one the store ships), and
   points Flutter's fallback fonts at the store instead of
   `fonts.gstatic.com` (D28). The store has none, so characters the bundled
   Roboto lacks (emoji, other scripts) show as boxes. The page makes no

@@ -63,5 +63,10 @@ test('the store page lists a deployed app, and opens it, without leaving the sto
     return protocol !== 'data:' && protocol !== 'blob:' && new URL(url).origin !== origin;
   });
   expect(elsewhere).toEqual([]);
+  // The one CanvasKit the store ships, the full one, which the iPhone's
+  // Safari loads too (frontend/web/flutter_bootstrap.js).
+  const canvaskit = requests.filter((url) => new URL(url).pathname.startsWith('/canvaskit/'));
+  expect(canvaskit).toContain(`${origin}/canvaskit/canvaskit.wasm`);
+  expect(canvaskit.filter((url) => !/\/canvaskit\/canvaskit\.(js|wasm)$/.test(url))).toEqual([]);
   expect(requests.length).toBeGreaterThan(0);
 });
