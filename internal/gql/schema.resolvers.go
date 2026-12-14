@@ -26,12 +26,27 @@ func (r *appResolver) Link(ctx context.Context, obj *core.App) (*string, error) 
 }
 
 // DeployApp is the resolver for the deployApp field.
-func (r *mutationResolver) DeployApp(ctx context.Context, file graphql.Upload) (*core.App, error) {
+func (r *mutationResolver) DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error) {
 	doc, err := io.ReadAll(file.File)
 	if err != nil {
 		return nil, fmt.Errorf("read the uploaded file: %w", err)
 	}
-	app, err := r.service.Deploy(ctx, doc)
+	var app core.App
+	if slug == nil {
+		app, err = r.service.Deploy(ctx, doc)
+	} else {
+		// An update keeps the app's slug and link (D12).
+		app, err = r.service.Update(ctx, *slug, doc)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &app, nil
+}
+
+// RemoveApp is the resolver for the removeApp field.
+func (r *mutationResolver) RemoveApp(ctx context.Context, slug string) (*core.App, error) {
+	app, err := r.service.Remove(ctx, slug)
 	if err != nil {
 		return nil, err
 	}

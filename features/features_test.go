@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -60,6 +61,8 @@ type store struct {
 	handler http.Handler
 	tailnet *fake.Tailnet
 	close   func() error
+	// err is what the last step that tried something was told.
+	err error
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
@@ -82,6 +85,13 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Given(`^the store hasn't joined my tailnet yet$`, func() { s.tailnet.Join("") })
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.When(`^I add an app titled "([^"]*)"$`, s.addApp)
+	sc.Given(`^I have added an app titled "([^"]*)"$`, s.addApp)
+	sc.When(`^I deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.updateApp)
+	sc.When(`^I try to deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.tryToUpdateApp)
+	sc.When(`^I remove the app with the slug "([^"]*)"$`, s.removeApp)
+	sc.Then(`^I'm told "([^"]*)"$`, s.told)
+	sc.Then(`^"([^"]*)" isn't listed in my apps$`, s.isNotListed)
+	sc.Then(`^opening "([^"]*)" finds nothing$`, s.findsNothing)
 	sc.Then(`^"([^"]*)" has no address yet$`, s.hasNoAddress)
 	sc.Then(`^"([^"]*)" is listed in my apps$`, s.isListed)
 	sc.Then(`^"([^"]*)" has the address "([^"]*)"$`, s.hasAddress)
@@ -93,9 +103,39 @@ func initializeScenario(sc *godog.ScenarioContext) {
 // addApp deploys a one-file app with the title, as the MCP server will: a
 // GraphQL multipart upload.
 func (s *store) addApp(title string) error {
+	return s.deploy(title, nil)
+}
+
+// updateApp deploys a one-file app with the title as the app with the slug.
+func (s *store) updateApp(title, slug string) error {
+	return s.deploy(title, &slug)
+}
+
+// tryToUpdateApp is updateApp, keeping what the store said for told.
+func (s *store) tryToUpdateApp(title, slug string) {
+	s.err = s.deploy(title, &slug)
+}
+
+// told checks that the store answered the last try with the one error
+// message.
+func (s *store) told(message string) error {
+	var answer apiErrors
+	if !errors.As(s.err, &answer) || len(answer) != 1 || answer[0] != message {
+		return fmt.Errorf("the store said %v, want %q", s.err, message)
+	}
+	return nil
+}
+
+// deploy uploads a one-file app with the title, as a new app (slug nil) or
+// as the app with the slug.
+func (s *store) deploy(title string, slug *string) error {
+	operations, _ := json.Marshal(map[string]any{
+		"query":     "mutation($file: Upload!, $slug: String) { deployApp(file: $file, slug: $slug) { slug } }",
+		"variables": map[string]any{"file": nil, "slug": slug},
+	})
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	mw.WriteField("operations", `{"query":"mutation($file: Upload!) { deployApp(file: $file) { slug } }","variables":{"file":null}}`)
+	mw.WriteField("operations", string(operations))
 	mw.WriteField("map", `{"0":["variables.file"]}`)
 	part, _ := mw.CreateFormFile("0", "app.html")
 	fmt.Fprintf(part, "<!doctype html><html><head><title>%s</title></head><body><h1>%s</h1></body></html>", title, title)
@@ -104,6 +144,17 @@ func (s *store) addApp(title string) error {
 		DeployApp app `json:"deployApp"`
 	}
 	return s.graphql(&body, mw.FormDataContentType(), &data)
+}
+
+func (s *store) removeApp(slug string) error {
+	request, _ := json.Marshal(map[string]any{
+		"query":     "mutation($slug: String!) { removeApp(slug: $slug) { slug } }",
+		"variables": map[string]any{"slug": slug},
+	})
+	var data struct {
+		RemoveApp app `json:"removeApp"`
+	}
+	return s.graphql(bytes.NewReader(request), "application/json", &data)
 }
 
 func (s *store) apps() ([]app, error) {
@@ -130,6 +181,19 @@ func (s *store) find(name string) (app, error) {
 func (s *store) isListed(name string) error {
 	_, err := s.find(name)
 	return err
+}
+
+func (s *store) isNotListed(name string) error {
+	apps, err := s.apps()
+	if err != nil {
+		return err
+	}
+	for _, a := range apps {
+		if a.Name == name {
+			return fmt.Errorf("%q is listed, want it gone; the apps are %+v", name, apps)
+		}
+	}
+	return nil
 }
 
 // joinTailnet makes the store join the tailnet, as it does once the owner
@@ -169,6 +233,21 @@ func (s *store) opens(address, title string) error {
 	s.handler.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>"+title+"</title>") {
 		return fmt.Errorf("opening %s gave %d %q, want the app titled %q", address, w.Code, w.Body, title)
+	}
+	return nil
+}
+
+func (s *store) findsNothing(address string) error {
+	u, err := url.Parse(address)
+	if err != nil {
+		return err
+	}
+	r := httptest.NewRequest(http.MethodGet, u.Path, nil)
+	r.Host = u.Host
+	w := httptest.NewRecorder()
+	s.handler.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		return fmt.Errorf("opening %s gave %d %q, want 404 Not Found", address, w.Code, w.Body)
 	}
 	return nil
 }
@@ -313,7 +392,18 @@ func (s *store) graphql(body io.Reader, contentType string, out any) error {
 		return fmt.Errorf("the API answered %d %q: %w", w.Code, w.Body, err)
 	}
 	if len(resp.Errors) > 0 {
-		return fmt.Errorf("the API answered with errors: %+v", resp.Errors)
+		answer := make(apiErrors, len(resp.Errors))
+		for i, e := range resp.Errors {
+			answer[i] = e.Message
+		}
+		return answer
 	}
 	return json.Unmarshal(resp.Data, out)
+}
+
+// apiErrors are the messages of an API answer with errors.
+type apiErrors []string
+
+func (e apiErrors) Error() string {
+	return fmt.Sprintf("the API answered with errors: %q", []string(e))
 }

@@ -34,8 +34,9 @@ const header = "X-Humhive"
 const maxAnswer = 4 << 20
 
 const (
-	deployMutation = `mutation($file: Upload!) { deployApp(file: $file) { slug name link } }`
+	deployMutation = `mutation($file: Upload!, $slug: String) { deployApp(file: $file, slug: $slug) { slug name link } }`
 	appsQuery      = `{ apps { slug name link } }`
+	removeMutation = `mutation($slug: String!) { removeApp(slug: $slug) { slug name link } }`
 )
 
 // Client talks to the store at one URL.
@@ -63,13 +64,19 @@ func New(storeURL string) (*Client, error) {
 	}, nil
 }
 
-// Deploy adds a new app from its HTML file, with the GraphQL multipart
-// request spec (https://github.com/jaydenseric/graphql-multipart-request-spec).
-func (c *Client) Deploy(ctx context.Context, html []byte) (mcpserver.App, error) {
+// Deploy adds a new app from its HTML file, or updates the app with the
+// slug ("" for a new app), with the GraphQL multipart request spec
+// (https://github.com/jaydenseric/graphql-multipart-request-spec).
+func (c *Client) Deploy(ctx context.Context, html []byte, slug string) (mcpserver.App, error) {
+	// A null slug makes a new app.
+	var slugVar any
+	if slug != "" {
+		slugVar = slug
+	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	// Writes to a bytes.Buffer don't fail.
-	form.WriteField("operations", encode(request{Query: deployMutation, Variables: map[string]any{"file": nil}}))
+	form.WriteField("operations", encode(request{Query: deployMutation, Variables: map[string]any{"file": nil, "slug": slugVar}}))
 	form.WriteField("map", encode(map[string][]string{"0": {"variables.file"}}))
 	part := textproto.MIMEHeader{}
 	part.Set("Content-Disposition", `form-data; name="0"; filename="app.html"`)
@@ -84,12 +91,29 @@ func (c *Client) Deploy(ctx context.Context, html []byte) (mcpserver.App, error)
 	if err := c.do(ctx, form.FormDataContentType(), &body, &data); err != nil {
 		return mcpserver.App{}, err
 	}
-	// The link is null until the store has joined the tailnet, so only the
-	// slug is checked.
-	if data.DeployApp.Slug == "" {
+	return c.checked(data.DeployApp)
+}
+
+// Remove removes the app with the slug, and returns it as it was.
+func (c *Client) Remove(ctx context.Context, slug string) (mcpserver.App, error) {
+	var data struct {
+		RemoveApp mcpserver.App `json:"removeApp"`
+	}
+	body := encode(request{Query: removeMutation, Variables: map[string]any{"slug": slug}})
+	if err := c.do(ctx, "application/json", strings.NewReader(body), &data); err != nil {
+		return mcpserver.App{}, err
+	}
+	return c.checked(data.RemoveApp)
+}
+
+// checked returns the app a mutation answered with, or an error if it has
+// no slug. The link is null until the store has joined the tailnet, so only
+// the slug is checked.
+func (c *Client) checked(app mcpserver.App) (mcpserver.App, error) {
+	if app.Slug == "" {
 		return mcpserver.App{}, fmt.Errorf("the Humhive store at %s answered without the app's slug: is it the same version?", c.url)
 	}
-	return data.DeployApp, nil
+	return app, nil
 }
 
 // Apps lists every app, oldest first.

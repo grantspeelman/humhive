@@ -7,10 +7,14 @@ import "context"
 // serve`); the fake is in internal/fake. Errors are shown to the assistant
 // as they are, so they say what to do next.
 type Store interface {
-	// Deploy adds a new app from its HTML file.
-	Deploy(ctx context.Context, html []byte) (App, error)
+	// Deploy adds a new app from its HTML file or, given the slug of an app
+	// in the store, updates that app, which keeps its slug and link (D12).
+	// slug is "" for a new app.
+	Deploy(ctx context.Context, html []byte, slug string) (App, error)
 	// Apps lists every app, oldest first.
 	Apps(ctx context.Context) ([]App, error)
+	// Remove removes the app with the slug, and returns it as it was.
+	Remove(ctx context.Context, slug string) (App, error)
 }
 
 // App is an app as the store reports it.

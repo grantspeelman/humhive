@@ -18,6 +18,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// The apps table holds each app's current version. versions holds the
+// versions updates replaced, for a later restore (D30); removing an app
+// removes them too (D32), which the trigger does, so no removal can leave
+// them behind.
 const schema = `
 CREATE TABLE IF NOT EXISTS apps (
 	id         TEXT PRIMARY KEY,
@@ -25,7 +29,17 @@ CREATE TABLE IF NOT EXISTS apps (
 	name       TEXT NOT NULL,
 	html       BLOB NOT NULL,
 	created_at INTEGER NOT NULL -- Unix nanoseconds
-)`
+);
+CREATE TABLE IF NOT EXISTS versions (
+	app_id      TEXT NOT NULL,
+	name        TEXT NOT NULL,
+	html        BLOB NOT NULL,
+	replaced_at INTEGER NOT NULL -- Unix nanoseconds
+);
+CREATE INDEX IF NOT EXISTS versions_app_id ON versions (app_id);
+CREATE TRIGGER IF NOT EXISTS apps_remove_versions AFTER DELETE ON apps BEGIN
+	DELETE FROM versions WHERE app_id = OLD.id;
+END`
 
 // Store is a core.Store kept in SQLite.
 type Store struct {
@@ -125,6 +139,58 @@ func (s *Store) Get(ctx context.Context, slug string) (core.App, error) {
 	}
 	if err != nil {
 		return core.App{}, fmt.Errorf("get app %q: %w", slug, err)
+	}
+	app.CreatedAt = time.Unix(0, created).UTC()
+	return app, nil
+}
+
+// Replace gives the app with app.Slug app's name and HTML, keeping the
+// version it replaces in versions, or returns core.ErrNotFound. Both happen
+// in one transaction, so a failure changes nothing.
+func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
+	}
+	// Rolling back after a commit does nothing.
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO versions (app_id, name, html, replaced_at)
+		 SELECT id, name, html, ? FROM apps WHERE slug = ?`,
+		at.UnixNano(), app.Slug)
+	if err != nil {
+		return core.App{}, fmt.Errorf("keep app %q's old version: %w", app.Slug, err)
+	}
+	// SQLite always reports the rows affected, so this can't fail.
+	if n, _ := res.RowsAffected(); n == 0 {
+		return core.App{}, core.ErrNotFound
+	}
+	var created int64
+	err = tx.QueryRowContext(ctx,
+		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at`,
+		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created)
+	if err != nil {
+		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
+	}
+	app.CreatedAt = time.Unix(0, created).UTC()
+	// A failed commit (rare: the one connection is already open and holds
+	// the write) comes with the app; callers drop it.
+	return app, tx.Commit()
+}
+
+// Remove deletes the app with the slug, and its kept versions (the trigger
+// in schema), and returns it without its HTML, or core.ErrNotFound.
+func (s *Store) Remove(ctx context.Context, slug string) (core.App, error) {
+	var app core.App
+	var created int64
+	err := s.db.QueryRowContext(ctx,
+		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at`, slug).
+		Scan(&app.ID, &app.Slug, &app.Name, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.App{}, core.ErrNotFound
+	}
+	if err != nil {
+		return core.App{}, fmt.Errorf("remove app %q: %w", slug, err)
 	}
 	app.CreatedAt = time.Unix(0, created).UTC()
 	return app, nil

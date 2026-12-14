@@ -43,7 +43,8 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		DeployApp func(childComplexity int, file graphql.Upload) int
+		DeployApp func(childComplexity int, file graphql.Upload, slug *string) int
+		RemoveApp func(childComplexity int, slug string) int
 	}
 
 	Query struct {
@@ -59,7 +60,8 @@ type AppResolver interface {
 	Link(ctx context.Context, obj *core.App) (*string, error)
 }
 type MutationResolver interface {
-	DeployApp(ctx context.Context, file graphql.Upload) (*core.App, error)
+	DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error)
+	RemoveApp(ctx context.Context, slug string) (*core.App, error)
 }
 type QueryResolver interface {
 	Apps(ctx context.Context) ([]core.App, error)
@@ -112,7 +114,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.DeployApp(childComplexity, args["file"].(graphql.Upload)), true
+		return e.ComplexityRoot.Mutation.DeployApp(childComplexity, args["file"].(graphql.Upload), args["slug"].(*string)), true
+	case "Mutation.removeApp":
+		if e.ComplexityRoot.Mutation.RemoveApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveApp(childComplexity, args["slug"].(string)), true
 
 	case "Query.apps":
 		if e.ComplexityRoot.Query.Apps == nil {
@@ -219,12 +232,25 @@ type Query {
 
 type Mutation {
   """
-  Adds a new app from one HTML file. The app's name is the file's <title>, and
-  its slug (the last part of its address) comes from that name, with -2, -3
-  and so on added when another app already has it. HTML without a <title> is
-  rejected.
+  Adds a new app from one HTML file, or, given the slug of an app in the
+  store, updates that app. The app's name is the file's <title>; HTML without
+  a <title> is rejected.
+
+  A new app's slug (the last part of its address) comes from its name, with
+  -2, -3 and so on added when another app already has it. An update replaces
+  the app's HTML and name but keeps its slug, so its link stays the same even
+  when the <title> changes; the version it replaces is kept for a later
+  restore. A slug no app has is an error ("no app with that slug; omit slug to
+  create one").
   """
-  deployApp(file: Upload!): App!
+  deployApp(file: Upload!, slug: String): App!
+
+  """
+  Removes the app with the slug, with every earlier version kept of it, and
+  returns it as it was. It is then gone from apps, and its link no longer
+  opens. A slug no app has is an error ("no app with that slug").
+  """
+  removeApp(slug: String!): App!
 }
 
 "An app in the store."
@@ -387,6 +413,28 @@ func (ec *executionContext) field_Mutation_deployApp_args(ctx context.Context, r
 		return nil, err
 	}
 	args["file"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "slug",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["slug"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "slug",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["slug"] = arg0
 	return args, nil
 }
 
@@ -557,7 +605,7 @@ func (ec *executionContext) _Mutation_deployApp(ctx context.Context, field graph
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().DeployApp(ctx, fc.Args["file"].(graphql.Upload))
+			return ec.Resolvers.Mutation().DeployApp(ctx, fc.Args["file"].(graphql.Upload), fc.Args["slug"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *core.App) graphql.Marshaler {
@@ -585,6 +633,50 @@ func (ec *executionContext) fieldContext_Mutation_deployApp(ctx context.Context,
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deployApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveApp(ctx, fc.Args["slug"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.App) graphql.Marshaler {
+			return ec.marshalNApp2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_App(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -1846,6 +1938,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deployApp":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deployApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeApp(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

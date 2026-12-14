@@ -4,6 +4,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -17,7 +18,7 @@ type App struct {
 	Name string
 	// HTML is the app's file. Store.List leaves it empty.
 	HTML []byte
-	// CreatedAt is when the app was first added.
+	// CreatedAt is when the app was first added. Updates keep it.
 	CreatedAt time.Time
 }
 
@@ -28,6 +29,11 @@ var ErrNoTitle = errors.New("the HTML has no <title>: add one inside <head>, " +
 
 // ErrNotFound is returned when no app has the slug asked for.
 var ErrNotFound = errors.New("no app with that slug")
+
+// ErrNoAppToUpdate is returned for an update of a slug no app has. It is an
+// ErrNotFound, with a message that tells the caller how to add the app
+// instead.
+var ErrNoAppToUpdate = fmt.Errorf("%w; omit slug to create one", ErrNotFound)
 
 // ErrSlugTaken is returned by Store.Add when another app has the slug.
 var ErrSlugTaken = errors.New("slug already taken")
