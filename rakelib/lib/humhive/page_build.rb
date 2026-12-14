@@ -93,8 +93,12 @@ module Humhive
       config = JSON.parse(match[1])
       # The page's own call to the loader, after the build config: Flutter's
       # loader code before it names serviceWorkerSettings itself.
-      # Comments are dropped, so naming a setting in one doesn't count.
-      loader = match.post_match.gsub(%r{/\*.*?\*/}m, "").gsub(%r{//[^\n]*}, "")
+      loader = match.post_match
+      # For the settings it must have, comments are dropped, so naming one in
+      # a comment doesn't count. The stripping doesn't know about strings
+      # (a "https://" would cut the rest of its line), so the service worker
+      # check reads the whole text: naming it anywhere fails.
+      code = loader.gsub(%r{/\*.*?\*/}m, "").gsub(%r{//[^\n]*}, "")
       unless config["useLocalCanvasKit"] == true
         fail! "the build loads CanvasKit from Google's CDN (useLocalCanvasKit isn't true); " \
               "it must bundle it (--no-web-resources-cdn)"
@@ -104,8 +108,8 @@ module Humhive
         fail! "the build has #{builds.inspect}, want only dart2js on CanvasKit (no --wasm)"
       end
       fail! "flutter_bootstrap.js registers a service worker (serviceWorkerSettings)" if loader.include?("serviceWorkerSettings")
-      fail! "flutter_bootstrap.js doesn't choose the full CanvasKit (canvasKitVariant: \"full\")" unless loader.match?(FULL_VARIANT)
-      fail! "flutter_bootstrap.js leaves fallback fonts on fonts.gstatic.com (no fontFallbackBaseUrl)" unless loader.match?(FONT_FALLBACK)
+      fail! "flutter_bootstrap.js doesn't choose the full CanvasKit (canvasKitVariant: \"full\")" unless code.match?(FULL_VARIANT)
+      fail! "flutter_bootstrap.js leaves fallback fonts on fonts.gstatic.com (no fontFallbackBaseUrl)" unless code.match?(FONT_FALLBACK)
     rescue JSON::ParserError => e
       fail! "flutter_bootstrap.js's build config isn't JSON: #{e.message}"
     end

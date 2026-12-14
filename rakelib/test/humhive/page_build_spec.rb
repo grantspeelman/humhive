@@ -158,6 +158,11 @@ describe Humhive::PageBuild do
   it "fails for a build that registers a service worker" do
     bootstrap("config: {", 'serviceWorkerSettings: {serviceWorkerVersion: "1"}, config: {')
     fails_with "service worker"
+    # Even where a string with // in it comes first on the line.
+    bootstrap("_flutter.loader.load({", 'var u = "https://x"; _flutter.loader.load({serviceWorkerSettings: {},')
+    fails_with "service worker"
+    bootstrap("config: {", "// serviceWorkerSettings: {}\n  config: {")
+    fails_with "service worker"
   end
 
   it "fails for a build that doesn't choose the full CanvasKit" do
