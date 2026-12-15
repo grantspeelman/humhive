@@ -24,7 +24,11 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'off',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Chromium for the laptop, WebKit for the iPhone's Safari.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'webkit', use: { ...devices['iPhone 15'] } },
+  ],
   webServer: {
     // Port 0: the store and the local tailnet each take a free port. The
     // store page's address, from the line `humhive serve` prints once it

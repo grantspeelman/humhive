@@ -1,6 +1,6 @@
 # Runs the Playwright end-to-end tests (e2e/) with `rake e2e`: it builds the
 # store page (rake page:build) into the humhive binary built with -tags e2e,
-# which serves on a local fake tailnet, and drives it in Chromium. Then
+# which serves on a local fake tailnet, and drives it in Chromium and WebKit. Then
 # checks building the page left git status clean. Called by ci.yml, which
 # runs it only when the store, the page, the tests or the toolchain change
 # (the path list is there).
@@ -55,12 +55,14 @@ jobs:
         run: flutter pub get --enforce-lockfile
 
       # @playwright/test from npm, checked against e2e/package-lock.json, and
-      # the Chromium it drives, with the system libraries it needs.
-      - name: Install Playwright and Chromium
+      # the browsers it drives, Chromium (the laptop) and WebKit (the
+      # iPhone's Safari), with the system libraries they need. rake e2e runs
+      # the tests in both.
+      - name: Install Playwright, Chromium and WebKit
         working-directory: e2e
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
       - name: End-to-end tests
         run: rake e2e

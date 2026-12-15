@@ -66,6 +66,14 @@ describe Humhive::E2e do
     _(out.string).must_include "e2e: passed"
   end
 
+  it "runs only the projects it's given" do
+    installed("1.63.0")
+
+    Humhive::E2e.new(root: dir, projects: %w[chromium webkit], out: out, run: commands).run
+
+    _(commands.commands.last[:command]).must_equal %w[npx playwright test --trace off --project chromium --project webkit]
+  end
+
   it "doesn't reinstall the pinned version" do
     installed("1.63.0")
 

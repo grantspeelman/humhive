@@ -14,7 +14,8 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 | `rake flutter:cover` | Runs them and checks they cover 100% of the hand-written lines |
 | `dart run build_runner build` | Regenerates the GraphQL client (`lib/graphql/*.graphql.dart`, committed) |
 | `rake page:build` | Builds the page for the web, with CanvasKit bundled (no CDN), into `internal/storepage/dist/`, where `go build` embeds it |
-| `rake e2e` | Builds the page and humhive with `-tags e2e`, then runs the Playwright tests in `e2e/` against it |
+| `rake build` | Builds the page, then `bin/humhive` with it built in: the way to build a binary to run |
+| `rake e2e` | Builds the page and humhive with `-tags e2e`, then runs the Playwright tests in `e2e/` against it, in Chromium and WebKit (`rake "e2e[chromium]"` for Chromium only) |
 
 - `lib/graphql/schema.graphql` is a symlink to the repository's one
   `schema.graphql`; the query the page sends is `lib/graphql/apps.graphql`.
@@ -31,4 +32,4 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 - `main.dart` turns the semantics tree on, so screen readers and Playwright
   find the links by role and label ("Open <name>").
 - Without `rake page:build`, `go build` embeds only a placeholder, and the
-  store answers `/` with a 404 that says how to build the page.
+  store answers `/` with a 404 that says to build with `rake build`.

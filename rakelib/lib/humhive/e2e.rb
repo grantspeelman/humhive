@@ -13,9 +13,12 @@
 #   4. runs `npx playwright test --trace off` in e2e/, with the binary and a
 #      new, empty home directory for its data, removed after. Playwright
 #      starts the binary itself (e2e/playwright.config.ts).
-# The browsers aren't installed here: CI installs Chromium with
-# `npx playwright install --with-deps chromium`, and the sandbox and cloud
-# sessions have it already.
+# The tests run in every project in the config, Chromium (the laptop) and
+# WebKit (the iPhone's Safari), unless projects names some: `rake
+# "e2e[chromium]"` runs Chromium only, for a machine without WebKit (like
+# the sandbox). The browsers aren't installed here: CI installs both with
+# `npx playwright install --with-deps chromium webkit`, and the sandbox has
+# Chromium already.
 
 require "json"
 require "open3"
@@ -32,8 +35,10 @@ module Humhive
     # root is the repository. run(env, *command, chdir:, capture:) runs a
     # command and returns [output, success]; with capture: false the output
     # goes to the terminal and is "". Specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:execute))
+    # projects are the Playwright projects to run (all when empty).
+    def initialize(root:, projects: [], out: $stdout, run: method(:execute))
       @root = root
+      @projects = projects
       @out = out
       @run = run
     end
@@ -46,7 +51,8 @@ module Humhive
       command!({}, "go", "build", "-tags", "e2e", "-o", BINARY, "./cmd/humhive", chdir: @root)
       Dir.mktmpdir("humhive-e2e") do |home|
         env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }
-        command!(env, "npx", "playwright", "test", "--trace", "off", chdir: path("e2e"), capture: false)
+        projects = @projects.flat_map { |project| ["--project", project] }
+        command!(env, "npx", "playwright", "test", "--trace", "off", *projects, chdir: path("e2e"), capture: false)
       end
       @out.puts "e2e: passed"
     end

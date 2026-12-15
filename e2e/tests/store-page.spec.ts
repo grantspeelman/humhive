@@ -30,23 +30,25 @@ async function deploy(request: APIRequestContext, html: string) {
   return body.data.deployApp as { slug: string; name: string; link: string };
 }
 
-test('the store page lists a deployed app, and opens it, without leaving the store', async ({ page, context, request }) => {
+test('the store page lists a deployed app, and opens it, without leaving the store', async ({ page, context, request }, testInfo) => {
+  // Each browser's run shares the one store, so its apps get their own names.
+  const browser = testInfo.project.name;
   const origin = new URL(storePage()).origin;
   // Every request any page in the browser makes, the app's tab included.
   const requests: string[] = [];
   context.on('request', (r) => requests.push(r.url()));
 
-  const todo = await deploy(request, '<!doctype html><title>Todo</title><h1>My todos</h1>');
+  const todo = await deploy(request, `<!doctype html><title>Todo ${browser}</title><h1>My todos</h1>`);
   expect(todo.link).toBe(`${origin}/apps/${todo.slug}/`);
   // A name with characters the bundled fonts lack, which Flutter would
   // otherwise fetch fonts for from fonts.gstatic.com.
-  const other = await deploy(request, '<!doctype html><title>Café ✅ 日本</title>');
+  const other = await deploy(request, `<!doctype html><title>Café ✅ 日本 ${browser}</title>`);
 
   await page.goto(storePage());
 
-  const link = page.getByRole('link', { name: 'Open Todo' });
+  const link = page.getByRole('link', { name: `Open ${todo.name}`, exact: true });
   await expect(link).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('link', { name: `Open ${other.name}` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `Open ${other.name}`, exact: true })).toBeVisible();
 
   // The link opens the app in a new tab.
   const opened = context.waitForEvent('page');
