@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Agreed · **Last revised:** 13 Dec 2026
+**Status:** Agreed · **Last revised:** 15 Dec 2026
 
 ## Outcome
 
@@ -80,12 +80,15 @@ The store page lists the apps throughout.
 | D24 | When the tailnet fails | `humhive serve` exits 1 when the tailnet fails (for example, HTTPS certificates are off), with a message saying what to do. S8's systemd unit should set a restart delay (for example `RestartSec`) so a failing tailnet doesn't make a fast restart loop | Keep serving on `localhost` only | Delegated |
 | D25 | Terminal QR code | Drawn from `rsc.io/qr` at error correction level L, in half blocks (two rows of modules a line) with a quiet zone of 4 modules, light modules drawn. Only `deploy_app` replies carry one, as a second text block; `list_apps` doesn't | mdp/qrterminal | Delegated |
 | D26 | tsnet logging | The login link is read from the node's IPN bus (`BrowseToURL`) and printed to stderr once per link. tsnet's own logs are discarded, and the upload of Tailscale's logs to `log.tailscale.com` is turned off in code with `logtail.Disable`, as tsnet ignores `TS_NO_LOGS_NO_SUPPORT`. The no-logs-no-support setting itself is deliberately not used: on a tailnet with network flow logs it stops the node from running, so the store would never join. `humhive serve` discards the standard logger, which only Tailscale's code writes to. The first certificate is fetched in the background once the node is up, and stopping ends the fetch | Scraping tsnet's log; keeping Tailscale's default log upload | Delegated |
+| D27 | How the store serves the page | The Flutter web build is embedded in the binary with `go:embed`, from `internal/storepage/dist/`. `rake page:build` builds it there; git ignores the directory except a committed `placeholder.txt`, which the build never writes and the store doesn't serve, so `go build` and `go test` work without Flutter and building leaves `git status` clean. A real binary is built with `rake build`, which runs `rake page:build` and then `go build -o bin/humhive ./cmd/humhive`; S8's install builds with it. A plain `go build` (CI's go job, which has no Flutter) embeds only the placeholder, and that binary answers `/` with a 404 saying to use `rake build`. The build is dart2js on CanvasKit only, with one CanvasKit (the full one, which every browser is told to use, so the tests load what the iPhone loads); the other variants, debug symbols and source maps are left out, so the page adds about 11 MB to the binary (33 MB with everything). Every file is served with its content type from a fixed list, `nosniff`, `Cache-Control: no-cache` and an `ETag` (worked out once per file), so a new build shows on the next load, and every page response forbids framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`) | Serving a directory beside the binary; content-hashed file names with long caching | Delegated |
+| D28 | Where the page loads its code and fonts from | Only the store: CanvasKit and the rest are bundled (`flutter build web --no-web-resources-cdn`), never loaded from Google's CDN; only the full `canvaskit/canvaskit.{js,wasm}` ships (about 7 MB of the page's 11 MB). `rake page:build` fails a build that would load CanvasKit from the CDN, build anything but dart2js on CanvasKit, register a service worker, skip the full CanvasKit or leave fallback fonts on Google's servers. No service worker (offline is deferred, D4): `web/flutter_bootstrap.js` loads the page without one. Flutter's fallback fonts point at the store instead of `fonts.gstatic.com`, so characters the bundled Roboto lacks (emoji, other scripts) show as boxes. The Playwright test fails on any request to another host | The CDN, which is Flutter's default | User |
+| D29 | The end-to-end test build | `go build -tags e2e` swaps the real tailnet for `fake.LocalTailnet`, which serves the same handler over HTTPS on a free port of `127.0.0.1` with httptest's self-signed certificate and joins as `127.0.0.1:<port>`, so links are `https://127.0.0.1:<port>/apps/<slug>/` and the Host check accepts them unchanged. Only `internal/cli/tailnet_e2e.go` is tagged (an `init` that swaps `newTailnet`), so a released binary doesn't import the fake package; an untagged test in `cmd/humhive` fails if it ever depends on `internal/fake` or `net/http/httptest`. `rake go:cover` measures both builds: statements merged from a run with and without the tag, and gobco run again with the tag, sharing its stats file, for packages whose files differ. gobco type-checks every file in a package whatever its tags, so tagged files can't redefine untagged names or use another package's tagged code. Playwright (`e2e/`, `@playwright/test` pinned to mise's Playwright) runs the tests in Chromium (the laptop) and WebKit as an iPhone (Safari), starts the binary on port 0 and reads the store page's address from its output; `rake e2e` runs it, and `e2e.yml` in CI | A plain-HTTP test listener, which `core.Link` can't build links for without changing the core | Delegated |
 
 ### Starting S1
 
 - One Go module at the repo root, `github.com/grantspeelman/humhive`. The spike's `spikes/packaging` stays its own nested module (the root's `./...` doesn't include it).
 - The command is in `cmd/humhive`; the packages are under `internal/`.
-- Build with `go build -o bin/humhive ./cmd/humhive`.
+- Build with `go build -o bin/humhive ./cmd/humhive`. From S6b, `rake build` does that after building the store page into the binary (D27); a plain `go build` has no store page.
 - `humhive serve` listens on `127.0.0.1:4747` by default.
 - `humhive mcp` finds the store through `--store` or `HUMHIVE_URL`, defaulting to `http://127.0.0.1:4747`.
 - SQLite is at `$XDG_DATA_HOME/humhive/humhive.db`.
@@ -201,7 +204,8 @@ The store page lists the apps throughout.
   - Done check:
     - the Flutter widget tests pass at 100% line coverage, in CI too.
   - Depends on: S1. Rests on [A2].
-- [ ] **S6b: the store serves the page, tested end to end**
+- [x] **S6b: the store serves the page, tested end to end**
+  - Result (15 Dec 2026): built with `rake build`, `humhive serve` printed the store page's address, and the laptop's browser showed the store page at `https://humhive.<tailnet>.ts.net/` with each app's link and QR code. The iPhone's camera scanned two apps' QR codes from the laptop's screen and both opened; the store page itself also loaded in Safari on the iPhone and listed the apps. `rake go:cover` is at 100% with and without `-tags e2e`, and the Playwright test passes in Chromium and WebKit (iPhone 15) in CI.
   - Aim:
     - the store serves the Flutter web build at `/`. Decide between `go:embed` (with a placeholder build so CI can compile without Flutter) and serving a directory, and record the choice as a delegated decision;
     - a test-only build (Go build tag) that swaps in the fake tailnet, serves on a local listener and builds its links from that listener, so Playwright can open them;
@@ -232,7 +236,7 @@ The store page lists the apps throughout.
       The unit sets a restart delay (for example `RestartSec`), as `humhive serve` exits when the tailnet fails (D24).
 
     On first start, the store shows the Tailscale login link, in the service log and on the store page.
-  - Areas: the `install` subcommand, the skill file, the systemd unit; tests with the filesystem and the `claude` CLI behind fakes.
+  - Areas: the `install` subcommand, the skill file, the systemd unit; tests with the filesystem and the `claude` CLI behind fakes. The binary to install is built with `rake build`, so it has the store page (D27).
   - Done check:
     - `rake go:cover` still shows 100%;
     - on a clean Linux user account, `humhive install`, then the Tailscale login, then a fresh Claude Code session runs the full loop in "Done when".
@@ -266,6 +270,7 @@ The store page lists the apps throughout.
   - the store's cookie rules;
   - sharing (Just me or Family), with tailnet callers identified by Tailscale WhoIs.
 - **Offline:** service workers, cache first and then refresh, as decided in BRAINSTORM.
+- **Smaller page downloads:** serve the store page's files pre-compressed (gzip or Brotli, built by `rake page:build`).
 - **Live updates** on the store page.
 - **Drag and drop**, the tray app, and the other deploy paths.
 
@@ -287,3 +292,4 @@ None open.
 - 13 Dec 2026: S6a built: Flutter 3.50.3 in mise and the sandbox, the store page in `frontend/` with its generated GraphQL client, `rake flutter:cover` at 100% of lines, and `flutter.yml` in CI
 - 13 Dec 2026: S4 built: the store joins the tailnet through tsnet and serves there over HTTPS, links are `ts.net` only, and `deploy_app` replies with a terminal QR code (D23–D26). The tsnet adapter reached 100% of statements and branches against `testcontrol`, so it needs no D7 exception (resolving that open question). The real-tailnet checks passed; the QR code showed in Claude Code only on request, so the MCP instructions now ask Claude to show it
 - 13 Dec 2026: S5's iPhone checks passed (name, icon and data kept), so S5 is done
+- 15 Dec 2026: S6b built: the store serves the Flutter page from the binary (`rake build`, D27–D29), CanvasKit bundled, an `e2e` build with a local fake tailnet for Playwright (Chromium and WebKit), and MCP replies give the store page's address. The iPhone opened apps from the page's QR codes

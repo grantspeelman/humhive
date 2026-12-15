@@ -1,13 +1,13 @@
 # The one workflow that runs on pushes to main, on pull requests and in a merge
 # queue. It calls the other workflows (sbx-ci.yml, tooling.yml, go.yml,
-# flutter.yml, secret-scan.yml), which only run when called from here, and
-# ends with the `ci` job, which passes only if every other job did. Make `ci`
-# the ruleset's one required status check.
+# flutter.yml, e2e.yml, secret-scan.yml), which only run when called from
+# here, and ends with the `ci` job, which passes only if every other job did.
+# Make `ci` the ruleset's one required status check.
 #
 # It has no path filters, so `ci` always reports: a path-filtered workflow that
 # is skipped leaves a required check pending forever. The `changes` job works
-# out which paths changed instead, and the sbx, tooling, go and flutter jobs
-# are skipped when theirs didn't.
+# out which paths changed instead, and the sbx, tooling, go, flutter and e2e
+# jobs are skipped when theirs didn't.
 name: ci
 
 on:
@@ -33,6 +33,7 @@ jobs:
       tooling: ${{ steps.filter.outputs.tooling }}
       go: ${{ steps.filter.outputs.go }}
       flutter: ${{ steps.filter.outputs.flutter }}
+      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       # On a push or in a merge queue paths-filter diffs two commits with git
       # (the push's `before` and the pushed commit; the queue's base_sha and
@@ -65,8 +66,8 @@ jobs:
             # Everything the kit build and the smoke test read: the kit's COPY
             # sources, the mise files, the Rake tasks in Rakefile and rakelib/
             # (not its specs, which tooling checks), and lefthook.yml, go.mod,
-            # go.sum, spikes/packaging/ and frontend's pubspec files, which
-            # setup.sh and the smoke test use.
+            # go.sum, spikes/packaging/, frontend's pubspec files and e2e's
+            # package files, which setup.sh and the smoke test use.
             sbx:
               - ".sandbox/**"
               - ".github/workflows/ci.yml"
@@ -83,6 +84,8 @@ jobs:
               - "spikes/packaging/**"
               - "frontend/pubspec.yaml"
               - "frontend/pubspec.lock"
+              - "e2e/package.json"
+              - "e2e/package-lock.json"
             # The Rake tasks, their specs and the toolchain pins, and go.mod,
             # whose tool block a spec checks the smoke test against.
             tooling:
@@ -113,18 +116,45 @@ jobs:
               - ".github/workflows/ci.yml"
               - ".github/workflows/go.yml"
             # The Flutter store page, the schema its client is generated
-            # from, the coverage task and the toolchain pins.
+            # from, the coverage and build tasks and the toolchain pins.
             flutter:
               - "frontend/**"
               - "schema.graphql"
               - "Rakefile"
               - "rakelib/flutter.rake"
               - "rakelib/lib/humhive/flutter_cover.rb"
+              - "rakelib/page.rake"
+              - "rakelib/lib/humhive/page_build.rb"
               - "rakelib/lib/humhive/error.rb"
               - "mise.toml"
               - "mise.lock"
               - ".github/workflows/ci.yml"
               - ".github/workflows/flutter.yml"
+            # Everything the end-to-end tests run: the store (the root Go
+            # module, not spikes/), the page, the tests themselves, the Rake
+            # tasks that build and run them, and the toolchain pins (the
+            # tests' Playwright pin must match mise.toml's).
+            e2e:
+              - "**/*.go"
+              - "go.mod"
+              - "go.sum"
+              - "schema.graphql"
+              - "internal/**"
+              - "!spikes/**"
+              - "frontend/**"
+              - "e2e/**"
+              - ".gitignore"
+              - "Rakefile"
+              - "rakelib/e2e.rake"
+              - "rakelib/page.rake"
+              - "rakelib/lib/humhive/e2e.rb"
+              - "rakelib/lib/humhive/page_build.rb"
+              - "rakelib/lib/humhive/mise_pins.rb"
+              - "rakelib/lib/humhive/error.rb"
+              - "mise.toml"
+              - "mise.lock"
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/e2e.yml"
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml
@@ -149,23 +179,28 @@ jobs:
     if: needs.changes.outputs.flutter == 'true'
     uses: ./.github/workflows/flutter.yml
 
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yml
+
   ci:
     name: ci
     if: always()
     # Every CI job that must pass before merge is listed here. A new job must be
     # added to this list when it is introduced, or it does not gate merging.
-    needs: [changes, secret-scan, sbx, tooling, go, flutter]
+    needs: [changes, secret-scan, sbx, tooling, go, flutter, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       NEEDS: ${{ toJSON(needs) }}
     steps:
       # The rule: every needed job must have succeeded, except that sbx,
-      # tooling, go and flutter may also be skipped (their paths didn't
+      # tooling, go, flutter and e2e may also be skipped (their paths didn't
       # change). changes and secret-scan always run, so they must succeed; a
       # failed, cancelled or missing result anywhere fails the gate. If
-      # changes fails, sbx, tooling, go and flutter are skipped, but the gate
-      # still fails on changes.
+      # changes fails, sbx, tooling, go, flutter and e2e are skipped, but the
+      # gate still fails on changes.
       - name: Require every needed job to have succeeded
         run: |
           {
@@ -176,7 +211,7 @@ jobs:
             jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if ! jq -e '
-            ["sbx", "tooling", "go", "flutter"] as $may_skip
+            ["sbx", "tooling", "go", "flutter", "e2e"] as $may_skip
             | length > 0
               and .changes.result == "success"
               and .["secret-scan"].result == "success"

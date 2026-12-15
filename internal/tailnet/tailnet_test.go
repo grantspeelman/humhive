@@ -233,9 +233,15 @@ func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 
 	s := start(t, node, echoHost)
 
-	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
-	if out := s.out.String(); out != "humhive: on your tailnet at https://"+domain+"/\n" {
-		t.Errorf("the node said %q, want where it is", out)
+	// The node has joined by the time it says where the store page is.
+	where := "humhive: on your tailnet; the store page is at https://" + domain + "/\n"
+	eventually(t, "the node to say where it is", func() bool { return strings.HasSuffix(s.out.String(), where) })
+	if node.Domain() != domain {
+		t.Errorf("Domain() = %q once the node said where it is, want %q", node.Domain(), domain)
+	}
+	joining := "humhive: joining your tailnet as " + Hostname + " (Tailscale state in " + node.server.Dir + ")\n"
+	if out := s.out.String(); out != joining+where {
+		t.Errorf("the node said %q, want that it's joining, then where it is", out)
 	}
 	// The certificate is fetched as soon as the node serves.
 	eventually(t, "the certificate to be fetched", func() bool { return len(certs.fetched()) > 0 })
@@ -290,7 +296,7 @@ func TestShowsTheLoginLink(t *testing.T) {
 
 	s := start(t, node, echoHost)
 
-	login := regexp.MustCompile(`^humhive: to put the store on your tailnet, open this link and log in to Tailscale: (\S+/auth/\S+)\n`)
+	login := regexp.MustCompile(`(?m)^humhive: to put the store on your tailnet, open this link and log in to Tailscale: (\S+/auth/\S+)\n`)
 	var link string
 	eventually(t, "the login link", func() bool {
 		m := login.FindStringSubmatch(s.out.String())
@@ -305,11 +311,12 @@ func TestShowsTheLoginLink(t *testing.T) {
 	if !control.CompleteAuth(link) {
 		t.Fatalf("the test control server doesn't know the link %s", link)
 	}
-	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
+	where := "humhive: on your tailnet; the store page is at https://" + domain + "/\n"
+	eventually(t, "the node to say where it is", func() bool { return strings.HasSuffix(s.out.String(), where) })
 
 	out := s.out.String()
-	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasSuffix(out, "humhive: on your tailnet at https://"+domain+"/\n") {
-		t.Errorf("the node said %q, want the login link once, then where it is", out)
+	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasPrefix(out, "humhive: joining your tailnet as ") {
+		t.Errorf("the node said %q, want that it's joining, the login link once, then where it is", out)
 	}
 }
 

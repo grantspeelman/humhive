@@ -38,5 +38,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.single.headers['X-Humhive'], '1');
     expect(find.textContaining('No apps yet.'), findsOneWidget);
+
+    // main turned the semantics tree on, so the page's elements have roles
+    // and labels (for Playwright, say).
+    expect(tester.binding.semanticsEnabled, isTrue);
+    app.semantics.dispose();
   });
 }

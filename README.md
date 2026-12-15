@@ -54,6 +54,9 @@ runs their specs (`rakelib/test/`). They need mise's Ruby on PATH: activate mise
 (`mise activate`, or its shims). A system Ruby's `rake`, such as macOS's `/usr/bin/rake`, is too old
 and stops with a message saying so.
 
+To build humhive, run `rake build`: it builds the Flutter store page and then `bin/humhive` with the
+page built in. A plain `go build` works without Flutter, but its binary has no store page.
+
 The pre-commit hook formats the staged Go files with `gofmt -w` (and stages the result), then runs
 `go vet` in each Go module with staged files (`lefthook.yml` has an entry per module), so it needs
 mise's Go on PATH.
