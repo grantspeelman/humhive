@@ -14,7 +14,7 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change, links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change (a checkout without `e2e/` skips its packages), links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the six workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches, with and without `-tags e2e`), when the module's files, its Rake task or the mise files change. |
@@ -653,7 +653,7 @@ a pin means changing the version and every checksum next to it together.
   (`playwright install-deps --dry-run chromium`) without Xvfb or the extra
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
-- The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that `e2e/`'s `@playwright/test` is installed at the pinned Playwright version, that the baked browser cache is present and the browsers installed, launches Chromium headless both as
+- The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that `e2e/`'s `@playwright/test` is installed at the pinned Playwright version (skipped for a checkout without `e2e/`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
   the headless shell and as full Chromium in new headless mode (what the spike
   scripts use), runs `go vet` (also with `-tags e2e`) and `go build` on the root Go module with the
   network off (`GOPROXY=off`, so from the module cache) and checks its tools
@@ -678,4 +678,8 @@ a pin means changing the version and every checksum next to it together.
   `@playwright/test` (pinned at the same version as mise's Playwright, so it
   uses the same Chromium), checked against `e2e/package-lock.json`, which is
   among the files whose hash decides whether to reinstall; a missing
-  `e2e/node_modules` reinstalls too.
+  `e2e/node_modules` reinstalls too. The sandbox has Chromium but not
+  WebKit (the kit bakes only Chromium's zips, and Playwright's download
+  hosts are blocked), so run the end-to-end tests there with
+  `rake "e2e[chromium]"`; CI runs them in WebKit too. An older checkout without
+  `e2e/package-lock.json` skips this step, so the kit still sets it up.

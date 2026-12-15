@@ -28,6 +28,10 @@ module Humhive
     # to linux/x64, as Flutter publishes no Linux arm64 SDK.
     FLUTTER_MACHINES = %w[x86_64].freeze
 
+    # Whether the checkout at dir has the end-to-end tests, whose packages
+    # setup.sh installs only then.
+    def self.e2e_suite?(dir) = File.file?(File.join(dir, "e2e", "package-lock.json"))
+
     # Whether mise.toml installs Flutter on a Linux machine of this kind.
     def self.flutter_machine?(machine) = FLUTTER_MACHINES.include?(machine)
 
@@ -215,7 +219,12 @@ module Humhive
       pass "Chromium launches headless"
 
       # The end-to-end tests' own copy (e2e/package-lock.json), which setup.sh
-      # installs, at the same version, so it uses the same browsers.
+      # installs, at the same version, so it uses the same browsers. An older
+      # checkout has no end-to-end tests, and setup.sh skips them.
+      unless self.class.e2e_suite?(Dir.pwd)
+        skip "e2e's @playwright/test (no e2e/package-lock.json in this checkout)"
+        return
+      end
       e2e = output("node", "-p", "require('./e2e/node_modules/@playwright/test/package.json').version", err: File::NULL)
       fail! "e2e's @playwright/test is '#{e2e}', want #{want} (did setup.sh's npm ci in e2e/ run?)" unless e2e == want
       pass "e2e's @playwright/test #{want}"
