@@ -61,8 +61,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test('the store page lists a deployed app, and opens it, without leaving the store', async ({ page, context, request }, testInfo) => {
-  // Every browser's run shares the one store, so the apps' names say which
-  // browser deployed them.
+  // The apps' names say which browser deployed them, for readable failures.
   const browser = testInfo.project.name;
   const origin = new URL(storePage()).origin;
   // Every request any page in the browser makes, the app's tab included.
