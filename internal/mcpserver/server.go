@@ -38,6 +38,7 @@ To make an app:
 4. Write the file to disk, then call deploy_app with the file's absolute path.
 5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
 6. When deploy_app's reply has a link, it also has a QR code of it, for the user's phone. Tool output is usually collapsed, so the user may not see it: copy the QR code into your answer exactly as it is, in a code block, next to the link. Only deploy_app replies have a QR code; never draw one yourself. For apps from list_apps, give the link.
+7. Replies with a link also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
 
 If deploy_app returns an error, fix what it says and call it again.
 
@@ -50,14 +51,14 @@ Until Humhive has joined the user's tailnet, apps have no link yet: the reply sa
 list_apps lists the apps already in Humhive, with their slugs and links.`
 
 const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link, ` +
-	`and, when there's a link, a QR code of it for the user's phone. ` +
+	`and, when there's a link, a QR code of it for the user's phone and the store page's address. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
 	`which names the app and its address. Without a slug, each call adds a new app with a new link. ` +
 	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
 	`its name follows the new <title>. Give the user the link and, when there's one, ` +
 	`the QR code copied exactly as it is into a code block: tool output is usually collapsed, so the user may not see it.`
 
-const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links.`
+const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address.`
 
 const removeDescription = `Removes the app with the slug from Humhive, with its earlier versions: its link stops working ` +
 	`and it can't be brought back. Only call it when the user asks for the app to be removed.`
@@ -133,8 +134,9 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 			text := fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, notJoined)
 			return textResult(text), app, nil
 		}
-		text := fmt.Sprintf("%s %q (slug %s). %s at %s on the user's tailnet. "+
-			"Here's a QR code of the link, to open it on their phone:", done, app.Name, app.Slug, opens, app.Link)
+		text := fmt.Sprintf("%s %q (slug %s). %s at %s on the user's tailnet. ", done, app.Name, app.Slug, opens, app.Link) +
+			storePageNote(app.Link, "The store page, %s, lists every app with a QR code for the phone. ") +
+			"Here's a QR code of the link, to open it on their phone:"
 		return withQRCode(text, app.Link), app, nil
 	}
 }
@@ -148,7 +150,8 @@ func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
 		if err != nil {
 			return nil, App{}, err
 		}
-		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug)
+		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug) +
+			storePageNote(app.Link, " The store page, %s, lists the apps left.")
 		return textResult(text), app, nil
 	}
 }
@@ -179,6 +182,8 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 		}
 		if !linked {
 			b.WriteString("\n" + notJoined)
+		} else {
+			b.WriteString(storePageNote(apps[0].Link, "\nThe store page, %s, lists them all with a QR code for the phone."))
 		}
 		return textResult(b.String()), AppList{Apps: apps}, nil
 	}

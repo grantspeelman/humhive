@@ -72,6 +72,7 @@ func TestInstructionsAndTools(t *testing.T) {
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
 		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
 		"If there's no app with that slug, call list_apps for the right one",
+		"store page", "lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -140,8 +141,9 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
 	}
 	if text := res.Content[0].(*mcp.TextContent).Text; text != `Deployed "App 1" (slug app-1). It opens at `+link+
-		` on the user's tailnet. Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app's name, slug and link", text)
+		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
+		`Here's a QR code of the link, to open it on their phone:` {
+		t.Errorf("deploy_app's message = %q, want the app's name, slug and link and the store page", text)
 	}
 	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
 		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
@@ -186,8 +188,9 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
 	}
 	if text := res.Content[0].(*mcp.TextContent).Text; text != `Updated "App 1" (slug app-1). It still opens at `+link+
-		` on the user's tailnet. Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app updated at the same link", text)
+		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
+		`Here's a QR code of the link, to open it on their phone:` {
+		t.Errorf("deploy_app's message = %q, want the app updated at the same link, and the store page", text)
 	}
 	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
 		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
@@ -234,7 +237,8 @@ func TestRemoveApp(t *testing.T) {
 
 	res, text := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
 
-	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`; res.IsError || text != want {
+	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens. ` +
+		`The store page, https://humhive.tail-test.ts.net/, lists the apps left.`; res.IsError || text != want {
 		t.Errorf("remove_app = %q (error %v), want %q", text, res.IsError, want)
 	}
 	if got, _ := res.StructuredContent.(map[string]any); got["slug"] != "app-1" || got["name"] != "App 1" {
@@ -248,6 +252,18 @@ func TestRemoveApp(t *testing.T) {
 
 	if want := "no app with that slug; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one"; !res.IsError || text != want {
 		t.Errorf("remove_app again = %q (error %v), want %q as a tool error", text, res.IsError, want)
+	}
+}
+
+func TestRemoveAppBeforeJoiningTheTailnet(t *testing.T) {
+	store := &fake.StoreAPI{NotJoined: true}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"), "")
+
+	res, text := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`; res.IsError || text != want {
+		t.Errorf("remove_app = %q (error %v), want %q, with no store page", text, res.IsError, want)
 	}
 }
 
@@ -353,7 +369,8 @@ func TestListApps(t *testing.T) {
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
-		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/`
+		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
+		"The store page, https://humhive.tail-test.ts.net/, lists them all with a QR code for the phone."
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)
 	}

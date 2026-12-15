@@ -58,11 +58,16 @@ status=0
 # (--locked refuses anything not in it). mise.lock also pins a digest of
 # .mise/locks/, which holds the npm integrity hashes for Playwright. The root
 # Go module's dependencies (and its tools, gqlgen and gobco) come from go.mod,
-# checked against go.sum, and the store page's Dart packages from
-# frontend/pubspec.lock, checked against the hashes in it.
+# checked against go.sum, the store page's Dart packages from
+# frontend/pubspec.lock, checked against the hashes in it, and the
+# end-to-end tests' npm packages (@playwright/test) from
+# e2e/package-lock.json, checked against its integrity hashes. An older
+# checkout without e2e/ (before the end-to-end tests) skips that part.
 # Flutter publishes no Linux arm64 SDK, so mise.toml installs it on linux/x64
 # only; on arm64 the Flutter steps are skipped.
 deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml go.mod go.sum frontend/pubspec.lock)
+has_e2e() { [ -f e2e/package-lock.json ]; }
+if has_e2e; then deps_lockfiles+=(e2e/package-lock.json); fi
 has_flutter() { [ "$(uname -m)" = x86_64 ]; }
 deps_ready() {
     local t
@@ -77,6 +82,11 @@ deps_ready() {
     if has_flutter; then
         mise which flutter >/dev/null 2>&1 || return 1
         (cd frontend && mise exec -- flutter pub get --offline --enforce-lockfile) >/dev/null 2>&1 || return 1
+    fi
+    # The end-to-end tests' packages are installed; a deleted
+    # e2e/node_modules means a reinstall.
+    if has_e2e; then
+        [ -f e2e/node_modules/@playwright/test/package.json ] || return 1
     fi
 }
 deps_install() {
@@ -102,6 +112,12 @@ deps_install() {
         # hashes in frontend/pubspec.lock (--enforce-lockfile refuses any
         # change to it). Into the pub cache, so builds and tests work offline.
         (cd frontend && mise exec -- flutter pub get --enforce-lockfile) || return 1
+    fi
+    # The end-to-end tests' @playwright/test (rake e2e), from
+    # registry.npmjs.org, checked against e2e/package-lock.json. No install
+    # scripts; it uses the Chromium installed below.
+    if has_e2e; then
+        (cd e2e && mise exec -- npm ci --ignore-scripts --no-audit --no-fund) || return 1
     fi
 }
 

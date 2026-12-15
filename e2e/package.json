@@ -1,0 +1,9 @@
+{
+  "name": "humhive-e2e",
+  "private": true,
+  "description": "Humhive's end-to-end tests: Playwright against the e2e build of humhive (rake e2e).",
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

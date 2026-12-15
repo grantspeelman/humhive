@@ -50,4 +50,14 @@ describe Humhive::SandboxSmokeTest do
       _(line).must_include 'os = ["linux/x64", "macos", "windows"]'
     end
   end
+
+  describe ".e2e_suite?" do
+    it "is true only for a checkout with e2e/package-lock.json, as setup.sh's has_e2e" do
+      _(Humhive::SandboxSmokeTest.e2e_suite?(dir)).must_equal false
+      write("e2e/package-lock.json", "{}")
+      _(Humhive::SandboxSmokeTest.e2e_suite?(dir)).must_equal true
+      _(File.read(File.expand_path("../../../.sandbox/humhive/files/setup.sh", __dir__)))
+        .must_include "has_e2e() { [ -f e2e/package-lock.json ]; }"
+    end
+  end
 end

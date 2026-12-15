@@ -1,2 +1,6 @@
 # Built binaries (go build -o bin/humhive ./cmd/humhive).
 bin/
+# The store page's web build, embedded into humhive (rake page:build). Only
+# the placeholder is tracked, so go build works without Flutter.
+/internal/storepage/dist/*
+!/internal/storepage/dist/placeholder.txt
