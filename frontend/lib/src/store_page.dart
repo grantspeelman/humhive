@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/link.dart';
 
 import '../graphql/apps.graphql.dart';
 
-// The page's ports: what it needs from the outside world. Each has a real
-// adapter (graphql_apps_source.dart, url_launcher_link_opener.dart) and a
-// fake for the widget tests (test/fakes.dart).
+// The page's port: what it needs from the outside world. It has a real
+// adapter (graphql_apps_source.dart) and a fake for the widget tests
+// (test/fakes.dart).
 
 /// Where the store page gets the apps from.
 abstract interface class AppsSource {
@@ -13,20 +14,12 @@ abstract interface class AppsSource {
   Future<List<Query$Apps$apps>> apps();
 }
 
-/// Opens an app's link for the person looking at the page.
-abstract interface class LinkOpener {
-  /// Opens [link] in a new browser tab. Returns false (or throws) if it
-  /// couldn't.
-  Future<bool> open(Uri link);
-}
-
 /// The one page: every app in the store with its link and a QR code of the
 /// link, so a phone can open it.
 class StorePage extends StatefulWidget {
-  const StorePage({super.key, required this.apps, required this.links});
+  const StorePage({super.key, required this.apps});
 
   final AppsSource apps;
-  final LinkOpener links;
 
   @override
   State<StorePage> createState() => _StorePageState();
@@ -39,20 +32,6 @@ class _StorePageState extends State<StorePage> {
     setState(() {
       _apps = widget.apps.apps();
     });
-  }
-
-  Future<void> _open(Uri link) async {
-    bool opened;
-    try {
-      opened = await widget.links.open(link);
-    } catch (error) {
-      debugPrint("Couldn't open $link: $error");
-      opened = false;
-    }
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text("Couldn't open $link")));
-    }
   }
 
   @override
@@ -87,9 +66,7 @@ class _StorePageState extends State<StorePage> {
           }
           return ListView(
             padding: const EdgeInsets.all(16),
-            children: [
-              for (final app in apps) _AppCard(app: app, onOpen: _open),
-            ],
+            children: [for (final app in apps) _AppCard(app: app)],
           );
         },
       ),
@@ -124,10 +101,9 @@ class _ErrorView extends StatelessWidget {
 }
 
 class _AppCard extends StatelessWidget {
-  const _AppCard({required this.app, required this.onOpen});
+  const _AppCard({required this.app});
 
   final Query$Apps$apps app;
-  final ValueChanged<Uri> onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -165,16 +141,21 @@ class _AppCard extends StatelessWidget {
             if (link == null)
               Text(text)
             else
-              // A link, by role and name, for screen readers and Playwright.
-              Semantics(
-                link: true,
-                linkUrl: link,
-                label: 'Open ${app.name}',
-                onTap: () => onOpen(link),
-                excludeSemantics: true,
-                child: TextButton(
-                  onPressed: () => onOpen(link),
-                  child: Text(text),
+              // Opens the app in a new tab and leaves this one on the store.
+              // On the web the link is a real <a href> (its link role, for
+              // screen readers and Playwright, needs the href), and only
+              // url_launcher's Link gives that <a> target="_blank"; without
+              // it the browser also follows the href in this tab.
+              Link(
+                uri: link,
+                target: LinkTarget.blank,
+                builder: (context, followLink) => Semantics(
+                  link: true,
+                  linkUrl: link,
+                  label: 'Open ${app.name}',
+                  onTap: followLink,
+                  excludeSemantics: true,
+                  child: TextButton(onPressed: followLink, child: Text(text)),
                 ),
               ),
             QrImageView(

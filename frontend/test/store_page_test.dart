@@ -3,20 +3,28 @@ import 'package:humhive/graphql/apps.graphql.dart';
 import 'package:humhive/src/app.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'fakes.dart';
 
 void main() {
   late FakeAppsSource source;
-  late FakeLinkOpener links;
+  late FakeUrlLauncher launcher;
 
   setUp(() {
     source = FakeAppsSource();
-    links = FakeLinkOpener();
+    launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
   });
 
   Future<void> showPage(WidgetTester tester) =>
-      tester.pumpWidget(StoreApp(apps: source, links: links));
+      tester.pumpWidget(StoreApp(apps: source));
+
+  /// The links url_launcher was asked to open, and how.
+  List<(String, PreferredLaunchMode)> launched() => [
+    for (final (url, options) in launcher.launches) (url, options.mode),
+  ];
 
   testWidgets('shows a spinner while the apps load', (tester) async {
     await showPage(tester);
@@ -71,6 +79,19 @@ void main() {
     );
   });
 
+  testWidgets('opens each link in a new tab', (tester) async {
+    await showPage(tester);
+    source.calls.single.complete([app('todo', 'Todo')]);
+    await tester.pumpAndSettle();
+
+    // On the web, url_launcher's Link gives the link's <a> target="_blank",
+    // so the browser opens the app in a new tab and leaves the store's tab
+    // where it is.
+    final link = tester.widget<Link>(find.byType(Link));
+    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'));
+    expect(link.target, LinkTarget.blank);
+  });
+
   testWidgets('opens an app link when tapped', (tester) async {
     await showPage(tester);
     source.calls.single.complete([app('todo', 'Todo')]);
@@ -79,10 +100,12 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(links.opened, [
-      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+    expect(launched(), [
+      (
+        'https://humhive.tail-test.ts.net/apps/todo/',
+        PreferredLaunchMode.externalApplication,
+      ),
     ]);
-    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('opens an app link through its semantics action', (tester) async {
@@ -93,40 +116,12 @@ void main() {
     tester.semantics.tap(find.semantics.byLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(links.opened, [
-      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+    expect(launched(), [
+      (
+        'https://humhive.tail-test.ts.net/apps/todo/',
+        PreferredLaunchMode.externalApplication,
+      ),
     ]);
-  });
-
-  testWidgets('says so when a link could not be opened', (tester) async {
-    links = FakeLinkOpener(succeeds: false);
-    await showPage(tester);
-    source.calls.single.complete([app('todo', 'Todo')]);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.bySemanticsLabel('Open Todo'));
-    await tester.pump();
-
-    expect(
-      find.text("Couldn't open https://humhive.tail-test.ts.net/apps/todo/"),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('says so when opening a link throws', (tester) async {
-    links = FakeLinkOpener(throws: true);
-    await showPage(tester);
-    source.calls.single.complete([app('todo', 'Todo')]);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.bySemanticsLabel('Open Todo'));
-    await tester.pump();
-
-    expect(links.opened, hasLength(1));
-    expect(
-      find.text("Couldn't open https://humhive.tail-test.ts.net/apps/todo/"),
-      findsOneWidget,
-    );
   });
 
   testWidgets('shows a malformed link as plain text, with its QR code', (
@@ -143,9 +138,10 @@ void main() {
     expect(find.byType(TextButton), findsNothing);
     expect(find.byKey(const ValueKey('http://[oops/')), findsOneWidget);
 
+    expect(find.byType(Link), findsNothing);
     await tester.tap(find.text('http://[oops/'));
     await tester.pump();
-    expect(links.opened, isEmpty);
+    expect(launcher.launches, isEmpty);
   });
 
   testWidgets('shows an app without a link until the tailnet is joined', (
