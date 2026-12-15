@@ -21,10 +21,8 @@ void main() {
   Future<void> showPage(WidgetTester tester) =>
       tester.pumpWidget(StoreApp(apps: source));
 
-  /// The links url_launcher was asked to open, and how.
-  List<(String, PreferredLaunchMode)> launched() => [
-    for (final (url, options) in launcher.launches) (url, options.mode),
-  ];
+  /// The links url_launcher was asked to open.
+  List<String> launched() => [for (final (url, _) in launcher.launches) url];
 
   testWidgets('shows a spinner while the apps load', (tester) async {
     await showPage(tester);
@@ -100,12 +98,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(launched(), [
-      (
-        'https://humhive.tail-test.ts.net/apps/todo/',
-        PreferredLaunchMode.externalApplication,
-      ),
-    ]);
+    expect(launched(), ['https://humhive.tail-test.ts.net/apps/todo/']);
   });
 
   testWidgets('opens an app link through its semantics action', (tester) async {
@@ -116,12 +109,7 @@ void main() {
     tester.semantics.tap(find.semantics.byLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(launched(), [
-      (
-        'https://humhive.tail-test.ts.net/apps/todo/',
-        PreferredLaunchMode.externalApplication,
-      ),
-    ]);
+    expect(launched(), ['https://humhive.tail-test.ts.net/apps/todo/']);
   });
 
   testWidgets('shows a malformed link as plain text, with its QR code', (

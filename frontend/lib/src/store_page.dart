@@ -142,10 +142,13 @@ class _AppCard extends StatelessWidget {
               Text(text)
             else
               // Opens the app in a new tab and leaves this one on the store.
-              // On the web the link is a real <a href> (its link role, for
-              // screen readers and Playwright, needs the href), and only
-              // url_launcher's Link gives that <a> target="_blank"; without
-              // it the browser also follows the href in this tab.
+              // On the web the link's semantics node is an <a href> (its link
+              // role, for screen readers and Playwright, needs the href),
+              // which the browser would also follow in this tab. Link tags
+              // that <a>, so url_launcher_web catches the click and cancels
+              // the browser's navigation; followLink then opens the app in a
+              // new tab. LinkTarget.blank is the fallback for when the
+              // browser follows the <a> itself.
               Link(
                 uri: link,
                 target: LinkTarget.blank,
