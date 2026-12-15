@@ -61,7 +61,7 @@ func servePage(files fs.FS) http.Handler {
 		if err != nil || name == storepage.Placeholder {
 			msg := "404 page not found"
 			if name == "index.html" {
-				msg = "humhive: this build has no store page; build it with rake page:build, then rebuild humhive"
+				msg = "humhive: this humhive was built without its store page; build it with rake build"
 			}
 			http.Error(w, msg, http.StatusNotFound)
 			return

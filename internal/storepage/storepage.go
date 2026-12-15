@@ -2,7 +2,8 @@
 // frontend/, embedded into the humhive binary (D27 in
 // plans/first-workflow-skeleton.md).
 //
-// The build goes in dist/, which `rake page:build` fills. Git tracks only
+// The build goes in dist/, which `rake page:build` fills (`rake build`
+// builds the page and then bin/humhive, the binary to run). Git tracks only
 // dist/placeholder.txt there, so go build and go test work without Flutter:
 // a binary built that way has no store page (no index.html), and the store
 // says so at /. The build never writes a file of that name, so building the

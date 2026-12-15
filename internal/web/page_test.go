@@ -106,7 +106,7 @@ func TestTheStorePageNotFound(t *testing.T) {
 	h, _ := newHandler(t)
 	for _, path := range []string{"/nope.js", "/canvaskit/", "/canvaskit", "/graphql/x", "/placeholder.txt"} {
 		w := get(h, path, "localhost")
-		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "rake page:build") {
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "rake build") {
 			t.Errorf("GET %s = %d %q, want a plain 404", path, w.Code, w.Body)
 		}
 		if w.Header().Get("X-Frame-Options") != "DENY" {
@@ -121,7 +121,7 @@ func TestABuildWithoutTheStorePage(t *testing.T) {
 
 	w := get(h, "/", "localhost")
 
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "rake page:build") {
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "rake build") {
 		t.Errorf("GET / without a build = %d %q, want 404 saying how to build it", w.Code, w.Body)
 	}
 }
@@ -134,7 +134,7 @@ func TestNewHandlerServesTheEmbeddedBuild(t *testing.T) {
 	// says to build it: either way, the embedded build.
 	w := get(h, "/", "localhost")
 	built := w.Code == http.StatusOK && strings.Contains(w.Body.String(), "flutter_bootstrap.js")
-	unbuilt := w.Code == http.StatusNotFound && strings.Contains(w.Body.String(), "rake page:build")
+	unbuilt := w.Code == http.StatusNotFound && strings.Contains(w.Body.String(), "rake build")
 	if !built && !unbuilt {
 		t.Errorf("GET / = %d %q, want the store page or the 404 saying how to build it", w.Code, w.Body)
 	}
