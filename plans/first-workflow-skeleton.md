@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Agreed · **Last revised:** 13 Dec 2026
+**Status:** Agreed · **Last revised:** 15 Dec 2026
 
 ## Outcome
 
@@ -204,7 +204,8 @@ The store page lists the apps throughout.
   - Done check:
     - the Flutter widget tests pass at 100% line coverage, in CI too.
   - Depends on: S1. Rests on [A2].
-- [ ] **S6b: the store serves the page, tested end to end**
+- [x] **S6b: the store serves the page, tested end to end**
+  - Result (15 Dec 2026): built with `rake build`, `humhive serve` printed the store page's address, and the laptop's browser showed the store page at `https://humhive.<tailnet>.ts.net/` with each app's link and QR code. The iPhone's camera scanned two apps' QR codes from the laptop's screen and both opened; the store page itself also loaded in Safari on the iPhone and listed the apps. `rake go:cover` is at 100% with and without `-tags e2e`, and the Playwright test passes in Chromium and WebKit (iPhone 15) in CI.
   - Aim:
     - the store serves the Flutter web build at `/`. Decide between `go:embed` (with a placeholder build so CI can compile without Flutter) and serving a directory, and record the choice as a delegated decision;
     - a test-only build (Go build tag) that swaps in the fake tailnet, serves on a local listener and builds its links from that listener, so Playwright can open them;
@@ -215,7 +216,6 @@ The store page lists the apps throughout.
     - `rake go:cover` still shows 100%; it also runs with the test build tag, so the tagged code counts;
     - the iPhone scans a QR code from the laptop's screen and opens the app.
   - Depends on: S6a, S4.
-  - Status: the code and tests are done (D27–D29), the Playwright test included; the iPhone scan check is pending.
 - [ ] **S7: update and remove**
   - Aim:
     - `deployApp` and `deploy_app` get an optional `slug` argument: an existing slug replaces that app and keeps its link (the old version is kept, ready for a later restore), and an unknown slug is an error ("no app with that slug; omit slug to create one") (D12);
@@ -292,3 +292,4 @@ None open.
 - 13 Dec 2026: S6a built: Flutter 3.50.3 in mise and the sandbox, the store page in `frontend/` with its generated GraphQL client, `rake flutter:cover` at 100% of lines, and `flutter.yml` in CI
 - 13 Dec 2026: S4 built: the store joins the tailnet through tsnet and serves there over HTTPS, links are `ts.net` only, and `deploy_app` replies with a terminal QR code (D23–D26). The tsnet adapter reached 100% of statements and branches against `testcontrol`, so it needs no D7 exception (resolving that open question). The real-tailnet checks passed; the QR code showed in Claude Code only on request, so the MCP instructions now ask Claude to show it
 - 13 Dec 2026: S5's iPhone checks passed (name, icon and data kept), so S5 is done
+- 15 Dec 2026: S6b built: the store serves the Flutter page from the binary (`rake build`, D27–D29), CanvasKit bundled, an `e2e` build with a local fake tailnet for Playwright (Chromium and WebKit), and MCP replies give the store page's address. The iPhone opened apps from the page's QR codes
