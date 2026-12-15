@@ -72,7 +72,8 @@ func TestInstructionsAndTools(t *testing.T) {
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
 		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
 		"If there's no app with that slug, call list_apps for the right one",
-		"store page", "lists every app with a QR code",
+		"Once Humhive is on the user's tailnet, replies also give the store page's address",
+		"lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -105,8 +106,9 @@ func TestInstructionsAndTools(t *testing.T) {
 		a.OpenWorldHint == nil || *a.OpenWorldHint {
 		t.Errorf("remove_app's annotations = %+v, want it destructive, idempotent, not read-only, and closed-world", a)
 	}
-	if d := remove.Description; !strings.Contains(d, "link stops working") || !strings.Contains(d, "Only call it when the user asks") {
-		t.Errorf("remove_app's description = %q, want it to say what removing does and when to call it", d)
+	if d := remove.Description; !strings.Contains(d, "link stops working") || !strings.Contains(d, "Only call it when the user asks") ||
+		!strings.Contains(d, "the store page's address") {
+		t.Errorf("remove_app's description = %q, want it to say what removing does, when to call it, and that it gives the store page", d)
 	}
 	for _, tt := range []struct {
 		tool     *mcp.Tool
@@ -210,9 +212,11 @@ func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
 
-	if res.IsError || len(res.Content) != 1 || !strings.HasPrefix(text, `Updated "App 1" (slug app-1), but it has no link yet: `) ||
-		!strings.Contains(text, "log in to Tailscale") {
-		t.Errorf("deploy_app = %q (error %v), want no link or QR code, and what to do", text, res.IsError)
+	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
+		"Ask the user to log in to Tailscale with the link `humhive serve` printed (restart it to see the link again), " +
+		"then call list_apps for the app's link."
+	if res.IsError || len(res.Content) != 1 || text != want {
+		t.Errorf("deploy_app = %q (error %v), want %q: no link, store page or QR code, and what to do", text, res.IsError, want)
 	}
 }
 

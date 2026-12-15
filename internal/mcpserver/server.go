@@ -38,7 +38,7 @@ To make an app:
 4. Write the file to disk, then call deploy_app with the file's absolute path.
 5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
 6. When deploy_app's reply has a link, it also has a QR code of it, for the user's phone. Tool output is usually collapsed, so the user may not see it: copy the QR code into your answer exactly as it is, in a code block, next to the link. Only deploy_app replies have a QR code; never draw one yourself. For apps from list_apps, give the link.
-7. Replies with a link also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
+7. Once Humhive is on the user's tailnet, replies also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
 
 If deploy_app returns an error, fix what it says and call it again.
 
@@ -61,7 +61,8 @@ const deployDescription = `Deploys an app to Humhive from the HTML file at path,
 const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address.`
 
 const removeDescription = `Removes the app with the slug from Humhive, with its earlier versions: its link stops working ` +
-	`and it can't be brought back. Only call it when the user asks for the app to be removed.`
+	`and it can't be brought back. Only call it when the user asks for the app to be removed. ` +
+	`Once Humhive is on the user's tailnet, the reply also gives the store page's address.`
 
 // DeployInput is deploy_app's arguments.
 type DeployInput struct {
