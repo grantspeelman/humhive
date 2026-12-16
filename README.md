@@ -7,14 +7,14 @@
 ```
 
 **A private, safe home for the apps you build with AI.**
-Drop in an app, open it on your phone, and only your devices can reach it.
+Ask your AI to put an app on it, open it on your phone, and only your devices can reach it.
 
 ```
    ┌──────────────────────────────────────────┐
    │   ┌─────┐   ┌─────┐   ┌─────┐   ┌─────┐  │
    │   │  B  │   │  Q  │   │  S  │   │  +  │  │
    │   └─────┘   └─────┘   └─────┘   └─────┘  │
-   │   Budget     Quiz      Snake     drop!   │
+   │   Budget     Quiz      Snake     ask!    │
    │                                          │
    │          your apps, tucked in.           │
    └────────────────────┬─────────────────────┘
@@ -26,18 +26,65 @@ Drop in an app, open it on your phone, and only your devices can reach it.
 
 ---
 
-## Status: idea phase
+## Status: a first running skeleton
 
 ```
-  idea ███░░░░░░░░░░░░░░░░░ shipped
-          ^
-          we are here: thinking, sketching, poking holes
+  idea ██████░░░░░░░░░░░░░░ shipped
+             ^
+             we are here: the loop runs, the safety layers come next
 ```
 
-There is **no code yet**. This repo holds the idea while it takes shape. Everything
-below is a plan, not a promise.
+With Claude Code on Linux, you ask Claude to build an app and put it on your phone. Claude
+deploys it to Humhive, and the app opens on your laptop and your iPhone over your tailnet. You can ask Claude to update it or remove it.
 
-### Developer setup
+It does **not** have the security layers yet (see [What keeps it safe](#what-keeps-it-safe)), so
+only put apps on it that you trust. Other assistants and platforms, offline use and dropping in
+a downloaded file come later. Much of what follows is still a plan, not a promise. The first
+build was planned in [the first workflow plan](plans/first-workflow-skeleton.md), which also lists
+what comes next.
+
+## Install
+
+You need:
+
+- Linux with systemd (tried on Omarchy)
+- [Claude Code](https://claude.com/claude-code)
+- a [Tailscale](https://tailscale.com) tailnet with MagicDNS and HTTPS certificates turned on
+  (in the Tailscale admin console)
+- the Tailscale app on the laptop, to open apps there (the store joins the tailnet on its own)
+- an iPhone with the Tailscale app, signed in to the same tailnet
+- the toolchain from [Developer setup](#developer-setup), to build Humhive
+
+Build it, then install it as yourself (not with `sudo`):
+
+```bash
+rake build
+bin/humhive install
+```
+
+`humhive install`:
+
+- copies the binary to `~/.local/bin/humhive`;
+- registers its MCP server with Claude Code for your user, so it's there in all your projects
+  (`claude mcp add --scope user humhive`, with the copied binary's full path);
+- writes the Humhive skill to `~/.claude/skills/humhive/SKILL.md` (under `$CLAUDE_CONFIG_DIR` if
+  you set it);
+- sets up and starts `humhive.service`, a systemd user service that runs `humhive serve` while
+  you're logged in and restarts it 10 seconds after a failure.
+
+Run it again to upgrade: it replaces each file and restarts the service.
+
+The first time, the store needs you to log in to Tailscale once. Open the store page at
+<http://localhost:4747> and follow the "Log in to Tailscale" link in the banner at the top; the
+link is also in the service log (`journalctl --user -u humhive -f`). Once you've logged in, the
+banner goes and the store is on your tailnet at `https://humhive.<tailnet>.ts.net/` (or a name like
+`humhive-1` if `humhive` is taken; the service log gives the address).
+
+To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
+and ask: *"build me a todo app and put it on my phone"*. Claude's answer should have the app's
+link, a QR code and the store page's address.
+
+## Developer setup
 
 The toolchain (Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
 installed, run this once in the repo to install the tools and the git hooks:
@@ -83,22 +130,37 @@ so strangers can't even find them, let alone attack them.
   AI assistant            your computer                your phone
   ┌───────────┐  .html  ┌──────────────┐   private   ┌─────────────┐
   │  build an │ ──────▶ │   Humhive    │ ──────────▶ │  tap icon,  │
-  │    app    │  drop   │  checks it   │    link     │  it opens   │
+  │    app    │ deploy  │  checks it   │    link     │  it opens   │
   └───────────┘         └──────────────┘             └─────────────┘
                                 │
                                 ╳  no doors open to the internet
 ```
 
+That is the goal. Today, Claude Code deploys the app through Humhive's own MCP server on
+the same computer, and the store gives it a name and an icon. Checking what the app connects
+to comes with the security layers.
+
 ## How it should feel
 
-1. **Build** an app on claude.ai (or ChatGPT, Grok) and download it as a single `.html` file.
-2. **Drop** it onto your Humhive.
+1. **Ask Claude:** *"build me a todo app and put it on my phone"*.
+2. **Claude builds it and puts it on your Humhive**, then replies with a link and a QR code.
 3. **Answer at most one plain-English question**, like *"This app wants to load a chart
    tool from the internet. Keep a safe copy?"*
 4. **Scan the QR code** with your phone and add the app to your home screen.
-5. **That's it.** It opens like any other app, even while your computer is asleep.
+5. **Change it by asking.** *"Change the colour"* updates it at the same link, and
+   *"remove it"* takes it away.
+6. **That's it.** It opens like any other app, even while your computer is asleep.
+
+Today steps 1, 2, 4 and 5 work with Claude Code on Linux. The question in step 3 and
+opening while your computer is asleep come later, as do other assistants (claude.ai,
+ChatGPT, Grok) and dropping in a downloaded `.html` file.
 
 ## What keeps it safe
+
+This is the goal. The first skeleton has only the first point: apps live only on your
+tailnet. The rest come in later steps. Until then, every app shares one address, so apps
+can read each other's saved data, and any app can add or remove apps. Only put apps you
+trust on it for now.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
   them public.
@@ -121,14 +183,16 @@ so strangers can't even find them, let alone attack them.
 | Piece | Plan |
 | --- | --- |
 | Backend | Go, GraphQL API, SQLite, Tailscale built in (tsnet), hexagonal design |
-| Desktop app | Flutter, on Linux and Windows first, Mac later, with a phone app to follow |
+| Assistant | Claude Code on Linux first, through Humhive's local MCP server; other assistants and platforms later |
+| Frontend | Flutter: a web page served by the store, the same on laptop and phone, for now. A desktop app (Linux and Windows first, Mac later) and a phone app later |
 | Tests | Cucumber (godog) against the GraphQL API, Playwright end-to-end, 100% coverage |
 | v1 scope | Static HTML apps only. Apps with a backend (in Docker Sandboxes) come later |
 
 ## Read more
 
 The full brainstorm, with the security model, decisions, open risks and the first
-workflow, is in **[BRAINSTORM.md](BRAINSTORM.md)**.
+workflow, is in **[BRAINSTORM.md](BRAINSTORM.md)**. The first running skeleton is planned
+in **[plans/first-workflow-skeleton.md](plans/first-workflow-skeleton.md)**.
 
 ## License
 
