@@ -14,7 +14,7 @@ Ask your AI to put an app on it, open it on your phone, and only your devices ca
    │   ┌─────┐   ┌─────┐   ┌─────┐   ┌─────┐  │
    │   │  B  │   │  Q  │   │  S  │   │  +  │  │
    │   └─────┘   └─────┘   └─────┘   └─────┘  │
-   │   Budget     Quiz      Snake     drop!   │
+   │   Budget     Quiz      Snake     ask!    │
    │                                          │
    │          your apps, tucked in.           │
    └────────────────────┬─────────────────────┘
@@ -53,6 +53,7 @@ You need:
 - [Claude Code](https://claude.com/claude-code)
 - a [Tailscale](https://tailscale.com) tailnet with MagicDNS and HTTPS certificates turned on
   (in the Tailscale admin console)
+- the Tailscale app on the laptop, to open apps there (the store joins the tailnet on its own)
 - an iPhone with the Tailscale app, signed in to the same tailnet
 - the toolchain from [Developer setup](#developer-setup), to build Humhive
 

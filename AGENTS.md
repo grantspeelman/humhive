@@ -1,6 +1,6 @@
 # Agent instructions
 
-Humhive is a private, safe home for the apps people build with AI. It is in the idea phase with no code yet; read `README.md` and `BRAINSTORM.md` for the idea and plan.
+Humhive is a private, safe home for the apps people build with AI. A first running skeleton exists; read `README.md`, `BRAINSTORM.md` and `plans/first-workflow-skeleton.md` for the idea, the design and the plan.
 
 ## Rules
 
