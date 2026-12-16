@@ -500,7 +500,7 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"The user doesn't see tool output in Claude Code, only your answer",
 		"Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
-		"the store page, http://localhost:4747, shows the login link",
+		"the store page shows the login link; the reply gives its address",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md doesn't mention %q", want)
