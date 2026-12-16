@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Agreed · **Last revised:** 15 Dec 2026
+**Status:** Agreed · **Last revised:** 16 Dec 2026
 
 ## Outcome
 
@@ -221,7 +221,7 @@ The store page lists the apps throughout.
     - `rake go:cover` still shows 100%; it also runs with the test build tag, so the tagged code counts;
     - the iPhone scans a QR code from the laptop's screen and opens the app.
   - Depends on: S6a, S4.
-- [ ] **S7: update and remove**
+- [x] **S7: update and remove**
   - Aim:
     - `deployApp` and `deploy_app` get an optional `slug` argument: an existing slug replaces that app and keeps its link (the old version is kept, ready for a later restore), and an unknown slug is an error ("no app with that slug; omit slug to create one") (D12);
     - `removeApp` and the MCP tool `remove_app` (annotated as destructive);
@@ -300,3 +300,4 @@ None open.
 - 14 Dec 2026: D30–D33 (kept versions, update and remove in the API, removal deleting kept versions, and the MCP tools), decided in S7. S7's code and tests are done: `deployApp` and `deploy_app` take an optional slug, and `removeApp` and `remove_app` remove an app. Its Claude Code check is still to do
 - 15 Dec 2026: S6b built: the store serves the Flutter page from the binary (`rake build`, D27–D29), CanvasKit bundled, an `e2e` build with a local fake tailnet for Playwright (Chromium and WebKit), and MCP replies give the store page's address. The iPhone opened apps from the page's QR codes
 - 15 Dec 2026: Fix: clicking an app's link on the store page also navigated the store's own tab to the app. Links are now url_launcher's `Link` opening a new tab (D34, replacing D21's `LinkOpener`), and the Playwright test checks the store's tab stays put
+- 16 Dec 2026: S7's manual check passed: in Claude Code, "change the colour" updated the counter app at the same link, and "remove it" asked for permission, then took it off the store page and its link stopped opening
