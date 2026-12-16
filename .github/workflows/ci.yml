@@ -86,12 +86,17 @@ jobs:
               - "frontend/pubspec.lock"
               - "e2e/package.json"
               - "e2e/package-lock.json"
-            # The Rake tasks, their specs and the toolchain pins, and go.mod,
-            # whose tool block a spec checks the smoke test against.
+            # The Rake tasks, their specs and the toolchain pins, go.mod,
+            # whose tool block a spec checks the smoke test against, and the
+            # agent conventions with the files agent-apropos lint reads.
             tooling:
               - "Rakefile"
               - "rakelib/**"
               - "go.mod"
+              - "docs/conventions/**"
+              - ".claude/skills/**"
+              - "AGENTS.md"
+              - "CLAUDE.md"
               - "mise.toml"
               - "mise.lock"
               - ".github/workflows/ci.yml"

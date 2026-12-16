@@ -4,3 +4,5 @@ bin/
 # the placeholder is tracked, so go build works without Flutter.
 /internal/storepage/dist/*
 !/internal/storepage/dist/placeholder.txt
+# agent-apropos's trigger index and session state (agent-apropos generate).
+.cache/agent-apropos/
