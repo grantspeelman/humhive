@@ -151,6 +151,46 @@ void main() {
     expect(find.byType(QrImageView), findsNothing);
   });
 
+  testWidgets('a reload shows an updated app and not a removed one', (
+    tester,
+  ) async {
+    await showPage(tester);
+    source.calls.single.complete([
+      app('todo', 'Todo'),
+      app('budget', 'Budget'),
+    ]);
+    await tester.pumpAndSettle();
+
+    // Reloading the page loads the list again: todo was updated (same slug
+    // and link, new name) and budget removed.
+    await tester.pumpWidget(const SizedBox());
+    await showPage(tester);
+    expect(source.calls, hasLength(2));
+    source.calls.last.complete([app('todo', 'Chores')]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chores'), findsOneWidget);
+    expect(
+      find.text('https://humhive.tail-test.ts.net/apps/todo/'),
+      findsOneWidget,
+    );
+    // The renamed app's link goes to the same address, in a new tab.
+    final link = tester.widget<Link>(find.byType(Link));
+    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'));
+    expect(link.target, LinkTarget.blank);
+    expect(
+      tester
+          .getSemantics(find.bySemanticsLabel('Open Chores'))
+          .getSemanticsData()
+          .linkUrl,
+      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+    );
+    expect(find.text('Todo'), findsNothing);
+    expect(find.bySemanticsLabel('Open Todo'), findsNothing);
+    expect(find.text('Budget'), findsNothing);
+    expect(find.bySemanticsLabel('Open Budget'), findsNothing);
+  });
+
   testWidgets('says there are no apps yet', (tester) async {
     await showPage(tester);
     source.calls.single.complete([]);

@@ -36,7 +36,7 @@ func TestStoreAPIDeploysAndLists(t *testing.T) {
 		t.Errorf("Apps on an empty store = %v, %v; want none", apps, err)
 	}
 	for _, html := range []string{"one", "two"} {
-		if _, err := store.Deploy(t.Context(), []byte(html)); err != nil {
+		if _, err := store.Deploy(t.Context(), []byte(html), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestStoreAPIDeploysAndLists(t *testing.T) {
 func TestStoreAPIHasNoLinksBeforeJoiningTheTailnet(t *testing.T) {
 	store := fake.StoreAPI{NotJoined: true}
 
-	app, err := store.Deploy(t.Context(), []byte("one"))
+	app, err := store.Deploy(t.Context(), []byte("one"), "")
 	apps, _ := store.Apps(t.Context())
 
 	want := mcpserver.App{Slug: "app-1", Name: "App 1"}
@@ -70,14 +70,87 @@ func TestStoreAPIFailsWithErr(t *testing.T) {
 	boom := errors.New("boom")
 	store := fake.StoreAPI{Err: boom}
 
-	if _, err := store.Deploy(t.Context(), []byte("x")); err != boom {
+	if _, err := store.Deploy(t.Context(), []byte("x"), ""); err != boom {
 		t.Errorf("Deploy = %v, want Err", err)
 	}
 	if _, err := store.Apps(t.Context()); err != boom {
 		t.Errorf("Apps = %v, want Err", err)
 	}
+	if _, err := store.Remove(t.Context(), "app-1"); err != boom {
+		t.Errorf("Remove = %v, want Err", err)
+	}
 	if len(store.Deployed) != 0 {
 		t.Errorf("Deployed = %q, want nothing", store.Deployed)
+	}
+}
+
+func TestStoreAPIUpdatesAnAppAndKeepsItsVersions(t *testing.T) {
+	var store fake.StoreAPI
+	for _, html := range []string{"one", "two"} {
+		if _, err := store.Deploy(t.Context(), []byte(html), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, err := store.Deploy(t.Context(), []byte("one again"), "app-1")
+
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	if err != nil || app != want {
+		t.Errorf("Deploy with a slug = %+v, %v; want %+v", app, err, want)
+	}
+	if apps, _ := store.Apps(t.Context()); len(apps) != 2 || apps[0] != want {
+		t.Errorf("Apps = %+v, want the two apps, app-1 first", apps)
+	}
+	if v := store.Versions("app-1"); len(v) != 2 || string(v[0]) != "one" || string(v[1]) != "one again" {
+		t.Errorf("Versions(app-1) = %q, want both versions", v)
+	}
+	if len(store.Deployed) != 3 {
+		t.Errorf("Deployed = %q, want all three files", store.Deployed)
+	}
+}
+
+func TestStoreAPIUpdateOfAnUnknownSlug(t *testing.T) {
+	var store fake.StoreAPI
+
+	_, err := store.Deploy(t.Context(), []byte("one"), "nope")
+
+	if err != mcpserver.ErrNoAppToUpdate {
+		t.Errorf("Deploy with an unknown slug = %v, want ErrNoAppToUpdate", err)
+	}
+	if apps, _ := store.Apps(t.Context()); len(apps) != 0 || len(store.Deployed) != 0 || store.Versions("nope") != nil {
+		t.Errorf("Apps = %+v, Deployed = %q; want nothing", apps, store.Deployed)
+	}
+}
+
+func TestStoreAPIRemovesAnApp(t *testing.T) {
+	var store fake.StoreAPI
+	for _, html := range []string{"one", "two"} {
+		if _, err := store.Deploy(t.Context(), []byte(html), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, err := store.Remove(t.Context(), "app-1")
+
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	if err != nil || app != want {
+		t.Errorf("Remove = %+v, %v; want %+v", app, err, want)
+	}
+	if apps, _ := store.Apps(t.Context()); len(apps) != 1 || apps[0].Slug != "app-2" {
+		t.Errorf("Apps = %+v, want only app-2", apps)
+	}
+	if v := store.Versions("app-1"); v != nil {
+		t.Errorf("Versions(app-1) = %q, want none", v)
+	}
+	if _, err := store.Remove(t.Context(), "app-1"); err != mcpserver.ErrNoSuchApp {
+		t.Errorf("Remove again = %v, want ErrNoSuchApp", err)
+	}
+	// As in the real store, a removed app's slug is free again.
+	if next, _ := store.Deploy(t.Context(), []byte("three"), ""); next.Slug != "app-1" || next.Name != "App 1" {
+		t.Errorf("the next app = %+v, want app-1 again", next)
+	}
+	if next, _ := store.Deploy(t.Context(), []byte("four"), ""); next.Slug != "app-3" {
+		t.Errorf("the app after that = %+v, want app-3", next)
 	}
 }
 

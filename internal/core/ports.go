@@ -15,6 +15,14 @@ type Store interface {
 	List(ctx context.Context) ([]App, error)
 	// Get returns the app with the slug, HTML included, or ErrNotFound.
 	Get(ctx context.Context, slug string) (App, error)
+	// Replace gives the app with app.Slug app's name and HTML, keeping the
+	// version it replaces, with the time it was replaced (at), for a later
+	// restore (D30). It returns the app as now stored, or ErrNotFound and
+	// changes nothing.
+	Replace(ctx context.Context, app App, at time.Time) (App, error)
+	// Remove deletes the app with the slug and every version kept of it
+	// (D32), and returns it without its HTML, or ErrNotFound.
+	Remove(ctx context.Context, slug string) (App, error)
 }
 
 // Clock tells the time. The real one is internal/system; the fake is

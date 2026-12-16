@@ -50,7 +50,7 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 	if err != nil || len(apps) != 0 {
 		t.Fatalf("Apps on an empty store = %v, %v; want none", apps, err)
 	}
-	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"))
+	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"), "")
 	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
 	if err != nil || app != want {
 		t.Fatalf("Deploy = %+v, %v; want %+v", app, err, want)
@@ -65,7 +65,7 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	c := realStoreOn(t, fake.NewTailnet(""))
 
-	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"))
+	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), "")
 	apps, listErr := c.Apps(t.Context())
 
 	want := mcpserver.App{Slug: "todo-list", Name: "Todo list"}
@@ -74,10 +74,87 @@ func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	}
 }
 
+func TestUpdateAndRemoveAgainstTheRealStore(t *testing.T) {
+	c := realStore(t)
+	if _, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := c.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
+	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
+	if err != nil || updated != want {
+		t.Fatalf("Deploy with a slug = %+v, %v; want %+v", updated, err, want)
+	}
+	removed, err := c.Remove(t.Context(), "todo-list")
+	if err != nil || removed != want {
+		t.Fatalf("Remove = %+v, %v; want %+v", removed, err, want)
+	}
+	if apps, err := c.Apps(t.Context()); err != nil || len(apps) != 0 {
+		t.Errorf("Apps after Remove = %+v, %v; want none", apps, err)
+	}
+}
+
+func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
+	c := realStore(t)
+
+	_, deployErr := c.Deploy(t.Context(), []byte("<title>Todo</title>"), "nope")
+	_, removeErr := c.Remove(t.Context(), "nope")
+
+	if want := "the Humhive store said: " + core.ErrNoAppToUpdate.Error(); !errors.Is(deployErr, mcpserver.ErrNoAppToUpdate) ||
+		deployErr.Error() != want {
+		t.Errorf("Deploy with an unknown slug = %v, want %q, an ErrNoAppToUpdate", deployErr, want)
+	}
+	if want := "the Humhive store said: " + core.ErrNotFound.Error(); !errors.Is(removeErr, mcpserver.ErrNoSuchApp) ||
+		removeErr.Error() != want {
+		t.Errorf("Remove of an unknown slug = %v, want %q, an ErrNoSuchApp", removeErr, want)
+	}
+}
+
+// The client knows the store's not-found messages by heart (schema.graphql
+// documents them); they must stay the core's, and the mcpserver errors'.
+func TestNotFoundMessagesAreTheStores(t *testing.T) {
+	for _, tt := range []struct{ client, core, mcp string }{
+		{noAppToUpdate, core.ErrNoAppToUpdate.Error(), mcpserver.ErrNoAppToUpdate.Error()},
+		{noSuchApp, core.ErrNotFound.Error(), mcpserver.ErrNoSuchApp.Error()},
+	} {
+		if tt.client != tt.core || tt.client != tt.mcp {
+			t.Errorf("client message %q, core's %q, mcpserver's %q; want them the same", tt.client, tt.core, tt.mcp)
+		}
+	}
+}
+
+func TestDeployPassesOnOtherErrors(t *testing.T) {
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"no app with that slug; omit slug to create one"},{"message":"disk on fire"}]}`))
+	})
+
+	_, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "a")
+
+	if err == nil || errors.Is(err, mcpserver.ErrNoAppToUpdate) || !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("Deploy = %v, want the store's errors, not ErrNoAppToUpdate", err)
+	}
+}
+
+func TestRemovePassesOnOtherErrors(t *testing.T) {
+	for _, body := range []string{
+		`{"errors":[{"message":"disk on fire"}]}`,
+		`{"errors":[{"message":"no app with that slug"},{"message":"disk on fire"}]}`,
+	} {
+		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+
+		_, err := c.Remove(t.Context(), "a")
+
+		if err == nil || errors.Is(err, mcpserver.ErrNoSuchApp) || !strings.Contains(err.Error(), "the Humhive store said: ") ||
+			!strings.Contains(err.Error(), "disk on fire") {
+			t.Errorf("Remove answered %s = %v, want the store's error, not ErrNoSuchApp", body, err)
+		}
+	}
+}
+
 func TestDeployPassesOnTheStoresError(t *testing.T) {
 	c := realStore(t)
 
-	_, err := c.Deploy(t.Context(), []byte("<p>no title"))
+	_, err := c.Deploy(t.Context(), []byte("<p>no title"), "")
 
 	if err == nil || err.Error() != "the Humhive store said: "+core.ErrNoTitle.Error() {
 		t.Errorf("Deploy without a <title> = %v, want the store's error asking for one", err)
@@ -138,7 +215,7 @@ func TestRequestsCarryTheHeaderAndTheUpload(t *testing.T) {
 		w.Write([]byte(`{"data":{"deployApp":{"slug":"a","name":"A","link":"l"}}}`))
 	})
 
-	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>")); err != nil {
+	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>"), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -146,14 +223,49 @@ func TestRequestsCarryTheHeaderAndTheUpload(t *testing.T) {
 	if r.URL.Path != "/graphql" || r.Header.Get("X-Humhive") != "1" {
 		t.Errorf("request to %s with X-Humhive %q, want /graphql and 1", r.URL.Path, r.Header.Get("X-Humhive"))
 	}
-	if ops := r.FormValue("operations"); !strings.Contains(ops, "deployApp(file: $file)") || !strings.Contains(ops, `"variables":{"file":null}`) {
-		t.Errorf("operations = %q", ops)
+	if ops := r.FormValue("operations"); !strings.Contains(ops, "deployApp(file: $file, slug: $slug)") ||
+		!strings.Contains(ops, `"variables":{"file":null,"slug":null}`) {
+		t.Errorf("operations = %q, want a new app (a null slug)", ops)
 	}
 	if m := r.FormValue("map"); m != `{"0":["variables.file"]}` {
 		t.Errorf("map = %q", m)
 	}
 	if f := r.MultipartForm.File["0"]; len(f) != 1 || f[0].Filename != "app.html" || f[0].Size != int64(len("<title>A</title>")) {
 		t.Errorf("file part = %+v, want app.html with the HTML", f)
+	}
+}
+
+func TestUpdateSendsTheSlug(t *testing.T) {
+	c, got := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"deployApp":{"slug":"a","name":"A","link":"l"}}}`))
+	})
+
+	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	if ops := (<-got).FormValue("operations"); !strings.Contains(ops, `"variables":{"file":null,"slug":"a"}`) {
+		t.Errorf("operations = %q, want the slug", ops)
+	}
+}
+
+func TestRemoveSendsTheSlug(t *testing.T) {
+	bodies := make(chan []byte, 1)
+	c, got := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies <- body
+		w.Write([]byte(`{"data":{"removeApp":{"slug":"a","name":"A","link":"l"}}}`))
+	})
+
+	app, err := c.Remove(t.Context(), "a")
+
+	r, body := <-got, <-bodies
+	if err != nil || app != (mcpserver.App{Slug: "a", Name: "A", Link: "l"}) {
+		t.Errorf("Remove = %+v, %v; want the app", app, err)
+	}
+	if r.Header.Get("X-Humhive") != "1" || r.Header.Get("Content-Type") != "application/json" ||
+		!strings.Contains(string(body), "removeApp(slug: $slug)") || !strings.Contains(string(body), `"variables":{"slug":"a"}`) {
+		t.Errorf("request %v with body %s, want the removeApp mutation for a", r.Header, body)
 	}
 }
 
@@ -214,7 +326,7 @@ func TestDeployWithoutAnApp(t *testing.T) {
 	for _, body := range []string{`{"data":null}`, `{"data":{"deployApp":{"slug":"","name":"A","link":"l"}}}`} {
 		c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 
-		app, err := c.Deploy(t.Context(), []byte("<title>A</title>"))
+		app, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "")
 
 		if err == nil || !strings.Contains(err.Error(), "answered without the app's slug") || app != (mcpserver.App{}) {
 			t.Errorf("Deploy answered %s = %+v, %v; want an error and no app", body, app, err)

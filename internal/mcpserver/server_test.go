@@ -2,10 +2,12 @@ package mcpserver_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -62,9 +64,16 @@ func TestInstructionsAndTools(t *testing.T) {
 
 	got := cs.InitializeResult().Instructions
 	for _, want := range []string{
-		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says", "new link",
+		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says",
 		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
-		"log in to Tailscale", "store page", "lists every app with a QR code",
+		"log in to Tailscale", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
+		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
+		"leave the slug out only when the user wants a new app",
+		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
+		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
+		"If there's no app with that slug, call list_apps for the right one",
+		"Once Humhive is on the user's tailnet, replies also give the store page's address",
+		"lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
@@ -78,11 +87,43 @@ func TestInstructionsAndTools(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	if strings.Join(names, ",") != "deploy_app,list_apps" {
-		t.Errorf("tools = %v, want deploy_app and list_apps", names)
+	if strings.Join(names, ",") != "deploy_app,list_apps,remove_app" {
+		t.Errorf("tools = %v, want deploy_app, list_apps and remove_app", names)
 	}
-	if d := tools.Tools[0].Description; !strings.Contains(d, "when there's a link, a QR code") || !strings.Contains(d, "code block") {
-		t.Errorf("deploy_app's description = %q, want it to say to show the QR code, when there's a link, in a code block", d)
+	deploy, list, remove := tools.Tools[0], tools.Tools[1], tools.Tools[2]
+	if d := deploy.Description; !strings.Contains(d, "when there's a link, a QR code") || !strings.Contains(d, "code block") ||
+		!strings.Contains(d, "With the slug of an app in Humhive") || !strings.Contains(d, "keeps its link") {
+		t.Errorf("deploy_app's description = %q, want it to say to show the QR code, when there's a link, in a code block, "+
+			"and how a slug updates an app", d)
+	}
+	if a := deploy.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
+		t.Errorf("deploy_app's annotations = %+v, want it not destructive", a)
+	}
+	if a := list.Annotations; !a.ReadOnlyHint {
+		t.Errorf("list_apps' annotations = %+v, want it read-only", a)
+	}
+	if a := remove.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || !*a.DestructiveHint || !a.IdempotentHint ||
+		a.OpenWorldHint == nil || *a.OpenWorldHint {
+		t.Errorf("remove_app's annotations = %+v, want it destructive, idempotent, not read-only, and closed-world", a)
+	}
+	if d := remove.Description; !strings.Contains(d, "link stops working") || !strings.Contains(d, "Only call it when the user asks") ||
+		!strings.Contains(d, "the store page's address") {
+		t.Errorf("remove_app's description = %q, want it to say what removing does, when to call it, and that it gives the store page", d)
+	}
+	for _, tt := range []struct {
+		tool     *mcp.Tool
+		property string
+		required bool
+	}{{deploy, "path", true}, {deploy, "slug", false}, {remove, "slug", true}} {
+		schema, _ := json.Marshal(tt.tool.InputSchema)
+		var s struct {
+			Properties map[string]any `json:"properties"`
+			Required   []string       `json:"required"`
+		}
+		json.Unmarshal(schema, &s)
+		if _, ok := s.Properties[tt.property]; !ok || slices.Contains(s.Required, tt.property) != tt.required {
+			t.Errorf("%s's input schema = %s, want %s (required: %v)", tt.tool.Name, schema, tt.property, tt.required)
+		}
 	}
 }
 
@@ -129,6 +170,104 @@ func TestDeployAppBeforeJoiningTheTailnet(t *testing.T) {
 	}
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1"}) {
 		t.Errorf("structured result = %v, want no link", res.StructuredContent)
+	}
+}
+
+func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
+	store := &fake.StoreAPI{}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"), "")
+	html := "<title>Todo</title><p>new"
+
+	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html), "slug": "app-1"})
+
+	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	code, err := qrcode.Terminal(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; text != `Updated "App 1" (slug app-1). It still opens at `+link+
+		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
+		`Here's a QR code of the link, to open it on their phone:` {
+		t.Errorf("deploy_app's message = %q, want the app updated at the same link, and the store page", text)
+	}
+	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
+		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
+	}
+	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1", "link": link}) {
+		t.Errorf("structured result = %v, want the app", res.StructuredContent)
+	}
+	if v := store.Versions("app-1"); len(v) != 2 || string(v[1]) != html {
+		t.Errorf("app-1's versions = %q, want the new file after the first", v)
+	}
+}
+
+func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
+	store := &fake.StoreAPI{NotJoined: true}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"), "")
+
+	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
+
+	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
+		"Ask the user to log in to Tailscale with the link `humhive serve` printed (restart it to see the link again), " +
+		"then call list_apps for the app's link."
+	if res.IsError || len(res.Content) != 1 || text != want {
+		t.Errorf("deploy_app = %q (error %v), want %q: no link, store page or QR code, and what to do", text, res.IsError, want)
+	}
+}
+
+func TestDeployAppWithAnUnknownSlugIsAToolError(t *testing.T) {
+	store := &fake.StoreAPI{}
+	cs := connect(t, store)
+
+	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "nope"})
+
+	want := "no app with that slug; omit slug to create one; if you meant to update an app, call list_apps for its slug; " +
+		"leave the slug out only when the user wants a new app"
+	if !res.IsError || text != want {
+		t.Errorf("deploy_app = %q (error %v), want %q as a tool error", text, res.IsError, want)
+	}
+}
+
+func TestRemoveApp(t *testing.T) {
+	store := &fake.StoreAPI{}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"), "")
+	store.Deploy(t.Context(), []byte("two"), "")
+
+	res, text := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens. ` +
+		`The store page, https://humhive.tail-test.ts.net/, lists the apps left.`; res.IsError || text != want {
+		t.Errorf("remove_app = %q (error %v), want %q", text, res.IsError, want)
+	}
+	if got, _ := res.StructuredContent.(map[string]any); got["slug"] != "app-1" || got["name"] != "App 1" {
+		t.Errorf("structured result = %v, want the removed app", res.StructuredContent)
+	}
+	if apps, _ := store.Apps(t.Context()); len(apps) != 1 || apps[0].Slug != "app-2" {
+		t.Errorf("apps = %+v, want only app-2", apps)
+	}
+
+	res, text = call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	if want := "no app with that slug; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one"; !res.IsError || text != want {
+		t.Errorf("remove_app again = %q (error %v), want %q as a tool error", text, res.IsError, want)
+	}
+}
+
+func TestRemoveAppBeforeJoiningTheTailnet(t *testing.T) {
+	store := &fake.StoreAPI{NotJoined: true}
+	cs := connect(t, store)
+	store.Deploy(t.Context(), []byte("one"), "")
+
+	res, text := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`; res.IsError || text != want {
+		t.Errorf("remove_app = %q (error %v), want %q, with no store page", text, res.IsError, want)
 	}
 }
 
@@ -203,7 +342,11 @@ func TestStoreErrorsAreToolErrors(t *testing.T) {
 	for _, tool := range []struct {
 		name string
 		args any
-	}{{"deploy_app", map[string]any{"path": writeFile(t, "<p>")}}, {"list_apps", map[string]any{}}} {
+	}{
+		{"deploy_app", map[string]any{"path": writeFile(t, "<p>")}},
+		{"list_apps", map[string]any{}},
+		{"remove_app", map[string]any{"slug": "app-1"}},
+	} {
 		res, text := call(t, cs, tool.name, tool.args)
 
 		if !res.IsError || text != "the HTML has no <title>" {
@@ -224,8 +367,8 @@ func TestListApps(t *testing.T) {
 		t.Errorf("structured result = %v, want no apps", res.StructuredContent)
 	}
 
-	store.Deploy(t.Context(), []byte("one"))
-	store.Deploy(t.Context(), []byte("two"))
+	store.Deploy(t.Context(), []byte("one"), "")
+	store.Deploy(t.Context(), []byte("two"), "")
 	res, text = call(t, cs, "list_apps", map[string]any{})
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
@@ -243,7 +386,7 @@ func TestListApps(t *testing.T) {
 func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
 	store := &fake.StoreAPI{NotJoined: true}
 	cs := connect(t, store)
-	store.Deploy(t.Context(), []byte("one"))
+	store.Deploy(t.Context(), []byte("one"), "")
 
 	res, text := call(t, cs, "list_apps", nil)
 

@@ -56,21 +56,42 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 	if err := os.WriteFile(path, []byte("<title>Todo list</title><p>hi"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	changed := filepath.Join(t.TempDir(), "chores.html")
+	if err := os.WriteFile(changed, []byte("<title>Chores</title><p>hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, step := range []struct {
-		tool string
-		args map[string]any
-		want string
+		tool    string
+		args    map[string]any
+		want    string
+		isError bool
 	}{
-		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at https://humhive.tail-test.ts.net/apps/todo-list/ `},
-		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/`},
+		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at https://humhive.tail-test.ts.net/apps/todo-list/ ` +
+			`on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app`, false},
+		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/` +
+			"\nThe store page, https://humhive.tail-test.ts.net/, lists them all", false},
+		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"},
+			`Updated "Chores" (slug todo-list). It still opens at https://humhive.tail-test.ts.net/apps/todo-list/ ` +
+				`on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app`, false},
+		{"remove_app", map[string]any{"slug": "todo-list"},
+			`Removed "Chores" (slug todo-list). It's gone from Humhive and its link no longer opens. ` +
+				`The store page, https://humhive.tail-test.ts.net/, lists the apps left.`, false},
+		{"list_apps", nil, "Humhive has no apps yet.", false},
+		// The removed app's slug is unknown now: the errors say how to find
+		// the right one.
+		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"},
+			"the Humhive store said: no app with that slug; omit slug to create one; if you meant to update an app, " +
+				"call list_apps for its slug; leave the slug out only when the user wants a new app", true},
+		{"remove_app", map[string]any{"slug": "todo-list"},
+			"the Humhive store said: no app with that slug; call list_apps for the slugs of the apps in Humhive", true},
 	} {
 		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: step.tool, Arguments: step.args})
 		if err != nil {
 			t.Fatalf("%s: %v", step.tool, err)
 		}
-		if text := res.Content[0].(*mcp.TextContent).Text; res.IsError || !strings.Contains(text, step.want) {
-			t.Errorf("%s = %q (error %v), want %q", step.tool, text, res.IsError, step.want)
+		if text := res.Content[0].(*mcp.TextContent).Text; res.IsError != step.isError || !strings.Contains(text, step.want) {
+			t.Errorf("%s = %q (error %v), want %q (error %v)", step.tool, text, res.IsError, step.want, step.isError)
 		}
 	}
 }

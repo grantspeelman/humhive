@@ -251,3 +251,95 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 		t.Errorf("after joining: Link(todo) = %q, want %q", got, want)
 	}
 }
+
+func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
+	service, _ := newService(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	doc := []byte("<title>Shopping list</title><p>new")
+
+	app, err := service.Update(t.Context(), "todo", doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The name follows the new <title>; the slug, ID and creation time stay.
+	if app.ID != "id-1" || app.Slug != "todo" || app.Name != "Shopping list" || string(app.HTML) != string(doc) ||
+		!app.CreatedAt.Equal(now) {
+		t.Errorf("Update() = %+v, want id-1 todo, named Shopping list, created %v", app, now)
+	}
+	if page, err := service.Page(t.Context(), "todo"); err != nil || !strings.Contains(string(page), "<p>new") {
+		t.Errorf("Page(todo) = %q, %v; want the new HTML", page, err)
+	}
+	if apps, err := service.Apps(t.Context()); err != nil || len(apps) != 1 || apps[0].Name != "Shopping list" {
+		t.Errorf("Apps() = %+v, %v; want only the updated app", apps, err)
+	}
+}
+
+func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
+	service, _ := newService(t)
+
+	_, err := service.Update(t.Context(), "nope", []byte("<title>Todo</title>"))
+
+	if !errors.Is(err, core.ErrNoAppToUpdate) || !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Update(nope) error = %v, want ErrNoAppToUpdate, an ErrNotFound", err)
+	}
+	if want := "no app with that slug; omit slug to create one"; err == nil || err.Error() != want {
+		t.Errorf("Update(nope) error = %v, want %q", err, want)
+	}
+	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
+		t.Errorf("Apps() = %+v, want none added", apps)
+	}
+}
+
+func TestUpdateWithoutATitleAsksForOne(t *testing.T) {
+	service, _ := newService(t)
+	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := service.Update(t.Context(), "todo", []byte("<h1>No title</h1>"))
+
+	if !errors.Is(err, core.ErrNoTitle) {
+		t.Errorf("Update() without a <title>: error = %v, want ErrNoTitle", err)
+	}
+	if app, err := service.App(t.Context(), "todo"); err != nil || app.Name != "Todo" {
+		t.Errorf("App(todo) = %+v, %v; want it unchanged", app, err)
+	}
+}
+
+func TestUpdateReportsAStoreFailure(t *testing.T) {
+	service, store := newService(t)
+	store.Close()
+
+	_, err := service.Update(t.Context(), "todo", []byte("<title>Todo</title>"))
+
+	if err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Update() on a closed store: error = %v, want the store's error", err)
+	}
+}
+
+func TestRemoveTakesTheAppAway(t *testing.T) {
+	service, _ := newService(t)
+	for _, doc := range []string{"<title>Todo</title>", "<title>Notes</title>"} {
+		if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, err := service.Remove(t.Context(), "todo")
+
+	if err != nil || app.Slug != "todo" || app.Name != "Todo" {
+		t.Errorf("Remove(todo) = %+v, %v; want the removed app", app, err)
+	}
+	if apps, err := service.Apps(t.Context()); err != nil || len(apps) != 1 || apps[0].Slug != "notes" {
+		t.Errorf("Apps() = %+v, %v; want only notes", apps, err)
+	}
+	if _, err := service.Page(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Page(todo) after Remove() error = %v, want ErrNotFound", err)
+	}
+	if _, err := service.Remove(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove(todo) again: error = %v, want ErrNotFound", err)
+	}
+}

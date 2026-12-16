@@ -42,6 +42,29 @@ func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 	}
 }
 
+// Update replaces the HTML of the app with the slug, which keeps its slug,
+// its link and its place in the list (D12). Its name becomes the new HTML's
+// <title> (ErrNoTitle without one), and the version it replaces is kept for a
+// later restore (D30). An unknown slug is ErrNoAppToUpdate.
+func (s *Service) Update(ctx context.Context, slug string, doc []byte) (App, error) {
+	name := title(doc)
+	if name == "" {
+		return App{}, ErrNoTitle
+	}
+	app, err := s.store.Replace(ctx, App{Slug: slug, Name: name, HTML: doc}, s.clock.Now())
+	if errors.Is(err, ErrNotFound) {
+		return App{}, ErrNoAppToUpdate
+	}
+	return app, err
+}
+
+// Remove removes the app with the slug, and the versions kept of it (D32),
+// so it's gone from the list and its link no longer opens. It returns the
+// removed app, without its HTML, or ErrNotFound.
+func (s *Service) Remove(ctx context.Context, slug string) (App, error) {
+	return s.store.Remove(ctx, slug)
+}
+
 // Apps lists every app, oldest first, without their HTML.
 func (s *Service) Apps(ctx context.Context) ([]App, error) {
 	return s.store.List(ctx)
@@ -49,7 +72,7 @@ func (s *Service) Apps(ctx context.Context) ([]App, error) {
 
 // App returns the app with the slug, or ErrNotFound. Its HTML is as
 // uploaded, without the injected Home Screen tags, for clients that need the
-// original, such as S7's update.
+// original.
 func (s *Service) App(ctx context.Context, slug string) (App, error) {
 	return s.store.Get(ctx, slug)
 }

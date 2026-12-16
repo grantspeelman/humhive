@@ -55,9 +55,19 @@ func do(t *testing.T, h http.Handler, r *http.Request) response {
 
 func upload(t *testing.T, doc string) *http.Request {
 	t.Helper()
+	return uploadTo(t, doc, nil)
+}
+
+// uploadTo uploads doc as the app with the slug, or a new app for nil.
+func uploadTo(t *testing.T, doc string, slug *string) *http.Request {
+	t.Helper()
+	operations, _ := json.Marshal(map[string]any{
+		"query":     "mutation($f: Upload!, $s: String) { deployApp(file: $f, slug: $s) { slug name link } }",
+		"variables": map[string]any{"f": nil, "s": slug},
+	})
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	mw.WriteField("operations", `{"query":"mutation($f: Upload!) { deployApp(file: $f) { slug name link } }","variables":{"f":null}}`)
+	mw.WriteField("operations", string(operations))
 	mw.WriteField("map", `{"0":["variables.f"]}`)
 	part, _ := mw.CreateFormFile("0", "app.html")
 	part.Write([]byte(doc))
@@ -133,6 +143,74 @@ func TestGetIsNotAllowed(t *testing.T) {
 	}
 }
 
+func TestDeployWithASlugUpdatesThatApp(t *testing.T) {
+	h := NewHandler(newService(t))
+	do(t, h, upload(t, "<title>Todo list</title>"))
+	slug := "todo-list"
+
+	updated := do(t, h, uploadTo(t, "<title>Chores</title>", &slug))
+	listed := do(t, h, query(`{ apps { slug name link } }`))
+
+	// The name follows the new <title>; the slug and link stay.
+	if want := `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(updated.Data) != want {
+		t.Errorf("deployApp = %s %v, want %s", updated.Data, updated.Errors, want)
+	}
+	if want := `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
+	}
+}
+
+func TestDeployWithAnUnknownSlugIsAnError(t *testing.T) {
+	h := NewHandler(newService(t))
+	slug := "nope"
+
+	resp := do(t, h, uploadTo(t, "<title>Todo list</title>", &slug))
+	listed := do(t, h, query(`{ apps { slug } }`))
+
+	if want := "no app with that slug; omit slug to create one"; len(resp.Errors) != 1 || resp.Errors[0].Message != want {
+		t.Errorf("errors = %+v, want %q", resp.Errors, want)
+	}
+	if want := `{"apps":[]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s, want %s", listed.Data, want)
+	}
+}
+
+// An empty slug is a slug like any other, so no app has it (D31); only a
+// missing or null slug adds a new app.
+func TestDeployWithAnEmptySlugIsAnUnknownSlug(t *testing.T) {
+	h := NewHandler(newService(t))
+	slug := ""
+
+	resp := do(t, h, uploadTo(t, "<title>Todo list</title>", &slug))
+	listed := do(t, h, query(`{ apps { slug } }`))
+
+	if want := core.ErrNoAppToUpdate.Error(); len(resp.Errors) != 1 || resp.Errors[0].Message != want {
+		t.Errorf("errors = %+v, want %q", resp.Errors, want)
+	}
+	if want := `{"apps":[]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s, want %s", listed.Data, want)
+	}
+}
+
+func TestRemoveApp(t *testing.T) {
+	h := NewHandler(newService(t))
+	do(t, h, upload(t, "<title>Todo list</title>"))
+
+	removed := do(t, h, query(`mutation { removeApp(slug: "todo-list") { slug name } }`))
+	listed := do(t, h, query(`{ apps { slug } }`))
+	again := do(t, h, query(`mutation { removeApp(slug: "todo-list") { slug } }`))
+
+	if want := `{"removeApp":{"slug":"todo-list","name":"Todo list"}}`; string(removed.Data) != want {
+		t.Errorf("removeApp = %s %v, want %s", removed.Data, removed.Errors, want)
+	}
+	if want := `{"apps":[]}`; string(listed.Data) != want {
+		t.Errorf("apps = %s, want %s", listed.Data, want)
+	}
+	if len(again.Errors) != 1 || again.Errors[0].Message != core.ErrNotFound.Error() {
+		t.Errorf("removeApp again: errors = %+v, want %q", again.Errors, core.ErrNotFound)
+	}
+}
+
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error)       { return 0, errors.New("disk on fire") }
@@ -141,7 +219,7 @@ func (failingReader) Seek(int64, int) (int64, error) { return 0, nil }
 func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
 	r := &mutationResolver{&Resolver{service: newService(t)}}
 
-	_, err := r.DeployApp(t.Context(), graphql.Upload{File: failingReader{}})
+	_, err := r.DeployApp(t.Context(), graphql.Upload{File: failingReader{}}, nil)
 
 	if err == nil || !strings.Contains(err.Error(), "disk on fire") {
 		t.Errorf("DeployApp() error = %v, want the read error", err)

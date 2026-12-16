@@ -1,8 +1,8 @@
 // Package mcpserver is `humhive mcp`: the MCP server an assistant like
-// Claude Code starts over stdio, with the tools deploy_app and list_apps. It
-// is an adapter only: it reaches the store through the Store port, whose real
-// adapter is a GraphQL client of the running store, never the core or the
-// database directly.
+// Claude Code starts over stdio, with the tools deploy_app, list_apps and
+// remove_app. It is an adapter only: it reaches the store through the Store
+// port, whose real adapter is a GraphQL client of the running store, never
+// the core or the database directly.
 package mcpserver
 
 import (
@@ -36,27 +36,43 @@ To make an app:
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
 4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone.
+5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
 6. When deploy_app's reply has a link, it also has a QR code of it, for the user's phone. Tool output is usually collapsed, so the user may not see it: copy the QR code into your answer exactly as it is, in a code block, next to the link. Only deploy_app replies have a QR code; never draw one yourself. For apps from list_apps, give the link.
-7. Replies with a link also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
+7. Once Humhive is on the user's tailnet, replies also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
 
-If deploy_app returns an error, fix what it says and call it again. Each deploy makes a new app with its own link; give the user the new link.
+If deploy_app returns an error, fix what it says and call it again.
+
+To change an app that's already in Humhive, update it: write the whole new HTML file, then call deploy_app with its path and the app's slug. You get the slug from the deploy reply or from list_apps. The app keeps its link, so the user's Home Screen icon and the app's data keep working; its name follows the new <title>. If deploy_app says there's no app with that slug, call list_apps to find the right slug and try again; don't drop the slug, which would add a second app instead of updating this one.
+
+To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
 Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the link ` + "`humhive serve`" + ` printed, then call list_apps for the links.
 
-list_apps lists the apps already in Humhive, with their links.`
+list_apps lists the apps already in Humhive, with their slugs and links.`
 
 const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link, ` +
 	`and, when there's a link, a QR code of it for the user's phone and the store page's address. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
-	`which names the app and its address. Each call adds a new app. Give the user the link and, when there's one, ` +
+	`which names the app and its address. Without a slug, each call adds a new app with a new link. ` +
+	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
+	`its name follows the new <title>. Give the user the link and, when there's one, ` +
 	`the QR code copied exactly as it is into a code block: tool output is usually collapsed, so the user may not see it.`
 
 const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address.`
 
+const removeDescription = `Removes the app with the slug from Humhive, with its earlier versions: its link stops working ` +
+	`and it can't be brought back. Only call it when the user asks for the app to be removed. ` +
+	`Once Humhive is on the user's tailnet, the reply also gives the store page's address.`
+
 // DeployInput is deploy_app's arguments.
 type DeployInput struct {
 	Path string `json:"path" jsonschema:"the absolute path of the app's HTML file, which you wrote to disk"`
+	Slug string `json:"slug,omitempty" jsonschema:"to update an app already in Humhive, its slug, from a deploy reply or list_apps; leave it out to add a new app"`
+}
+
+// RemoveInput is remove_app's arguments.
+type RemoveInput struct {
+	Slug string `json:"slug" jsonschema:"the slug of the app to remove, from list_apps or a deploy reply"`
 }
 
 // AppList is list_apps' structured result.
@@ -67,7 +83,7 @@ type AppList struct {
 // New returns the MCP server, with its tools calling store.
 func New(store Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "humhive", Version: Version}, &mcp.ServerOptions{Instructions: Instructions})
-	no := false
+	no, yes := false, true
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "deploy_app",
 		Description: deployDescription,
@@ -78,6 +94,12 @@ func New(store Store) *mcp.Server {
 		Description: listDescription,
 		Annotations: &mcp.ToolAnnotations{Title: "List the apps", ReadOnlyHint: true, OpenWorldHint: &no},
 	}, listApps(store))
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "remove_app",
+		Description: removeDescription,
+		// Removing an app twice leaves the store as removing it once does.
+		Annotations: &mcp.ToolAnnotations{Title: "Remove an app", DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
+	}, removeApp(store))
 	return server
 }
 
@@ -97,18 +119,41 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
 		if err != nil {
 			return nil, App{}, err
 		}
-		app, err := store.Deploy(ctx, html)
+		app, err := store.Deploy(ctx, html, in.Slug)
+		if errors.Is(err, ErrNoAppToUpdate) {
+			return nil, App{}, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
+				"leave the slug out only when the user wants a new app", err)
+		}
 		if err != nil {
 			return nil, App{}, err
 		}
+		done, opens := "Deployed", "It opens"
+		if in.Slug != "" {
+			done, opens = "Updated", "It still opens"
+		}
 		if app.Link == "" {
-			text := fmt.Sprintf("Deployed %q (slug %s), but it has no link yet: %s", app.Name, app.Slug, notJoined)
+			text := fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, notJoined)
 			return textResult(text), app, nil
 		}
-		text := fmt.Sprintf("Deployed %q (slug %s). It opens at %s on the user's tailnet. ", app.Name, app.Slug, app.Link) +
+		text := fmt.Sprintf("%s %q (slug %s). %s at %s on the user's tailnet. ", done, app.Name, app.Slug, opens, app.Link) +
 			storePageNote(app.Link, "The store page, %s, lists every app with a QR code for the phone. ") +
 			"Here's a QR code of the link, to open it on their phone:"
 		return withQRCode(text, app.Link), app, nil
+	}
+}
+
+func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, App, error) {
+		app, err := store.Remove(ctx, in.Slug)
+		if errors.Is(err, ErrNoSuchApp) {
+			return nil, App{}, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+		}
+		if err != nil {
+			return nil, App{}, err
+		}
+		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug) +
+			storePageNote(app.Link, " The store page, %s, lists the apps left.")
+		return textResult(text), app, nil
 	}
 }
 
