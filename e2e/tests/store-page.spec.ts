@@ -60,31 +60,33 @@ test.beforeEach(async ({ request }) => {
   for (const { slug } of body.data.apps as { slug: string }[]) await remove(request, slug);
 });
 
-// Clicks an app's link on the store page and returns the app's tab, once
-// it has loaded the app's address. The link opens the app in a new tab: the
-// store's tab stays on the store page, with the app open in just the one
-// new tab.
+// Clicks an app's link on the store page and returns the app's new tab,
+// once it has loaded the app's address.
 async function openFromStore(page: Page, context: BrowserContext, link: Locator, url: string) {
   const store = page.url();
-  // Every navigation the store's tab makes from the click on: there should
-  // be none.
+  // The link opens the app in a new tab, so the store's tab stays on the
+  // store page, with the app open in just the one new tab. Every navigation
+  // the store's tab makes from the click on: there should be none.
   const navigations: string[] = [];
   const onNavigation = (frame: Frame) => {
     if (frame === page.mainFrame()) navigations.push(frame.url());
   };
   page.on('framenavigated', onNavigation);
-  const opened = context.waitForEvent('page');
-  await link.click();
-  const app = await opened;
-  await app.waitForLoadState();
-  await expect(app).toHaveURL(url);
+  try {
+    const opened = context.waitForEvent('page');
+    await link.click();
+    const app = await opened;
+    await app.waitForLoadState();
+    await expect(app).toHaveURL(url);
 
-  expect(navigations).toEqual([]);
-  expect(page.url()).toBe(store);
-  await expect(link).toBeVisible();
-  expect(context.pages()).toHaveLength(2);
-  page.off('framenavigated', onNavigation);
-  return app;
+    expect(navigations).toEqual([]);
+    expect(page.url()).toBe(store);
+    await expect(link).toBeVisible();
+    expect(context.pages()).toHaveLength(2);
+    return app;
+  } finally {
+    page.off('framenavigated', onNavigation);
+  }
 }
 
 test('an app goes through the whole loop: deployed, listed, opened, updated and removed', async ({ page, context, request }, testInfo) => {
