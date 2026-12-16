@@ -156,10 +156,11 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	}
 }
 
-// checkDeployReply checks (see also deployreply_test.go) a deploy_app reply with a link: a note telling the
+// checkDeployReply checks a deploy_app reply with a link: a note telling the
 // assistant to put the message for the user into its answer as it is, then
 // that message, in Markdown: first, the app and its link, then the QR code
-// in a fenced code block, then the store page's address.
+// in a fenced code block, then the store page's address. deployreply_test.go
+// tests deployReply directly for cases the store never gives.
 func checkDeployReply(t *testing.T, res *mcp.CallToolResult, done, first, code string) {
 	t.Helper()
 	if res.IsError || len(res.Content) != 2 {
