@@ -218,7 +218,7 @@ func TestNewIsTheStoresNode(t *testing.T) {
 		s.ControlURL != "" || s.AuthKey != "" || s.UserLogf == nil || s.Logf != nil {
 		t.Errorf("New's server = %+v, want humhive with its state in the directory and tsnet's logs dropped", s)
 	}
-	if n.certs != nil || n.out != &out || n.Domain() != "" {
+	if n.certs != nil || n.out != &out || n.Domain() != "" || n.LoginLink() != "" {
 		t.Errorf("New = %+v, want Tailscale's certificates, out and no domain yet", n)
 	}
 }
@@ -308,6 +308,10 @@ func TestShowsTheLoginLink(t *testing.T) {
 	if node.Domain() != "" {
 		t.Errorf("Domain() before the login = %q, want none", node.Domain())
 	}
+	// The link is printed after it's set, so it's there by now.
+	if got := node.LoginLink(); got != link {
+		t.Errorf("LoginLink() before the login = %q, want %q", got, link)
+	}
 	if !control.CompleteAuth(link) {
 		t.Fatalf("the test control server doesn't know the link %s", link)
 	}
@@ -317,6 +321,28 @@ func TestShowsTheLoginLink(t *testing.T) {
 	out := s.out.String()
 	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasPrefix(out, "humhive: joining your tailnet as ") {
 		t.Errorf("the node said %q, want that it's joining, the login link once, then where it is", out)
+	}
+	// Joined, so there's no login to wait for.
+	if got := node.LoginLink(); got != "" || node.Domain() != domain {
+		t.Errorf("after the login: LoginLink() = %q, Domain() = %q; want no link, and joined", got, node.Domain())
+	}
+}
+
+// Stopping while waiting for the owner's login clears the login link.
+func TestStoppingBeforeTheLoginClearsTheLink(t *testing.T) {
+	url, control := startControl(t, "tail-test.ts.net")
+	control.RequireAuth = true
+	node := &Node{server: testServer(t, url, Hostname)}
+	s := start(t, node, echoHost)
+	eventually(t, "the login link", func() bool { return node.LoginLink() != "" })
+
+	s.cancel()
+
+	if err := s.wait(t); !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve = %v after cancel, want context.Canceled", err)
+	}
+	if got := node.LoginLink(); got != "" {
+		t.Errorf("LoginLink() after Serve = %q, want none", got)
 	}
 }
 

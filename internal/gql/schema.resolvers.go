@@ -17,12 +17,8 @@ import (
 
 // Link is the resolver for the link field.
 func (r *appResolver) Link(ctx context.Context, obj *core.App) (*string, error) {
-	link := r.service.Link(obj.Slug)
-	if link == "" {
-		// The store hasn't joined the tailnet yet, so there's no link (D13).
-		return nil, nil
-	}
-	return &link, nil
+	// Until the store has joined the tailnet there's no link (D13).
+	return orNull(r.service.Link(obj.Slug)), nil
 }
 
 // DeployApp is the resolver for the deployApp field.
@@ -56,6 +52,15 @@ func (r *mutationResolver) RemoveApp(ctx context.Context, slug string) (*core.Ap
 // Apps is the resolver for the apps field.
 func (r *queryResolver) Apps(ctx context.Context) ([]core.App, error) {
 	return r.service.Apps(ctx)
+}
+
+// Tailnet is the resolver for the tailnet field.
+func (r *queryResolver) Tailnet(ctx context.Context) (*generated.Tailnet, error) {
+	// Each is null when "": no login to wait for, or not joined yet (D39).
+	return &generated.Tailnet{
+		LoginLink: orNull(r.service.LoginLink()),
+		Domain:    orNull(r.service.Domain()),
+	}, nil
 }
 
 // App returns generated.AppResolver implementation.

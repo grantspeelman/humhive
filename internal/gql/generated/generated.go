@@ -48,7 +48,13 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		Apps func(childComplexity int) int
+		Apps    func(childComplexity int) int
+		Tailnet func(childComplexity int) int
+	}
+
+	Tailnet struct {
+		Domain    func(childComplexity int) int
+		LoginLink func(childComplexity int) int
 	}
 }
 
@@ -65,6 +71,7 @@ type MutationResolver interface {
 }
 type QueryResolver interface {
 	Apps(ctx context.Context) ([]core.App, error)
+	Tailnet(ctx context.Context) (*Tailnet, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -133,6 +140,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Apps(childComplexity), true
+
+	case "Query.tailnet":
+		if e.ComplexityRoot.Query.Tailnet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Tailnet(childComplexity), true
+
+	case "Tailnet.domain":
+		if e.ComplexityRoot.Tailnet.Domain == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tailnet.Domain(childComplexity), true
+	case "Tailnet.loginLink":
+		if e.ComplexityRoot.Tailnet.LoginLink == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tailnet.LoginLink(childComplexity), true
 
 	}
 	return 0, false
@@ -228,6 +255,11 @@ scalar Upload
 type Query {
   "Every app in the store, oldest first."
   apps: [App!]!
+  """
+  The store's node on the owner's tailnet: whether it has joined, and the
+  link to log in to Tailscale with while it waits for that.
+  """
+  tailnet: Tailnet!
 }
 
 type Mutation {
@@ -267,6 +299,25 @@ type App {
   """
   link: String
 }
+
+"""
+The store's node on the owner's tailnet. The first time the store starts, it
+waits for the owner to log in to Tailscale, then joins the tailnet; apps have
+links from then on.
+"""
+type Tailnet {
+  """
+  The link the owner opens to log in to Tailscale and put the store on their
+  tailnet, while the store is first joining it and waits for that login.
+  Null when it isn't waiting for one: it has joined, or it's still starting.
+  """
+  loginLink: String
+  """
+  The store's name on the tailnet, like humhive.tail1234.ts.net. Null until
+  the store has joined it (until then, apps have no link).
+  """
+  domain: String
+}
 `, BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
@@ -285,6 +336,16 @@ func (ec *executionContext) childFields_App(ctx context.Context, field graphql.C
 		return ec.fieldContext_App_link(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type App", field.Name)
+}
+
+func (ec *executionContext) childFields_Tailnet(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "loginLink":
+		return ec.fieldContext_Tailnet_loginLink(ctx, field)
+	case "domain":
+		return ec.fieldContext_Tailnet_domain(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Tailnet", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -716,6 +777,38 @@ func (ec *executionContext) fieldContext_Query_apps(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_tailnet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_tailnet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Tailnet(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Tailnet) graphql.Marshaler {
+			return ec.marshalNTailnet2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋgqlᚋgeneratedᚐTailnet(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_tailnet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tailnet(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -790,6 +883,52 @@ func (ec *executionContext) fieldContext_Query___schema(_ context.Context, field
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Tailnet_loginLink(ctx context.Context, field graphql.CollectedField, obj *Tailnet) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tailnet_loginLink(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LoginLink, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Tailnet_loginLink(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tailnet", field, false, false, "String")
+}
+
+func (ec *executionContext) _Tailnet_domain(ctx context.Context, field graphql.CollectedField, obj *Tailnet) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tailnet_domain(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Domain, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Tailnet_domain(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tailnet", field, false, false, "String")
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -1992,6 +2131,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_apps(ctx, field)
 				})
+		case "tailnet":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_tailnet(ctx, field)
+				})
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -2005,6 +2150,44 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			})
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var tailnetImplementors = []string{"Tailnet"}
+
+func (ec *executionContext) _Tailnet(ctx context.Context, sel ast.SelectionSet, obj *Tailnet) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tailnetImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Tailnet")
+		case "loginLink":
+			out.Values[i] = ec._Tailnet_loginLink(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "domain":
+			out.Values[i] = ec._Tailnet_domain(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -2439,6 +2622,14 @@ func (ec *executionContext) marshalNString2string(ctx context.Context, sel ast.S
 		graphql.AddInvalidNullFromMarshaler(ctx, "String!")
 	}
 	return res
+}
+
+func (ec *executionContext) marshalNTailnet2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋgqlᚋgeneratedᚐTailnet(ctx context.Context, sel ast.SelectionSet, v *Tailnet) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "Tailnet!")
+		return graphql.Null
+	}
+	return ec._Tailnet(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNUpload2githubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚐUpload(ctx context.Context, v any) (graphql.Upload, error) {

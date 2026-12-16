@@ -46,13 +46,3 @@ func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 		}
 	}
 }
-
-// No store link is ever too long for a QR code, so withQRCode is given one
-// here.
-func TestWithQRCodeLeavesOutTheCodeForATooLongLink(t *testing.T) {
-	result := withQRCode("Deployed", "https://"+strings.Repeat("a", 5000))
-
-	if len(result.Content) != 1 {
-		t.Errorf("withQRCode with a 5000-character link has %d blocks, want only the text", len(result.Content))
-	}
-}

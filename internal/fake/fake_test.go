@@ -3,6 +3,8 @@ package fake_test
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"slices"
 	"testing"
 	"time"
 
@@ -160,10 +162,21 @@ func TestTailnetJoins(t *testing.T) {
 		t.Errorf("Domain() before joining = %q, want none", got)
 	}
 
+	if got := tailnet.LoginLink(); got != "" {
+		t.Errorf("LoginLink() before any = %q, want none", got)
+	}
+	tailnet.ShowLoginLink("https://login.example/a/1")
+	if got := tailnet.LoginLink(); got != "https://login.example/a/1" {
+		t.Errorf("LoginLink() = %q, want the link shown", got)
+	}
+
 	tailnet.Join(fake.TailnetDomain)
 
 	if got := tailnet.Domain(); got != fake.TailnetDomain {
 		t.Errorf("Domain() after joining = %q, want %q", got, fake.TailnetDomain)
+	}
+	if got := tailnet.LoginLink(); got != "" {
+		t.Errorf("LoginLink() after joining = %q, want none", got)
 	}
 	if got := fake.NewTailnet("x.ts.net").Domain(); got != "x.ts.net" {
 		t.Errorf("NewTailnet(x.ts.net).Domain() = %q", got)
@@ -185,5 +198,29 @@ func TestTailnetServeFailsWithErr(t *testing.T) {
 
 	if err := tailnet.Serve(t.Context(), nil); err != boom {
 		t.Errorf("Serve() = %v, want Err", err)
+	}
+}
+
+func TestCommandsRecordAndAnswer(t *testing.T) {
+	boom := errors.New("boom")
+	commands := &fake.Commands{
+		Missing: []string{"systemctl"},
+		Results: map[string]fake.Result{"claude mcp remove humhive": {Output: "not there", Err: boom}},
+	}
+
+	if path, err := commands.LookPath("claude"); path != "/usr/bin/claude" || err != nil {
+		t.Errorf("LookPath(claude) = %q, %v; want /usr/bin/claude", path, err)
+	}
+	if _, err := commands.LookPath("systemctl"); !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("LookPath(systemctl) error = %v, want exec.ErrNotFound", err)
+	}
+	if out, err := commands.Run(t.Context(), "claude", "mcp", "remove", "humhive"); out != "not there" || err != boom {
+		t.Errorf("Run(scripted) = %q, %v; want the script's answer", out, err)
+	}
+	if out, err := commands.Run(t.Context(), "systemctl", "--user", "daemon-reload"); out != "" || err != nil {
+		t.Errorf("Run(unscripted) = %q, %v; want success", out, err)
+	}
+	if got, want := commands.Ran(), []string{"claude mcp remove humhive", "systemctl --user daemon-reload"}; !slices.Equal(got, want) {
+		t.Errorf("Ran() = %q, want %q", got, want)
 	}
 }

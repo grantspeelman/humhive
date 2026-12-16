@@ -45,14 +45,22 @@ void main() {
             'link': 'https://humhive.tail-test.ts.net/apps/budget/',
           },
         ],
+        'tailnet': {
+          '__typename': 'Tailnet',
+          'loginLink': 'https://login.tailscale.com/a/abc123',
+          'domain': null,
+        },
       },
     });
 
-    final apps = await source.apps();
+    final store = await source.apps();
+    final apps = store.apps;
 
     expect(apps.map((a) => a.slug), ['todo', 'budget']);
     expect(apps.first.name, 'Todo');
     expect(apps.first.link, 'https://humhive.tail-test.ts.net/apps/todo/');
+    expect(store.tailnet.loginLink, 'https://login.tailscale.com/a/abc123');
+    expect(store.tailnet.domain, isNull);
 
     final request = requests.single;
     expect(request.method, 'POST');
@@ -62,17 +70,28 @@ void main() {
     final sent = jsonDecode(request.body) as Map<String, Object?>;
     expect(
       (sent['query'] as String).replaceAll(RegExp(r'\s+'), ' '),
-      contains('query Apps { apps { slug name link __typename } __typename }'),
+      contains(
+        'query Apps { apps { slug name link __typename } '
+        'tailnet { loginLink domain __typename } __typename }',
+      ),
     );
   });
 
   test('asks the store again on every call', () async {
     final source = sourceAnswering({
-      'data': {'__typename': 'Query', 'apps': <Object>[]},
+      'data': {
+        '__typename': 'Query',
+        'apps': <Object>[],
+        'tailnet': {
+          '__typename': 'Tailnet',
+          'loginLink': null,
+          'domain': 'humhive.tail-test.ts.net',
+        },
+      },
     });
 
-    expect(await source.apps(), isEmpty);
-    expect(await source.apps(), isEmpty);
+    expect((await source.apps()).apps, isEmpty);
+    expect((await source.apps()).apps, isEmpty);
     expect(requests, hasLength(2));
   });
 

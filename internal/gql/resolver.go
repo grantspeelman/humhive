@@ -35,3 +35,11 @@ func NewHandler(service *core.Service) http.Handler {
 	srv.Use(extension.Introspection{})
 	return srv
 }
+
+// orNull returns s, or nil (GraphQL's null) for "".
+func orNull(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}

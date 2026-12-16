@@ -31,8 +31,8 @@ func TestMain(m *testing.M) {
 }
 
 // TestClaudeCodeDeploysThroughHumhiveMCP starts `humhive mcp` as its own
-// process, the way Claude Code does after `claude mcp add humhive --
-// humhive mcp`, and talks MCP to it over the process's stdin and stdout.
+// process, the way Claude Code does once `humhive install` has registered
+// it, and talks MCP to it over the process's stdin and stdout.
 func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 	db, err := sqlite.Memory(t.Context())
 	if err != nil {
@@ -61,19 +61,27 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	note := "The user can't see this tool output, only your answer, so your answer must include the message for the user " +
+		"below exactly as it is. Copy it whole, from its first line to its last, with the QR code in its code block. " +
+		"Don't redraw, shorten or summarise the QR code. " +
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note.\n"
 	for _, step := range []struct {
 		tool    string
 		args    map[string]any
 		want    string
 		isError bool
 	}{
-		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). It opens at https://humhive.tail-test.ts.net/apps/todo-list/ ` +
-			`on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app`, false},
+		// deploy_app's reply is a note for the assistant, then the message
+		// for the user, which starts with the link and ends with the store
+		// page.
+		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). ` + note +
+			`**Todo list** is on Humhive. Open it on your laptop or phone: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			"Scan this QR code with your phone to open it there:\n\n```\n", false},
 		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/` +
-			"\nThe store page, https://humhive.tail-test.ts.net/, lists them all", false},
-		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"},
-			`Updated "Chores" (slug todo-list). It still opens at https://humhive.tail-test.ts.net/apps/todo-list/ ` +
-				`on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app`, false},
+			"\nThe store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/", false},
+		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"}, `Updated "Chores" (slug todo-list). ` + note +
+			`**Chores** is updated, at the same link: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			"Scan this QR code with your phone to open it there:\n\n```\n", false},
 		{"remove_app", map[string]any{"slug": "todo-list"},
 			`Removed "Chores" (slug todo-list). It's gone from Humhive and its link no longer opens. ` +
 				`The store page, https://humhive.tail-test.ts.net/, lists the apps left.`, false},
@@ -90,7 +98,11 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", step.tool, err)
 		}
-		if text := res.Content[0].(*mcp.TextContent).Text; res.IsError != step.isError || !strings.Contains(text, step.want) {
+		var blocks []string
+		for _, c := range res.Content {
+			blocks = append(blocks, c.(*mcp.TextContent).Text)
+		}
+		if text := strings.Join(blocks, "\n"); res.IsError != step.isError || !strings.Contains(text, step.want) {
 			t.Errorf("%s = %q (error %v), want %q (error %v)", step.tool, text, res.IsError, step.want, step.isError)
 		}
 	}

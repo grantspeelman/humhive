@@ -35,10 +35,9 @@ To make an app:
 1. Build it as one self-contained HTML file: all CSS and JavaScript inline, and no requests to other sites (no CDNs, web fonts, remote images or APIs).
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
-4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Give the user the link from the reply. It's on the user's tailnet, so it opens on their laptop and their phone. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
-6. When deploy_app's reply has a link, it also has a QR code of it, for the user's phone. Tool output is usually collapsed, so the user may not see it: copy the QR code into your answer exactly as it is, in a code block, next to the link. Only deploy_app replies have a QR code; never draw one yourself. For apps from list_apps, give the link.
-7. Once Humhive is on the user's tailnet, replies also give the store page's address. Tell the user it: the store page lists every app with a QR code to scan with their phone, so they can open apps there even if they can't see the QR code here.
+4. Write the file to disk, then call deploy_app with the file's absolute path. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
+5. After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given: the link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note before it. The user can't see tool output, only your answer. Never redraw, shorten or summarise the QR code, and never draw one yourself.
+6. list_apps and remove_app replies have no QR code. When they give the store page's address, pass it on to the user: the store page lists every app with a QR code to scan.
 
 If deploy_app returns an error, fix what it says and call it again.
 
@@ -46,19 +45,21 @@ To change an app that's already in Humhive, update it: write the whole new HTML 
 
 To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
-Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the link ` + "`humhive serve`" + ` printed, then call list_apps for the links.
+Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the "Log in to Tailscale" link at the top of the store page (the reply gives its address; or, failing that, the login link in the service log: ` + "`journalctl --user -u humhive`" + `; if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again), then call list_apps for the links.
 
 list_apps lists the apps already in Humhive, with their slugs and links.`
 
-const deployDescription = `Deploys an app to Humhive from the HTML file at path, and replies with the app's slug, name and link, ` +
-	`and, when there's a link, a QR code of it for the user's phone and the store page's address. ` +
+const deployDescription = `Deploys an app to Humhive from the HTML file at path. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
 	`which names the app and its address. Without a slug, each call adds a new app with a new link. ` +
 	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
-	`its name follows the new <title>. Give the user the link and, when there's one, ` +
-	`the QR code copied exactly as it is into a code block: tool output is usually collapsed, so the user may not see it.`
+	`its name follows the new <title>. The reply starts with a note for you, with the app's slug. ` +
+	`When the app has a link, a message for the user follows, in Markdown: the link, a QR code of it in a code block, ` +
+	`and the store page's address. Your answer must include that message exactly as given, ` +
+	`pasted as Markdown, not inside a code block of its own, and without the note: ` +
+	`the user can't see tool output, only your answer.`
 
-const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address.`
+const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address. It has no QR codes.`
 
 const removeDescription = `Removes the app with the slug from Humhive, with its earlier versions: its link stops working ` +
 	`and it can't be brought back. Only call it when the user asks for the app to be removed. ` +
@@ -75,25 +76,30 @@ type RemoveInput struct {
 	Slug string `json:"slug" jsonschema:"the slug of the app to remove, from list_apps or a deploy reply"`
 }
 
-// AppList is list_apps' structured result.
-type AppList struct {
-	Apps []App `json:"apps" jsonschema:"every app, oldest first"`
-}
-
 // New returns the MCP server, with its tools calling store.
-func New(store Store) *mcp.Server {
+//
+// The tools reply with text only (D38): their handlers' output type is any
+// and they return nil for it, so the SDK gives them no output schema and
+// their results no structuredContent. Claude Code hands the model only the
+// structuredContent when a result has it, which would drop the text with the
+// QR code and the store page's address.
+//
+// page is the store page's local address, the store `humhive mcp` calls,
+// which the replies give while the store hasn't joined the tailnet.
+func New(store Store, page string) *mcp.Server {
+	noLink := notJoined(page)
 	server := mcp.NewServer(&mcp.Implementation{Name: "humhive", Version: Version}, &mcp.ServerOptions{Instructions: Instructions})
 	no, yes := false, true
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "deploy_app",
 		Description: deployDescription,
 		Annotations: &mcp.ToolAnnotations{Title: "Deploy an app", DestructiveHint: &no, OpenWorldHint: &no},
-	}, deployApp(store))
+	}, deployApp(store, noLink))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_apps",
 		Description: listDescription,
 		Annotations: &mcp.ToolAnnotations{Title: "List the apps", ReadOnlyHint: true, OpenWorldHint: &no},
-	}, listApps(store))
+	}, listApps(store, noLink))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "remove_app",
 		Description: removeDescription,
@@ -104,72 +110,107 @@ func New(store Store) *mcp.Server {
 }
 
 // Serve runs the MCP server over in and out (stdin and stdout for `humhive
-// mcp`) until in ends or ctx is cancelled.
-func Serve(ctx context.Context, store Store, in io.Reader, out io.Writer) error {
-	return New(store).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}})
+// mcp`) until in ends or ctx is cancelled. page is as for New.
+func Serve(ctx context.Context, store Store, page string, in io.Reader, out io.Writer) error {
+	return New(store, page).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}})
 }
 
 type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
 
-func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in DeployInput) (*mcp.CallToolResult, App, error) {
+func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in DeployInput) (*mcp.CallToolResult, any, error) {
 		html, err := readApp(in.Path)
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
 		app, err := store.Deploy(ctx, html, in.Slug)
 		if errors.Is(err, ErrNoAppToUpdate) {
-			return nil, App{}, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
+			return nil, nil, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
 				"leave the slug out only when the user wants a new app", err)
 		}
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
-		done, opens := "Deployed", "It opens"
-		if in.Slug != "" {
-			done, opens = "Updated", "It still opens"
-		}
-		if app.Link == "" {
-			text := fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, notJoined)
-			return textResult(text), app, nil
-		}
-		text := fmt.Sprintf("%s %q (slug %s). %s at %s on the user's tailnet. ", done, app.Name, app.Slug, opens, app.Link) +
-			storePageNote(app.Link, "The store page, %s, lists every app with a QR code for the phone. ") +
-			"Here's a QR code of the link, to open it on their phone:"
-		return withQRCode(text, app.Link), app, nil
+		return deployReply(app, in.Slug != "", noLink), nil, nil
 	}
 }
 
-func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, App, error) {
+// deployReply is deploy_app's reply for app, which was just added, or
+// updated when updated is true. With a link, it's two text blocks (D37): a
+// note for the assistant saying to put the second into its answer as it is,
+// since the user can't see tool output, then that message for the user, in
+// Markdown, with the link, a QR code of it in a fenced code block, and the
+// store page's address. Without a link (D23), it's one block saying what to
+// do (noLink). A link too long for a QR code (thousands of characters, which a
+// store's links never are) gets no QR code.
+func deployReply(app App, updated bool, noLink string) *mcp.CallToolResult {
+	done, ready := "Deployed", "is on Humhive. Open it on your laptop or phone"
+	if updated {
+		done, ready = "Updated", "is updated, at the same link"
+	}
+	if app.Link == "" {
+		return textResult(fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, noLink))
+	}
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "**%s** %s: %s\n", markdownText(app.Name), ready, app.Link)
+	keep := "Copy it whole, from its first line to its last."
+	// The QR code is only spaces and half blocks, never a backtick, so the
+	// fence can't end early.
+	if code, err := qrcode.Terminal(app.Link); err == nil {
+		fmt.Fprintf(&msg, "\nScan this QR code with your phone to open it there:\n\n```\n%s```\n", code)
+		keep = "Copy it whole, from its first line to its last, with the QR code in its code block. " +
+			"Don't redraw, shorten or summarise the QR code."
+	}
+	msg.WriteString(storePageNote(app.Link, "\nThe store page lists every app with a QR code to scan: %s\n"))
+	note := fmt.Sprintf("%s %q (slug %s). The user can't see this tool output, only your answer, "+
+		"so your answer must include the message for the user below exactly as it is. %s "+
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note.", done, app.Name, app.Slug, keep)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: note}, &mcp.TextContent{Text: msg.String()}}}
+}
+
+func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, any, error) {
 		app, err := store.Remove(ctx, in.Slug)
 		if errors.Is(err, ErrNoSuchApp) {
-			return nil, App{}, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+			return nil, nil, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
 		}
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
 		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug) +
 			storePageNote(app.Link, " The store page, %s, lists the apps left.")
-		return textResult(text), app, nil
+		return textResult(text), nil, nil
 	}
 }
 
-// notJoined tells the assistant what to do when the store hasn't joined the
-// tailnet yet, so its apps have no links.
-const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the link " +
-	"`humhive serve` printed (restart it to see the link again), then call list_apps for the app's link."
+// markdownEscaper backslash-escapes the characters that would change how
+// text renders in Markdown, so an app's name shows as it is.
+var markdownEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `>`, `\>`, `~`, `\~`, `|`, `\|`)
 
-func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AppList, error) {
+// markdownText returns text with Markdown's special characters escaped.
+func markdownText(text string) string { return markdownEscaper.Replace(text) }
+
+// notJoined tells the assistant what to do when the store hasn't joined the
+// tailnet yet, so its apps have no links: log in with the link on the store
+// page at page, the store's local address.
+func notJoined(page string) string {
+	return "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the " +
+		"\"Log in to Tailscale\" link at the top of the store page, " + page + " (or, failing that, the login link " +
+		"in the service log: `journalctl --user -u humhive`; if it's not there, `systemctl --user restart humhive` " +
+		"shows it again), then call list_apps for the app's link."
+}
+
+func listApps(store Store, noLink string) mcp.ToolHandlerFor[struct{}, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		apps, err := store.Apps(ctx)
 		if err != nil {
-			return nil, AppList{}, err
+			return nil, nil, err
 		}
 		if len(apps) == 0 {
-			return textResult("Humhive has no apps yet."), AppList{Apps: []App{}}, nil
+			return textResult("Humhive has no apps yet."), nil, nil
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "Humhive has %d app(s), oldest first:", len(apps))
@@ -182,29 +223,16 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 			fmt.Fprintf(&b, "\n- %q (slug %s): %s", app.Name, app.Slug, link)
 		}
 		if !linked {
-			b.WriteString("\n" + notJoined)
+			b.WriteString("\n" + noLink)
 		} else {
-			b.WriteString(storePageNote(apps[0].Link, "\nThe store page, %s, lists them all with a QR code for the phone."))
+			b.WriteString(storePageNote(apps[0].Link, "\nThe store page lists every app with a QR code to scan: %s"))
 		}
-		return textResult(b.String()), AppList{Apps: apps}, nil
+		return textResult(b.String()), nil, nil
 	}
 }
 
 func textResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
-}
-
-// withQRCode returns a result with text and then, as a second text block, a
-// QR code of link drawn for the terminal. A link too long for a QR code
-// (thousands of characters, which a store's links never are) gets none.
-func withQRCode(text, link string) *mcp.CallToolResult {
-	result := textResult(text)
-	code, err := qrcode.Terminal(link)
-	if err != nil {
-		return result
-	}
-	result.Content = append(result.Content, &mcp.TextContent{Text: code})
-	return result
 }
 
 // openFile opens a file for reading; tests swap it to make opening or

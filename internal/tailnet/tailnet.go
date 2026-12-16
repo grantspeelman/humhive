@@ -63,6 +63,9 @@ type Node struct {
 
 	mu     sync.Mutex
 	domain string
+	// loginLink is the latest Tailscale login link while Serve waits for
+	// the owner's login.
+	loginLink string
 }
 
 var _ core.Tailnet = (*Node)(nil)
@@ -101,18 +104,39 @@ func disableLogUpload() {
 	logtail.Disable()
 }
 
+// LoginLink returns the latest link the owner opens to log in to Tailscale,
+// while Serve is joining the tailnet and waits for that login, or "" when it
+// isn't waiting: it has joined, it's still starting, or it has stopped.
+// Only the first join is watched; a later re-login (after the node's key
+// expires) isn't shown here.
+func (n *Node) LoginLink() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.loginLink
+}
+
+func (n *Node) setLoginLink(link string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.loginLink = link
+}
+
+// setDomain sets the node's ts.net name, and clears the login link in the
+// same step: a node with a name has joined, so it waits for no login. (Serve
+// has cleared it already, once Up returned.)
 func (n *Node) setDomain(domain string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.domain = domain
+	n.loginLink = ""
 }
 
 // Serve joins the tailnet and serves handler there, over HTTPS on port 443,
 // until ctx ends. It says on out that it's joining, and where the store page
 // is once it has. Until the owner has logged in to Tailscale it waits, and
-// shows them the login link on out. It always returns an error: ctx's once
-// ctx ends, or why it couldn't join or stopped serving. It closes the node
-// when it returns.
+// shows them the login link on out and through LoginLink. It always returns
+// an error: ctx's once ctx ends, or why it couldn't join or stopped serving.
+// It closes the node when it returns.
 func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	defer n.server.Close()
 	fmt.Fprintf(n.out, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", n.server.Hostname, n.server.Dir)
@@ -136,6 +160,10 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	status, err := n.server.Up(ctx)
 	stopWatching()
 	<-watched
+	// Up has returned, so the login is done (or failed, or ctx ended): the
+	// used link goes before anything listens on the tailnet, so no peer can
+	// read it there.
+	n.setLoginLink("")
 	if err != nil {
 		return fmt.Errorf("join the tailnet: %w", err)
 	}
@@ -187,7 +215,7 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 }
 
 // showLoginLink shows the owner each new Tailscale login link, from the
-// node's notifications, until ctx ends.
+// node's notifications, on out and through LoginLink, until ctx ends.
 func (n *Node) showLoginLink(ctx context.Context, lc *local.Client) {
 	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
 	if err != nil {
@@ -202,6 +230,7 @@ func (n *Node) showLoginLink(ctx context.Context, lc *local.Client) {
 		}
 		if link := note.BrowseToURL; link != nil && *link != shown {
 			shown = *link
+			n.setLoginLink(shown)
 			fmt.Fprintf(n.out, "humhive: to put the store on your tailnet, open this link and log in to Tailscale: %s\n", shown)
 		}
 	}

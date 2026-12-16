@@ -35,10 +35,10 @@ type Store interface {
 // App is an app as the store reports it.
 type App struct {
 	// Slug is the last part of the app's address, unique in the store.
-	Slug string `json:"slug" jsonschema:"the app's short name in its address, unique in the store"`
+	Slug string `json:"slug"`
 	// Name is the app's <title>.
-	Name string `json:"name" jsonschema:"the app's name, from its <title>"`
+	Name string `json:"name"`
 	// Link is where the app opens, on the tailnet, or "" until the store has
 	// joined it.
-	Link string `json:"link,omitempty" jsonschema:"where the app opens, on the user's tailnet; give it to the user. Missing until Humhive has joined the tailnet"`
+	Link string `json:"link"`
 }
