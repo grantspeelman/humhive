@@ -262,7 +262,8 @@ func (in Installer) nextSteps(bin string) {
 Humhive is installed. Next:
   1. The store runs at %s.
   2. The first time, log in to Tailscale, so your apps open on your phone too.
-     The link is in the service log: journalctl --user -u humhive -f
+     The store page shows a "Log in to Tailscale" link at the top until you do.
+     The link is also in the service log: journalctl --user -u humhive -f
   3. Start a new Claude Code session and ask it to build you an app.
 
 If you added humhive to Claude Code by hand before, remove that with

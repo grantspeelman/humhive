@@ -228,7 +228,8 @@ func TestInstallInstallsEverything(t *testing.T) {
 		"Wrote the Claude Code skill to " + s.skill(),
 		"Started the humhive service (" + s.unit() + ")",
 		"The store runs at http://localhost:4747",
-		"journalctl --user -u humhive -f",
+		"The store page shows a \"Log in to Tailscale\" link at the top until you do.",
+		"The link is also in the service log: journalctl --user -u humhive -f",
 		"Start a new Claude Code session",
 		"If you added humhive to Claude Code by hand before, remove that with\nclaude mcp remove humhive in that project.",
 		filepath.Dir(s.bin()) + " isn't on your PATH",
@@ -499,6 +500,7 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"The user doesn't see tool output in Claude Code, only your answer",
 		"Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
+		"the store page, http://localhost:4747, shows the login link",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md doesn't mention %q", want)

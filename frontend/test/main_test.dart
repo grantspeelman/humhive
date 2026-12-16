@@ -20,7 +20,15 @@ void main() {
         requests.add(request);
         return http.Response(
           jsonEncode({
-            'data': {'__typename': 'Query', 'apps': <Object>[]},
+            'data': {
+              '__typename': 'Query',
+              'apps': <Object>[],
+              'tailnet': {
+                '__typename': 'Tailnet',
+                'loginLink': null,
+                'domain': 'humhive.tail-test.ts.net',
+              },
+            },
           }),
           200,
           headers: {'content-type': 'application/json'},

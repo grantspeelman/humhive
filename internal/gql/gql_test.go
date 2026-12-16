@@ -112,6 +112,38 @@ func TestLinkIsNullBeforeJoiningTheTailnet(t *testing.T) {
 	}
 }
 
+// While the store waits for the owner's Tailscale login, the tailnet query
+// gives the login link; once it has joined, its domain and no link (D39).
+func TestTailnetGivesTheLoginLinkUntilTheStoreJoins(t *testing.T) {
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	tailnet := fake.NewTailnet("")
+	h := NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, tailnet))
+	ask := func() string {
+		t.Helper()
+		resp := do(t, h, query(`{ tailnet { loginLink domain } }`))
+		if len(resp.Errors) > 0 {
+			t.Fatalf("errors = %+v", resp.Errors)
+		}
+		return string(resp.Data)
+	}
+
+	if got, want := ask(), `{"tailnet":{"loginLink":null,"domain":null}}`; got != want {
+		t.Errorf("while starting: %s, want %s", got, want)
+	}
+	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
+	if got, want := ask(), `{"tailnet":{"loginLink":"https://login.tailscale.com/a/abc123","domain":null}}`; got != want {
+		t.Errorf("waiting for the login: %s, want %s", got, want)
+	}
+	tailnet.Join(fake.TailnetDomain)
+	if got, want := ask(), `{"tailnet":{"loginLink":null,"domain":"humhive.tail-test.ts.net"}}`; got != want {
+		t.Errorf("joined: %s, want %s", got, want)
+	}
+}
+
 func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
 	h := NewHandler(newService(t))
 

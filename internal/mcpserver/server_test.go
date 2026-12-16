@@ -69,7 +69,8 @@ func TestInstructionsAndTools(t *testing.T) {
 		"the QR code in its code block", "the store page's address", "The user can't see tool output",
 		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"list_apps and remove_app replies have no QR code", "pass it on to the user",
-		"log in to Tailscale", "in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
+		"log in to Tailscale", "\"Log in to Tailscale\" link at the top of the store page, http://localhost:4747",
+		"the login link in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
@@ -272,8 +273,9 @@ func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
 
 	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
-		"Ask the user to log in to Tailscale with the Tailscale login link, in the service log: `journalctl --user -u humhive` " +
-		"(if it's not there, `systemctl --user restart humhive` shows it again), then call list_apps for the app's link."
+		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://localhost:4747 " +
+		"(or, failing that, the login link in the service log: `journalctl --user -u humhive`; " +
+		"if it's not there, `systemctl --user restart humhive` shows it again), then call list_apps for the app's link."
 	if res.IsError || len(res.Content) != 1 || text != want {
 		t.Errorf("deploy_app = %q (error %v), want %q: no link, store page or QR code, and what to do", text, res.IsError, want)
 	}
@@ -431,7 +433,8 @@ func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
 	want := "Humhive has 1 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): no link yet` + "\n" +
 		"Humhive hasn't joined the user's tailnet yet."
-	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") {
+	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") ||
+		!strings.Contains(text, "top of the store page, http://localhost:4747") {
 		t.Errorf("list_apps = %q (error %v), want it to start %q and say what to do", text, res.IsError, want)
 	}
 }

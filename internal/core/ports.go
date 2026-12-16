@@ -45,4 +45,9 @@ type Tailnet interface {
 	// humhive.tail1234.ts.net, or "" until the store has joined it (the
 	// owner hasn't logged in to Tailscale yet, or it's still starting).
 	Domain() string
+	// LoginLink returns the link the owner opens to log in to Tailscale and
+	// put the store on their tailnet, while the store is first joining it and
+	// waits for that login, or "" when it isn't waiting for one (it has
+	// joined, or is still starting).
+	LoginLink() string
 }

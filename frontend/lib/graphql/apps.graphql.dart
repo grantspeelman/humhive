@@ -7,20 +7,28 @@ import 'package:gql/ast.dart';
 import 'package:graphql/client.dart' as graphql;
 
 class Query$Apps {
-  Query$Apps({required this.apps, this.$__typename = 'Query'});
+  Query$Apps({
+    required this.apps,
+    required this.tailnet,
+    this.$__typename = 'Query',
+  });
 
   factory Query$Apps.fromJson(Map<String, dynamic> json) {
     final l$apps = json['apps'];
+    final l$tailnet = json['tailnet'];
     final l$$__typename = json['__typename'];
     return Query$Apps(
       apps: (l$apps as List<dynamic>)
           .map((e) => Query$Apps$apps.fromJson((e as Map<String, dynamic>)))
           .toList(),
+      tailnet: Query$Apps$tailnet.fromJson((l$tailnet as Map<String, dynamic>)),
       $__typename: (l$$__typename as String),
     );
   }
 
   final List<Query$Apps$apps> apps;
+
+  final Query$Apps$tailnet tailnet;
 
   final String $__typename;
 
@@ -28,6 +36,8 @@ class Query$Apps {
     final _resultData = <String, dynamic>{};
     final l$apps = apps;
     _resultData['apps'] = l$apps.map((e) => e.toJson()).toList();
+    final l$tailnet = tailnet;
+    _resultData['tailnet'] = l$tailnet.toJson();
     final l$$__typename = $__typename;
     _resultData['__typename'] = l$$__typename;
     return _resultData;
@@ -36,9 +46,11 @@ class Query$Apps {
   @override
   int get hashCode {
     final l$apps = apps;
+    final l$tailnet = tailnet;
     final l$$__typename = $__typename;
     return Object.hashAll([
       Object.hashAll(l$apps.map((v) => v)),
+      l$tailnet,
       l$$__typename,
     ]);
   }
@@ -63,6 +75,11 @@ class Query$Apps {
         return false;
       }
     }
+    final l$tailnet = tailnet;
+    final lOther$tailnet = other.tailnet;
+    if (l$tailnet != lOther$tailnet) {
+      return false;
+    }
     final l$$__typename = $__typename;
     final lOther$$__typename = other.$__typename;
     if (l$$__typename != lOther$$__typename) {
@@ -85,13 +102,18 @@ abstract class CopyWith$Query$Apps<TRes> {
 
   factory CopyWith$Query$Apps.stub(TRes res) = _CopyWithStubImpl$Query$Apps;
 
-  TRes call({List<Query$Apps$apps>? apps, String? $__typename});
+  TRes call({
+    List<Query$Apps$apps>? apps,
+    Query$Apps$tailnet? tailnet,
+    String? $__typename,
+  });
   TRes apps(
     Iterable<Query$Apps$apps> Function(
       Iterable<CopyWith$Query$Apps$apps<Query$Apps$apps>>,
     )
     _fn,
   );
+  CopyWith$Query$Apps$tailnet<TRes> get tailnet;
 }
 
 class _CopyWithImpl$Query$Apps<TRes> implements CopyWith$Query$Apps<TRes> {
@@ -103,17 +125,23 @@ class _CopyWithImpl$Query$Apps<TRes> implements CopyWith$Query$Apps<TRes> {
 
   static const _undefined = <dynamic, dynamic>{};
 
-  TRes call({Object? apps = _undefined, Object? $__typename = _undefined}) =>
-      _then(
-        Query$Apps(
-          apps: apps == _undefined || apps == null
-              ? _instance.apps
-              : (apps as List<Query$Apps$apps>),
-          $__typename: $__typename == _undefined || $__typename == null
-              ? _instance.$__typename
-              : ($__typename as String),
-        ),
-      );
+  TRes call({
+    Object? apps = _undefined,
+    Object? tailnet = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps(
+      apps: apps == _undefined || apps == null
+          ? _instance.apps
+          : (apps as List<Query$Apps$apps>),
+      tailnet: tailnet == _undefined || tailnet == null
+          ? _instance.tailnet
+          : (tailnet as Query$Apps$tailnet),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
 
   TRes apps(
     Iterable<Query$Apps$apps> Function(
@@ -124,6 +152,11 @@ class _CopyWithImpl$Query$Apps<TRes> implements CopyWith$Query$Apps<TRes> {
     apps: _fn(_instance.apps.map((e) => CopyWith$Query$Apps$apps(e, (i) => i)))
         .toList(),
   );
+
+  CopyWith$Query$Apps$tailnet<TRes> get tailnet {
+    final local$tailnet = _instance.tailnet;
+    return CopyWith$Query$Apps$tailnet(local$tailnet, (e) => call(tailnet: e));
+  }
 }
 
 class _CopyWithStubImpl$Query$Apps<TRes> implements CopyWith$Query$Apps<TRes> {
@@ -131,9 +164,16 @@ class _CopyWithStubImpl$Query$Apps<TRes> implements CopyWith$Query$Apps<TRes> {
 
   TRes _res;
 
-  call({List<Query$Apps$apps>? apps, String? $__typename}) => _res;
+  call({
+    List<Query$Apps$apps>? apps,
+    Query$Apps$tailnet? tailnet,
+    String? $__typename,
+  }) => _res;
 
   apps(_fn) => _res;
+
+  CopyWith$Query$Apps$tailnet<TRes> get tailnet =>
+      CopyWith$Query$Apps$tailnet.stub(_res);
 }
 
 const documentNodeQueryApps = DocumentNode(
@@ -168,6 +208,37 @@ const documentNodeQueryApps = DocumentNode(
                 ),
                 FieldNode(
                   name: NameNode(value: 'link'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+                FieldNode(
+                  name: NameNode(value: '__typename'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+              ],
+            ),
+          ),
+          FieldNode(
+            name: NameNode(value: 'tailnet'),
+            alias: null,
+            arguments: [],
+            directives: [],
+            selectionSet: SelectionSetNode(
+              selections: [
+                FieldNode(
+                  name: NameNode(value: 'loginLink'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+                FieldNode(
+                  name: NameNode(value: 'domain'),
                   alias: null,
                   arguments: [],
                   directives: [],
@@ -446,4 +517,127 @@ class _CopyWithStubImpl$Query$Apps$apps<TRes>
   TRes _res;
 
   call({String? slug, String? name, String? link, String? $__typename}) => _res;
+}
+
+class Query$Apps$tailnet {
+  Query$Apps$tailnet({
+    this.loginLink,
+    this.domain,
+    this.$__typename = 'Tailnet',
+  });
+
+  factory Query$Apps$tailnet.fromJson(Map<String, dynamic> json) {
+    final l$loginLink = json['loginLink'];
+    final l$domain = json['domain'];
+    final l$$__typename = json['__typename'];
+    return Query$Apps$tailnet(
+      loginLink: (l$loginLink as String?),
+      domain: (l$domain as String?),
+      $__typename: (l$$__typename as String),
+    );
+  }
+
+  final String? loginLink;
+
+  final String? domain;
+
+  final String $__typename;
+
+  Map<String, dynamic> toJson() {
+    final _resultData = <String, dynamic>{};
+    final l$loginLink = loginLink;
+    _resultData['loginLink'] = l$loginLink;
+    final l$domain = domain;
+    _resultData['domain'] = l$domain;
+    final l$$__typename = $__typename;
+    _resultData['__typename'] = l$$__typename;
+    return _resultData;
+  }
+
+  @override
+  int get hashCode {
+    final l$loginLink = loginLink;
+    final l$domain = domain;
+    final l$$__typename = $__typename;
+    return Object.hashAll([l$loginLink, l$domain, l$$__typename]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! Query$Apps$tailnet || runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$loginLink = loginLink;
+    final lOther$loginLink = other.loginLink;
+    if (l$loginLink != lOther$loginLink) {
+      return false;
+    }
+    final l$domain = domain;
+    final lOther$domain = other.domain;
+    if (l$domain != lOther$domain) {
+      return false;
+    }
+    final l$$__typename = $__typename;
+    final lOther$$__typename = other.$__typename;
+    if (l$$__typename != lOther$$__typename) {
+      return false;
+    }
+    return true;
+  }
+}
+
+extension UtilityExtension$Query$Apps$tailnet on Query$Apps$tailnet {
+  CopyWith$Query$Apps$tailnet<Query$Apps$tailnet> get copyWith =>
+      CopyWith$Query$Apps$tailnet(this, (i) => i);
+}
+
+abstract class CopyWith$Query$Apps$tailnet<TRes> {
+  factory CopyWith$Query$Apps$tailnet(
+    Query$Apps$tailnet instance,
+    TRes Function(Query$Apps$tailnet) then,
+  ) = _CopyWithImpl$Query$Apps$tailnet;
+
+  factory CopyWith$Query$Apps$tailnet.stub(TRes res) =
+      _CopyWithStubImpl$Query$Apps$tailnet;
+
+  TRes call({String? loginLink, String? domain, String? $__typename});
+}
+
+class _CopyWithImpl$Query$Apps$tailnet<TRes>
+    implements CopyWith$Query$Apps$tailnet<TRes> {
+  _CopyWithImpl$Query$Apps$tailnet(this._instance, this._then);
+
+  final Query$Apps$tailnet _instance;
+
+  final TRes Function(Query$Apps$tailnet) _then;
+
+  static const _undefined = <dynamic, dynamic>{};
+
+  TRes call({
+    Object? loginLink = _undefined,
+    Object? domain = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps$tailnet(
+      loginLink: loginLink == _undefined
+          ? _instance.loginLink
+          : (loginLink as String?),
+      domain: domain == _undefined ? _instance.domain : (domain as String?),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
+}
+
+class _CopyWithStubImpl$Query$Apps$tailnet<TRes>
+    implements CopyWith$Query$Apps$tailnet<TRes> {
+  _CopyWithStubImpl$Query$Apps$tailnet(this._res);
+
+  TRes _res;
+
+  call({String? loginLink, String? domain, String? $__typename}) => _res;
 }
