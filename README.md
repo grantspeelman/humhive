@@ -45,11 +45,9 @@ tracked in [the first workflow plan](plans/first-workflow-skeleton.md).
 
 ## Install
 
-<!-- S9: confirm against S8a/S8b -->
-
 You need:
 
-- Linux (tried on Omarchy)
+- Linux with systemd (tried on Omarchy)
 - [Claude Code](https://claude.com/claude-code)
 - a [Tailscale](https://tailscale.com) tailnet with MagicDNS and HTTPS certificates turned on
   (in the Tailscale admin console)
@@ -57,25 +55,34 @@ You need:
 - an iPhone with the Tailscale app, signed in to the same tailnet
 - the toolchain from [Developer setup](#developer-setup), to build Humhive
 
-Build it, then install it:
+Build it, then install it as yourself (not with `sudo`):
 
 ```bash
 rake build
 bin/humhive install
 ```
 
-<!-- S9: confirm against S8a/S8b -->
 `humhive install`:
 
 - copies the binary to `~/.local/bin/humhive`;
-- registers the MCP server with Claude Code, for your user (all your projects);
-- installs the Humhive skill at `~/.claude/skills/humhive/SKILL.md`;
-- sets up a systemd user service that runs `humhive serve`.
+- registers its MCP server with Claude Code for your user, so in all your projects
+  (`claude mcp add --scope user humhive`, with the copied binary's full path);
+- writes the Humhive skill to `~/.claude/skills/humhive/SKILL.md` (under `$CLAUDE_CONFIG_DIR` if
+  you set it);
+- sets up and starts `humhive.service`, a systemd user service that runs `humhive serve` while
+  you're logged in and restarts it 10 seconds after a failure.
 
-<!-- S9: confirm against S8a/S8b -->
-On its first run, the store needs you to log in to Tailscale once. The login link is in the
-service's log and on the store page. After that, start a new Claude Code session and ask:
-*"build me a todo app and put it on my phone"*.
+Run it again to upgrade: it replaces each file and restarts the service.
+
+The first time, the store needs you to log in to Tailscale once. Open the store page at
+<http://localhost:4747> and follow the "Log in to Tailscale" link at the top; the link is also
+in the service log (`journalctl --user -u humhive -f`). Once you've logged in, the banner goes
+and the store is on your tailnet at `https://humhive.<tailnet>.ts.net/` (or `humhive-1` if that
+name is taken).
+
+To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
+and ask: *"build me a todo app and put it on my phone"*. Claude's answer should have the app's
+link, a QR code and the store page's address.
 
 ## Developer setup
 

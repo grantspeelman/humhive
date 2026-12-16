@@ -256,7 +256,8 @@ The store page lists the apps throughout.
     - `rake go:cover` still shows 100%;
     - on a clean Linux user account, `humhive install`, then the Tailscale login, then a fresh Claude Code session runs the full loop in "Done when".
   - Depends on: S7.
-- [ ] **S9: end-to-end proof and the docs**
+- [x] **S9: end-to-end proof and the docs**
+  - Result (16 Dec 2026): the full-loop Playwright test (#26) deploys an app through GraphQL, sees it on the store page, opens it, updates it at the same link and removes it, and passes in Chromium and WebKit (iPhone 15) in CI. The README and BRAINSTORM.md now describe the running skeleton: the README's status and install steps, and BRAINSTORM's "What runs today", decisions table (D1–D15 and D35–D39), skill, MCP replies, login banner, testing rule and later slices.
   - Aim:
     - one Playwright test of the whole loop against the test build with the fake tailnet: deploy through GraphQL, see the app on the store page, open it, update it, remove it. The MCP side rests on S2's Go stdio test;
     - BRAINSTORM.md and the README record this plan's decisions: the assistant (MCP) is the main path, drag and drop is deferred, Claude Code and Linux come first, and the skeleton leaves out the security layers;
@@ -318,3 +319,4 @@ None open.
 - 16 Dec 2026: D39 (the login link in the API and on the store page, cleared on join, the page asking again until the store has joined) and D40 (the e2e build's fake login), decided in S8. The store page shows the Tailscale login link while the store waits for the login, and a Playwright test logs a second e2e store in through a fake login page
 - 16 Dec 2026: Later slice added: staying on the tailnet after a logout (the store only watches the Tailscale login while it first joins)
 - 16 Dec 2026: S8 is done: `humhive install`, the skill and the store page's login link. The clean-account run covered the Tailscale login from the service log; the store page's login banner wasn't checked on a real tailnet
+- 16 Dec 2026: S9 is done: the full-loop Playwright test passes in Chromium and WebKit in CI, and the README and BRAINSTORM.md describe what the skeleton runs and how to install it. This plan's slices are all done
