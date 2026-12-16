@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Agreed · **Last revised:** 16 Dec 2026
+**Status:** Done · **Last revised:** 16 Dec 2026
 
 ## Outcome
 
@@ -19,6 +19,8 @@ A person using Claude Code on their Linux laptop can install Humhive, ask Claude
 The store page lists the apps throughout.
 
 ## Repo context
+
+As when the plan was agreed (13 Dec 2026).
 
 - **Stack and layout:**
   - No product code yet. The only Go module is the spike in `spikes/packaging/` (Go 1.27).

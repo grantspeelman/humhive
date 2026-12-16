@@ -34,14 +34,14 @@ Ask your AI to put an app on it, open it on your phone, and only your devices ca
              we are here: the loop runs, the safety layers come next
 ```
 
-A **first running skeleton** exists. With Claude Code on Linux, you ask Claude to build an
-app and put it on your phone. Claude deploys it to Humhive, and the app opens on your laptop
-and your iPhone over your tailnet. You can ask Claude to update it or remove it.
+With Claude Code on Linux, you ask Claude to build an app and put it on your phone. Claude
+deploys it to Humhive, and the app opens on your laptop and your iPhone over your tailnet. You can ask Claude to update it or remove it.
 
 It does **not** have the security layers yet (see [What keeps it safe](#what-keeps-it-safe)), so
 only put apps on it that you trust. Other assistants and platforms, offline use and dropping in
-a downloaded file come later. Much of what follows is still a plan, not a promise. The work is
-tracked in [the first workflow plan](plans/first-workflow-skeleton.md).
+a downloaded file come later. Much of what follows is still a plan, not a promise. The first
+build was planned in [the first workflow plan](plans/first-workflow-skeleton.md), which also lists
+what comes next.
 
 ## Install
 
@@ -65,7 +65,7 @@ bin/humhive install
 `humhive install`:
 
 - copies the binary to `~/.local/bin/humhive`;
-- registers its MCP server with Claude Code for your user, so in all your projects
+- registers its MCP server with Claude Code for your user, so it's there in all your projects
   (`claude mcp add --scope user humhive`, with the copied binary's full path);
 - writes the Humhive skill to `~/.claude/skills/humhive/SKILL.md` (under `$CLAUDE_CONFIG_DIR` if
   you set it);
@@ -75,10 +75,10 @@ bin/humhive install
 Run it again to upgrade: it replaces each file and restarts the service.
 
 The first time, the store needs you to log in to Tailscale once. Open the store page at
-<http://localhost:4747> and follow the "Log in to Tailscale" link at the top; the link is also
-in the service log (`journalctl --user -u humhive -f`). Once you've logged in, the banner goes
-and the store is on your tailnet at `https://humhive.<tailnet>.ts.net/` (or `humhive-1` if that
-name is taken).
+<http://localhost:4747> and follow the "Log in to Tailscale" link in the banner at the top; the
+link is also in the service log (`journalctl --user -u humhive -f`). Once you've logged in, the
+banner goes and the store is on your tailnet at `https://humhive.<tailnet>.ts.net/` (or a name like
+`humhive-1` if `humhive` is taken; the service log gives the address).
 
 To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
 and ask: *"build me a todo app and put it on my phone"*. Claude's answer should have the app's
