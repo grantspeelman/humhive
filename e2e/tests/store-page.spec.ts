@@ -81,12 +81,25 @@ test('the store page lists a deployed app, and opens it, without leaving the sto
   await expect(page.getByRole('link', { name: `Open ${other.name}`, exact: true })).toBeVisible();
 
   // The link opens the app in a new tab.
+  const store = page.url();
+  // Every navigation the store's tab makes from here on: there should be none.
+  const navigations: string[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  });
   const opened = context.waitForEvent('page');
   await link.click();
   const app = await opened;
   await app.waitForLoadState();
   await expect(app).toHaveURL(todo.link);
   await expect(app.getByRole('heading', { name: 'My todos' })).toBeVisible();
+
+  // ...and the store's tab stays on the store page, with the app open in
+  // just the one new tab.
+  expect(navigations).toEqual([]);
+  expect(page.url()).toBe(store);
+  await expect(link).toBeVisible();
+  expect(context.pages()).toHaveLength(2);
 
   // Nothing went to another host: not CanvasKit from Google's CDN, not
   // fonts from fonts.gstatic.com.

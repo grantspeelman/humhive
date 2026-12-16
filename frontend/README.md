@@ -19,10 +19,11 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 
 - `lib/graphql/schema.graphql` is a symlink to the repository's one
   `schema.graphql`; the query the page sends is `lib/graphql/apps.graphql`.
-- The page reaches the outside world through two ports, declared in
-  `lib/src/store_page.dart`: `AppsSource` (the GraphQL client) and
-  `LinkOpener` (url_launcher, opening a new tab). The widget tests use the
-  fakes in `test/fakes.dart`.
+- The page gets the apps through one port, `AppsSource` (the GraphQL client),
+  declared in `lib/src/store_page.dart`. Each app's link is url_launcher's
+  `Link` with `LinkTarget.blank`, so the app opens in a new tab and the
+  store's tab stays put (D34). The widget tests use the fakes in
+  `test/fakes.dart`, including one for url_launcher's platform side.
 - `web/flutter_bootstrap.js` loads the page without a service worker, tells
   every browser to use the full CanvasKit (the only one the store ships), and
   points Flutter's fallback fonts at the store instead of

@@ -16,7 +16,7 @@ dependencies:
   http: ^1.7.0
   material_ui: ^1.1.0
   qr_flutter: ^4.1.0
-  # Opens an app's link in a new tab (LinkOpener's real adapter).
+  # Each app's link: url_launcher's Link, opening a new tab (D34).
   url_launcher: ^6.3.3
 
 dev_dependencies:
@@ -26,7 +26,7 @@ dev_dependencies:
   # Generate the typed GraphQL client from schema.graphql (see build.yaml).
   build_runner: ^2.16.2
   graphql_codegen: ^3.0.2
-  # For a fake url_launcher platform in the LinkOpener adapter's test.
+  # For a fake url_launcher platform in the widget tests.
   plugin_platform_interface: ^2.1.8
   url_launcher_platform_interface: ^2.3.2
 

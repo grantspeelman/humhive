@@ -1,9 +1,13 @@
-// Fakes for the store page's ports (lib/src/store_page.dart).
+// Fakes for the store page's port (lib/src/store_page.dart) and for
+// url_launcher's platform side, which its links open through.
 
 import 'dart:async';
 
 import 'package:humhive/graphql/apps.graphql.dart';
 import 'package:humhive/src/store_page.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 /// An app as the `apps` query returns it.
 Query$Apps$apps app(String slug, String name) => Query$Apps$apps(
@@ -25,21 +29,19 @@ class FakeAppsSource implements AppsSource {
   }
 }
 
-/// A [LinkOpener] that records the links it was asked to open, and then
-/// succeeds, fails or throws.
-class FakeLinkOpener implements LinkOpener {
-  FakeLinkOpener({this.succeeds = true, this.throws = false});
-
-  final bool succeeds;
-  final bool throws;
-  final opened = <Uri>[];
+/// Stands in for url_launcher's platform side (on the web, url_launcher_web),
+/// recording each launch. Its [linkDelegate] is null, as off the web, so a
+/// link follows through [launchUrl].
+class FakeUrlLauncher extends UrlLauncherPlatform
+    with MockPlatformInterfaceMixin {
+  final launches = <(String, LaunchOptions)>[];
 
   @override
-  Future<bool> open(Uri link) async {
-    opened.add(link);
-    if (throws) {
-      throw Exception('no browser');
-    }
-    return succeeds;
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    launches.add((url, options));
+    return true;
   }
 }
