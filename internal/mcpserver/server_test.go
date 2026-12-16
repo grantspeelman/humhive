@@ -175,9 +175,16 @@ func TestToolsReplyWithTextOnly(t *testing.T) {
 		}
 	}
 	store.NotJoined = true
-	for tool, args := range map[string]any{"deploy_app": map[string]any{"path": path}, "list_apps": nil} {
-		if res, _ := call(t, cs, tool, args); res.StructuredContent != nil {
-			t.Errorf("%s before joining the tailnet has structuredContent %v, want text only", tool, res.StructuredContent)
+	for _, step := range []struct {
+		tool string
+		args any
+	}{
+		{"deploy_app", map[string]any{"path": path}},
+		{"list_apps", nil},
+		{"remove_app", map[string]any{"slug": "app-1"}},
+	} {
+		if res, _ := call(t, cs, step.tool, step.args); res.StructuredContent != nil || res.IsError {
+			t.Errorf("%s(%v) before joining the tailnet = %+v, want a text-only success", step.tool, step.args, res)
 		}
 	}
 }

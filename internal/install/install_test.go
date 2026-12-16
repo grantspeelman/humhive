@@ -496,6 +496,7 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"self-contained HTML file", "no requests to other sites", "localStorage", "<title>",
 		"absolute path", "deploy_app", "slug", "list_apps", "remove_app", "only when the user asks",
 		"message for the user", "QR code", "code block", "never draw one yourself",
+		"The user doesn't see tool output in Claude Code, only your answer",
 		"Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
 	} {
