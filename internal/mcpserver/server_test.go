@@ -20,11 +20,14 @@ import (
 	"github.com/grantspeelman/humhive/internal/qrcode"
 )
 
+// page is the store page's address the tests start the server with.
+const page = "http://store.test:4747"
+
 // connect starts the server over store and returns a client session to it.
 func connect(t *testing.T, store mcpserver.Store) *mcp.ClientSession {
 	t.Helper()
 	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := mcpserver.New(store).Connect(t.Context(), serverT, nil)
+	ss, err := mcpserver.New(store, page).Connect(t.Context(), serverT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,7 @@ func TestInstructionsAndTools(t *testing.T) {
 		"the QR code in its code block", "the store page's address", "The user can't see tool output",
 		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"list_apps and remove_app replies have no QR code", "pass it on to the user",
-		"log in to Tailscale", "\"Log in to Tailscale\" link at the top of the store page, http://localhost:4747",
+		"log in to Tailscale", "\"Log in to Tailscale\" link at the top of the store page (the reply gives its address",
 		"the login link in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
@@ -81,6 +84,10 @@ func TestInstructionsAndTools(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
 		}
+	}
+	// The store may be elsewhere (--store), so the instructions give no address.
+	if strings.Contains(got, "localhost") {
+		t.Errorf("instructions give a store address:\n%s", got)
 	}
 	tools, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
@@ -273,7 +280,7 @@ func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
 
 	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
-		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://localhost:4747 " +
+		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://store.test:4747 " +
 		"(or, failing that, the login link in the service log: `journalctl --user -u humhive`; " +
 		"if it's not there, `systemctl --user restart humhive` shows it again), then call list_apps for the app's link."
 	if res.IsError || len(res.Content) != 1 || text != want {
@@ -434,7 +441,7 @@ func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
 		`- "App 1" (slug app-1): no link yet` + "\n" +
 		"Humhive hasn't joined the user's tailnet yet."
 	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") ||
-		!strings.Contains(text, "top of the store page, http://localhost:4747") {
+		!strings.Contains(text, "top of the store page, http://store.test:4747 (") {
 		t.Errorf("list_apps = %q (error %v), want it to start %q and say what to do", text, res.IsError, want)
 	}
 }
@@ -443,7 +450,8 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 	serverIn, clientOut := io.Pipe()
 	clientIn, serverOut := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- mcpserver.Serve(t.Context(), &fake.StoreAPI{}, serverIn, serverOut) }()
+	store := &fake.StoreAPI{NotJoined: true}
+	go func() { done <- mcpserver.Serve(t.Context(), store, "http://localhost:9999", serverIn, serverOut) }()
 
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(),
 		&mcp.IOTransport{Reader: clientIn, Writer: clientOut}, nil)
@@ -452,6 +460,12 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 	}
 	if _, text := call(t, cs, "list_apps", nil); text != "Humhive has no apps yet." {
 		t.Errorf("list_apps = %q", text)
+	}
+	// Before the store joins the tailnet, the reply gives the store page it
+	// was started with.
+	store.Deploy(t.Context(), []byte("one"), "")
+	if _, text := call(t, cs, "list_apps", nil); !strings.Contains(text, "top of the store page, http://localhost:9999 (") {
+		t.Errorf("list_apps = %q, want the store page it was started with", text)
 	}
 	cs.Close()
 
@@ -470,7 +484,7 @@ func TestServeStopsWhenCancelled(t *testing.T) {
 	t.Cleanup(func() { w.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- mcpserver.Serve(ctx, &fake.StoreAPI{}, in, io.Discard) }()
+	go func() { done <- mcpserver.Serve(ctx, &fake.StoreAPI{}, page, in, io.Discard) }()
 
 	cancel()
 

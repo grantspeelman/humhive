@@ -215,7 +215,7 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 	}
 	// The session ends when stdin closes (the assistant quit) or ctx is
 	// cancelled (a signal); both are a normal end.
-	if err := mcpserver.Serve(ctx, client, stdin, stdout); err != nil && ctx.Err() == nil {
+	if err := mcpserver.Serve(ctx, client, strings.TrimSuffix(*storeURL, "/"), stdin, stdout); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(stderr, "humhive mcp: %v\n", err)
 		return 1
 	}

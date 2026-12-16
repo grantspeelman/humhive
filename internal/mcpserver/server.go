@@ -45,7 +45,7 @@ To change an app that's already in Humhive, update it: write the whole new HTML 
 
 To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
-Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the "Log in to Tailscale" link at the top of the store page, http://localhost:4747 (or, failing that, the login link in the service log: ` + "`journalctl --user -u humhive`" + `; if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again), then call list_apps for the links.
+Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the "Log in to Tailscale" link at the top of the store page (the reply gives its address; or, failing that, the login link in the service log: ` + "`journalctl --user -u humhive`" + `; if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again), then call list_apps for the links.
 
 list_apps lists the apps already in Humhive, with their slugs and links.`
 
@@ -83,19 +83,23 @@ type RemoveInput struct {
 // their results no structuredContent. Claude Code hands the model only the
 // structuredContent when a result has it, which would drop the text with the
 // QR code and the store page's address.
-func New(store Store) *mcp.Server {
+//
+// page is the store page's local address, the store `humhive mcp` calls,
+// which the replies give while the store hasn't joined the tailnet.
+func New(store Store, page string) *mcp.Server {
+	noLink := notJoined(page)
 	server := mcp.NewServer(&mcp.Implementation{Name: "humhive", Version: Version}, &mcp.ServerOptions{Instructions: Instructions})
 	no, yes := false, true
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "deploy_app",
 		Description: deployDescription,
 		Annotations: &mcp.ToolAnnotations{Title: "Deploy an app", DestructiveHint: &no, OpenWorldHint: &no},
-	}, deployApp(store))
+	}, deployApp(store, noLink))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_apps",
 		Description: listDescription,
 		Annotations: &mcp.ToolAnnotations{Title: "List the apps", ReadOnlyHint: true, OpenWorldHint: &no},
-	}, listApps(store))
+	}, listApps(store, noLink))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "remove_app",
 		Description: removeDescription,
@@ -106,16 +110,16 @@ func New(store Store) *mcp.Server {
 }
 
 // Serve runs the MCP server over in and out (stdin and stdout for `humhive
-// mcp`) until in ends or ctx is cancelled.
-func Serve(ctx context.Context, store Store, in io.Reader, out io.Writer) error {
-	return New(store).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}})
+// mcp`) until in ends or ctx is cancelled. page is as for New.
+func Serve(ctx context.Context, store Store, page string, in io.Reader, out io.Writer) error {
+	return New(store, page).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}})
 }
 
 type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
 
-func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, any] {
+func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in DeployInput) (*mcp.CallToolResult, any, error) {
 		html, err := readApp(in.Path)
 		if err != nil {
@@ -129,7 +133,7 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, any] {
 		if err != nil {
 			return nil, nil, err
 		}
-		return deployReply(app, in.Slug != ""), nil, nil
+		return deployReply(app, in.Slug != "", noLink), nil, nil
 	}
 }
 
@@ -139,15 +143,15 @@ func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, any] {
 // since the user can't see tool output, then that message for the user, in
 // Markdown, with the link, a QR code of it in a fenced code block, and the
 // store page's address. Without a link (D23), it's one block saying what to
-// do. A link too long for a QR code (thousands of characters, which a
+// do (noLink). A link too long for a QR code (thousands of characters, which a
 // store's links never are) gets no QR code.
-func deployReply(app App, updated bool) *mcp.CallToolResult {
+func deployReply(app App, updated bool, noLink string) *mcp.CallToolResult {
 	done, ready := "Deployed", "is on Humhive. Open it on your laptop or phone"
 	if updated {
 		done, ready = "Updated", "is updated, at the same link"
 	}
 	if app.Link == "" {
-		return textResult(fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, notJoined))
+		return textResult(fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, noLink))
 	}
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "**%s** %s: %s\n", markdownText(app.Name), ready, app.Link)
@@ -190,13 +194,16 @@ var markdownEscaper = strings.NewReplacer(
 func markdownText(text string) string { return markdownEscaper.Replace(text) }
 
 // notJoined tells the assistant what to do when the store hasn't joined the
-// tailnet yet, so its apps have no links.
-const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the " +
-	"\"Log in to Tailscale\" link at the top of the store page, http://localhost:4747 (or, failing that, the login link " +
-	"in the service log: `journalctl --user -u humhive`; if it's not there, `systemctl --user restart humhive` " +
-	"shows it again), then call list_apps for the app's link."
+// tailnet yet, so its apps have no links: log in with the link on the store
+// page at page, the store's local address.
+func notJoined(page string) string {
+	return "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the " +
+		"\"Log in to Tailscale\" link at the top of the store page, " + page + " (or, failing that, the login link " +
+		"in the service log: `journalctl --user -u humhive`; if it's not there, `systemctl --user restart humhive` " +
+		"shows it again), then call list_apps for the app's link."
+}
 
-func listApps(store Store) mcp.ToolHandlerFor[struct{}, any] {
+func listApps(store Store, noLink string) mcp.ToolHandlerFor[struct{}, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		apps, err := store.Apps(ctx)
 		if err != nil {
@@ -216,7 +223,7 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, any] {
 			fmt.Fprintf(&b, "\n- %q (slug %s): %s", app.Name, app.Slug, link)
 		}
 		if !linked {
-			b.WriteString("\n" + notJoined)
+			b.WriteString("\n" + noLink)
 		} else {
 			b.WriteString(storePageNote(apps[0].Link, "\nThe store page lists every app with a QR code to scan: %s"))
 		}

@@ -28,13 +28,20 @@ import (
 // URL. Its links are on the tailnet.
 func startStore(t *testing.T) string {
 	t.Helper()
+	return startStoreOn(t, fake.TailnetDomain)
+}
+
+// startStoreOn is startStore on a fake tailnet joined as domain, or not
+// joined yet when domain is "".
+func startStoreOn(t *testing.T, domain string) string {
+	t.Helper()
 	db, err := sqlite.Memory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
-		fake.NewTailnet(fake.TailnetDomain))
+		fake.NewTailnet(domain))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +130,20 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("humhive mcp didn't stop when stdin closed")
+	}
+}
+
+// Before the store joins the tailnet, the replies point to the login link on
+// the store page at the address humhive mcp was given, without its final /.
+func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
+	store := startStoreOn(t, "")
+	cs, _, _ := startMCP(t, []string{"--store", store + "/"}, nil)
+	defer cs.Close()
+
+	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title>")})
+	want := "\"Log in to Tailscale\" link at the top of the store page, " + store + " ("
+	if isErr || !strings.Contains(text, "it has no link yet") || !strings.Contains(text, want) {
+		t.Errorf("deploy_app = %q (error %v), want no link and %q", text, isErr, want)
 	}
 }
 
