@@ -122,8 +122,8 @@ func (n *Node) setLoginLink(link string) {
 }
 
 // setDomain sets the node's ts.net name, and clears the login link in the
-// same step: a node with a name has joined, so it waits for no login, and no
-// reader sees it joined and still waiting.
+// same step: a node with a name has joined, so it waits for no login. (Serve
+// has cleared it already, once Up returned.)
 func (n *Node) setDomain(domain string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -134,13 +134,11 @@ func (n *Node) setDomain(domain string) {
 // Serve joins the tailnet and serves handler there, over HTTPS on port 443,
 // until ctx ends. It says on out that it's joining, and where the store page
 // is once it has. Until the owner has logged in to Tailscale it waits, and
-// shows them the login link on out and through LoginLink. It always returns an error: ctx's once
-// ctx ends, or why it couldn't join or stopped serving. It closes the node
-// when it returns.
+// shows them the login link on out and through LoginLink. It always returns
+// an error: ctx's once ctx ends, or why it couldn't join or stopped serving.
+// It closes the node when it returns.
 func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	defer n.server.Close()
-	// However it stops, it no longer waits for a login.
-	defer n.setLoginLink("")
 	fmt.Fprintf(n.out, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", n.server.Hostname, n.server.Dir)
 	// LocalClient starts the node, so a failure to start shows up here (and
 	// can be tested) rather than inside Up.
@@ -162,6 +160,10 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	status, err := n.server.Up(ctx)
 	stopWatching()
 	<-watched
+	// Up has returned, so the login is done (or failed, or ctx ended): the
+	// used link goes before anything listens on the tailnet, so no peer can
+	// read it there.
+	n.setLoginLink("")
 	if err != nil {
 		return fmt.Errorf("join the tailnet: %w", err)
 	}

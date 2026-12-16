@@ -15,8 +15,9 @@ const TailnetDomain = "humhive.tail-test.ts.net"
 // Tailnet is the fake core.Tailnet: the store's node on a tailnet that
 // exists only in memory. It has joined the tailnet once Join has given it a
 // name; until then, ShowLoginLink can make it wait for the owner's login
-// with a link, as the real one does. Serve, which `humhive serve` runs, serves nothing: it fails with Err
-// when that's set, and otherwise waits for its context to end.
+// with a link, as the real one does. Serve, which `humhive serve` runs,
+// serves nothing: it fails with Err when that's set, and otherwise waits for
+// its context to end.
 type Tailnet struct {
 	mu        sync.Mutex
 	domain    string
