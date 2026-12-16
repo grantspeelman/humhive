@@ -14,13 +14,27 @@ import (
 type Files interface {
 	MkdirAll(dir string, perm fs.FileMode) error
 	ReadFile(name string) ([]byte, error)
-	WriteFile(name string, data []byte, perm fs.FileMode) error
-	Chmod(name string, perm fs.FileMode) error
+	// CreateTemp creates a new file in dir, with a random name made from
+	// pattern, as os.CreateTemp.
+	CreateTemp(dir, pattern string) (TempFile, error)
 	Rename(from, to string) error
 	Remove(name string) error
 	// SameFile reports whether a and b are the same file (through symlinks
 	// and hard links too). It's false if either doesn't exist.
 	SameFile(a, b string) bool
+	// IsExecutable reports whether name is a regular file (through
+	// symlinks) that someone may run.
+	IsExecutable(name string) bool
+}
+
+// TempFile is a new file being written, as *os.File.
+type TempFile interface {
+	Name() string
+	Write(data []byte) (int, error)
+	Chmod(perm fs.FileMode) error
+	// Sync flushes the file to disk.
+	Sync() error
+	Close() error
 }
 
 // Commands runs the programs install drives: claude and systemctl. The
@@ -45,13 +59,14 @@ func (OSFiles) MkdirAll(dir string, perm fs.FileMode) error { return os.MkdirAll
 // ReadFile is os.ReadFile.
 func (OSFiles) ReadFile(name string) ([]byte, error) { return os.ReadFile(name) }
 
-// WriteFile is os.WriteFile.
-func (OSFiles) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	return os.WriteFile(name, data, perm)
+// CreateTemp is os.CreateTemp.
+func (OSFiles) CreateTemp(dir, pattern string) (TempFile, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
-
-// Chmod is os.Chmod.
-func (OSFiles) Chmod(name string, perm fs.FileMode) error { return os.Chmod(name, perm) }
 
 // Rename is os.Rename.
 func (OSFiles) Rename(from, to string) error { return os.Rename(from, to) }
@@ -70,6 +85,16 @@ func (OSFiles) SameFile(a, b string) bool {
 		return false
 	}
 	return os.SameFile(infoA, infoB)
+}
+
+// IsExecutable stats name and checks it's a regular file with an execute
+// bit set.
+func (OSFiles) IsExecutable(name string) bool {
+	info, err := os.Stat(name)
+	if err != nil {
+		return false
+	}
+	return info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
 // ExecCommands runs real programs, with os/exec.

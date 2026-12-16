@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
@@ -61,7 +62,7 @@ func TestInstallInstalls(t *testing.T) {
 	if data, err := os.ReadFile(bin); string(data) != "humhive" {
 		t.Errorf("%s = %q (%v), want the running binary", bin, data, err)
 	}
-	if got := commands.Ran(); !slices.Contains(got, "claude mcp add --scope user humhive -- "+bin+" mcp") {
+	if got := commands.Ran(); !slices.Contains(got, "/usr/bin/claude mcp add --scope user humhive -- "+bin+" mcp") {
 		t.Errorf("ran %q, want the MCP server added", got)
 	}
 }
@@ -85,5 +86,26 @@ func TestInstallUsesTheRealProgramsAndBinary(t *testing.T) {
 	got, err := installExecutable()
 	if want, _ := install.RunningBinary(); err != nil || got != want {
 		t.Errorf("installExecutable() = %q, %v; want the running binary %q", got, err, want)
+	}
+	if got, want := realInstallUID(), os.Geteuid(); got != want {
+		t.Errorf("installUID() = %d, want the effective user ID %d", got, want)
+	}
+	start := time.Now()
+	if realInstallSleep(10 * time.Millisecond); time.Since(start) < 10*time.Millisecond {
+		t.Error("installSleep didn't pause, want time.Sleep")
+	}
+}
+
+func TestInstallRefusesRoot(t *testing.T) {
+	useInstall(t, &fake.Commands{}, "/nowhere/humhive")
+	old := installUID
+	t.Cleanup(func() { installUID = old })
+	installUID = func() int { return 0 }
+	var stderr bytes.Buffer
+
+	code := Run(t.Context(), []string{"install"}, env(map[string]string{"HOME": t.TempDir()}), nil, io.Discard, &stderr)
+
+	if code != 1 || !strings.Contains(stderr.String(), "humhive install: run humhive install as yourself, not with sudo") {
+		t.Errorf("install as root: exit %d, stderr %q; want 1 and the refusal", code, &stderr)
 	}
 }

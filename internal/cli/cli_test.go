@@ -24,15 +24,22 @@ import (
 // reaches Tailscale.
 var realTailnet func(string, io.Writer) tailnetNode
 
-// realInstallCommands is the build's own installCommands, which TestMain
-// swaps for a fake so no test runs claude or systemctl.
-var realInstallCommands install.Commands
+// The build's own installCommands, installUID and installSleep, which
+// TestMain swaps for fakes, so no test runs claude or systemctl or waits,
+// and install doesn't refuse to run when the tests run as root.
+var (
+	realInstallCommands install.Commands
+	realInstallUID      func() int
+	realInstallSleep    func(time.Duration)
+)
 
 func TestMain(m *testing.M) {
 	realTailnet = newTailnet
 	newTailnet = func(string, io.Writer) tailnetNode { return fake.NewTailnet(fake.TailnetDomain) }
-	realInstallCommands = installCommands
+	realInstallCommands, realInstallUID, realInstallSleep = installCommands, installUID, installSleep
 	installCommands = &fake.Commands{}
+	installUID = func() int { return 1000 }
+	installSleep = func(time.Duration) {}
 	os.Exit(m.Run())
 }
 

@@ -19,7 +19,7 @@ Humhive hosts the apps you build for the user at private links that open on thei
 2. Call `deploy_app` with the file's absolute path.
 3. In your own answer, include the reply's message for the user exactly as it is: the app's link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note before it. Tool output is collapsed in Claude Code, so if you don't copy it, the user never sees it. Never redraw, shorten or summarise the QR code, and never draw one yourself.
 
-Do this after every deploy, updates included.
+Do this after every deploy that gives a link, updates included. If the reply says the app has no link yet, pass on its request to log in to Tailscale, then call `list_apps` for the link once the user has.
 
 ## Change or remove an app
 

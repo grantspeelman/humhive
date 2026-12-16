@@ -146,12 +146,14 @@ type tailnetNode interface {
 // fake, so they never reach Tailscale; they mustn't run in parallel.
 var newTailnet = func(dir string, out io.Writer) tailnetNode { return tailnet.New(dir, out) }
 
-// The real programs and running binary `humhive install` uses. Tests swap
-// them (TestMain does, so no test runs claude or systemctl); they mustn't
-// run in parallel.
+// The real programs, running binary, user and pause `humhive install` uses.
+// Tests swap them (TestMain does, so no test runs claude or systemctl, or
+// waits); they mustn't run in parallel.
 var (
 	installCommands   install.Commands = install.ExecCommands{}
 	installExecutable                  = install.RunningBinary
+	installUID                         = os.Geteuid
+	installSleep                       = time.Sleep
 )
 
 // runInstall is `humhive install`, which installs the running binary for
@@ -174,6 +176,8 @@ func runInstall(ctx context.Context, args []string, getenv func(string) string, 
 		Commands:   installCommands,
 		Getenv:     getenv,
 		Executable: installExecutable,
+		UID:        installUID,
+		Sleep:      installSleep,
 		Out:        stdout,
 	}
 	if err := in.Install(ctx); err != nil {

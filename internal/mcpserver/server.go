@@ -45,7 +45,7 @@ To change an app that's already in Humhive, update it: write the whole new HTML 
 
 To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
-Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the link ` + "`humhive serve`" + ` printed, then call list_apps for the links.
+Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the Tailscale login link, in the service log: ` + "`journalctl --user -u humhive`" + ` (if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again), then call list_apps for the links.
 
 list_apps lists the apps already in Humhive, with their slugs and links.`
 
@@ -190,8 +190,9 @@ func markdownText(text string) string { return markdownEscaper.Replace(text) }
 
 // notJoined tells the assistant what to do when the store hasn't joined the
 // tailnet yet, so its apps have no links.
-const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the link " +
-	"`humhive serve` printed (restart it to see the link again), then call list_apps for the app's link."
+const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the Tailscale login link, " +
+	"in the service log: `journalctl --user -u humhive` (if it's not there, `systemctl --user restart humhive` " +
+	"shows it again), then call list_apps for the app's link."
 
 func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AppList, error) {

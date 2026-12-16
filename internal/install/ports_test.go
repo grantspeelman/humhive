@@ -5,24 +5,38 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestOSFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a", "b")
-	file, moved := filepath.Join(dir, "file"), filepath.Join(dir, "moved")
+	moved := filepath.Join(dir, "moved")
 	var files OSFiles
 
 	if err := files.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := files.WriteFile(file, []byte("hi"), 0o600); err != nil {
+	f, err := files.CreateTemp(dir, ".file.*.tmp")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := files.Chmod(file, 0o640); err != nil {
+	if filepath.Dir(f.Name()) != dir || !strings.HasPrefix(filepath.Base(f.Name()), ".file.") {
+		t.Errorf("CreateTemp made %s, want .file.*.tmp in %s", f.Name(), dir)
+	}
+	if _, err := f.Write([]byte("hi")); err != nil {
 		t.Fatal(err)
 	}
-	if err := files.Rename(file, moved); err != nil {
+	if err := f.Chmod(0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Rename(f.Name(), moved); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := files.ReadFile(moved); string(data) != "hi" || err != nil {
@@ -36,6 +50,32 @@ func TestOSFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(moved); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Remove left %s (%v)", moved, err)
+	}
+	if f, err := files.CreateTemp(filepath.Join(dir, "missing"), "x*"); f != nil || err == nil {
+		t.Errorf("CreateTemp in a missing directory = %v, %v; want an error", f, err)
+	}
+}
+
+func TestOSFilesIsExecutable(t *testing.T) {
+	dir := t.TempDir()
+	program, plain, link := filepath.Join(dir, "program"), filepath.Join(dir, "plain"), filepath.Join(dir, "link")
+	os.WriteFile(program, nil, 0o700)
+	os.WriteFile(plain, nil, 0o600)
+	os.Symlink(program, link)
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{program, true},
+		{link, true},
+		{plain, false},
+		{dir, false},
+		{filepath.Join(dir, "missing"), false},
+	}
+	for _, tt := range tests {
+		if got := (OSFiles{}).IsExecutable(tt.path); got != tt.want {
+			t.Errorf("IsExecutable(%s) = %v, want %v", tt.path, got, tt.want)
+		}
 	}
 }
 
