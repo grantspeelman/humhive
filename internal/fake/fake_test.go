@@ -160,10 +160,21 @@ func TestTailnetJoins(t *testing.T) {
 		t.Errorf("Domain() before joining = %q, want none", got)
 	}
 
+	if got := tailnet.LoginLink(); got != "" {
+		t.Errorf("LoginLink() before any = %q, want none", got)
+	}
+	tailnet.ShowLoginLink("https://login.example/a/1")
+	if got := tailnet.LoginLink(); got != "https://login.example/a/1" {
+		t.Errorf("LoginLink() = %q, want the link shown", got)
+	}
+
 	tailnet.Join(fake.TailnetDomain)
 
 	if got := tailnet.Domain(); got != fake.TailnetDomain {
 		t.Errorf("Domain() after joining = %q, want %q", got, fake.TailnetDomain)
+	}
+	if got := tailnet.LoginLink(); got != "" {
+		t.Errorf("LoginLink() after joining = %q, want none", got)
 	}
 	if got := fake.NewTailnet("x.ts.net").Domain(); got != "x.ts.net" {
 		t.Errorf("NewTailnet(x.ts.net).Domain() = %q", got)

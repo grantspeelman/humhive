@@ -243,12 +243,20 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 	tailnet := fake.NewTailnet("")
 	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
 
-	if domain, link := service.Domain(), service.Link("todo"); domain != "" || link != "" {
-		t.Errorf("before joining: Domain() = %q, Link(todo) = %q; want neither", domain, link)
+	if domain, link, login := service.Domain(), service.Link("todo"), service.LoginLink(); domain != "" || link != "" || login != "" {
+		t.Errorf("before joining: Domain() = %q, Link(todo) = %q, LoginLink() = %q; want none", domain, link, login)
+	}
+	// The store waits for the owner's Tailscale login.
+	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
+	if got := service.LoginLink(); got != "https://login.tailscale.com/a/abc123" {
+		t.Errorf("waiting for the login: LoginLink() = %q, want the link", got)
 	}
 	tailnet.Join("humhive.example.ts.net")
 	if got, want := service.Link("todo"), "https://humhive.example.ts.net/apps/todo/"; got != want {
 		t.Errorf("after joining: Link(todo) = %q, want %q", got, want)
+	}
+	if got := service.LoginLink(); got != "" {
+		t.Errorf("after joining: LoginLink() = %q, want none", got)
 	}
 }
 

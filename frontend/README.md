@@ -19,8 +19,11 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 
 - `lib/graphql/schema.graphql` is a symlink to the repository's one
   `schema.graphql`; the query the page sends is `lib/graphql/apps.graphql`.
-- The page gets the apps through one port, `AppsSource` (the GraphQL client),
-  declared in `lib/src/store_page.dart`. Each app's link is url_launcher's
+- The page gets the apps, and the store's state on the tailnet, through one
+  port, `AppsSource` (the GraphQL client), declared in
+  `lib/src/store_page.dart`. While the store waits for the owner's Tailscale
+  login, a banner gives the login link, and the page asks again every 3
+  seconds until the store has joined (D39). Each app's link is url_launcher's
   `Link` with `LinkTarget.blank`, so the app opens in a new tab and the
   store's tab stays put (D34). The widget tests use the fakes in
   `test/fakes.dart`, including one for url_launcher's platform side.

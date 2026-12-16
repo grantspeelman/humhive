@@ -7,3 +7,16 @@ type Mutation struct {
 
 type Query struct {
 }
+
+// The store's node on the owner's tailnet. The first time the store starts, it
+// waits for the owner to log in to Tailscale, then joins the tailnet; apps have
+// links from then on.
+type Tailnet struct {
+	// The link the owner opens to log in to Tailscale and put the store on their
+	// tailnet, while the store is first joining it and waits for that login.
+	// Null when it isn't waiting for one: it has joined, or it's still starting.
+	LoginLink *string `json:"loginLink,omitempty"`
+	// The store's name on the tailnet, like humhive.tail1234.ts.net. Null until
+	// the store has joined it (until then, apps have no link).
+	Domain *string `json:"domain,omitempty"`
+}

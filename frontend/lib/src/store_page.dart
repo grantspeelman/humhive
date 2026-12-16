@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/link.dart';
@@ -10,65 +12,179 @@ import '../graphql/apps.graphql.dart';
 
 /// Where the store page gets the apps from.
 abstract interface class AppsSource {
-  /// Every app in the store, oldest first, as the `apps` query returns them.
-  Future<List<Query$Apps$apps>> apps();
+  /// The `Apps` query's reply: every app in the store, oldest first, and the
+  /// store's node on the tailnet (its login link while it waits for the
+  /// owner's Tailscale login).
+  Future<Query$Apps> apps();
 }
 
+/// How often the page asks the store again while it hasn't joined the
+/// tailnet, so the login banner goes and the apps' links come by themselves
+/// once the owner has logged in (D39).
+const joinPollInterval = Duration(seconds: 3);
+
 /// The one page: every app in the store with its link and a QR code of the
-/// link, so a phone can open it.
+/// link, so a phone can open it. While the store waits for the owner's
+/// Tailscale login, a banner at the top gives the login link.
 class StorePage extends StatefulWidget {
-  const StorePage({super.key, required this.apps});
+  const StorePage({
+    super.key,
+    required this.apps,
+    this.pollInterval = joinPollInterval,
+  });
 
   final AppsSource apps;
+
+  /// How long the page waits before asking again while the store hasn't
+  /// joined the tailnet.
+  final Duration pollInterval;
 
   @override
   State<StorePage> createState() => _StorePageState();
 }
 
 class _StorePageState extends State<StorePage> {
-  late Future<List<Query$Apps$apps>> _apps = widget.apps.apps();
+  /// The store's latest reply, or null before the first one (or after a
+  /// failure, until a retry has an answer).
+  Query$Apps? _store;
+  bool _failed = false;
+
+  /// The next ask, while the store hasn't joined the tailnet.
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final Query$Apps store;
+    try {
+      store = await widget.apps.apps();
+    } catch (error) {
+      // The details are for the browser's console, not the page.
+      debugPrint("Couldn't load the apps: $error");
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _store = store);
+    final tailnet = store.tailnet;
+    // Until the store has joined (and so while it waits for the login),
+    // ask again, so the page changes by itself after the login. Once it
+    // has joined, the page is as the store gives it, without asking again.
+    if (tailnet.domain == null || tailnet.loginLink != null) {
+      _poll = Timer(widget.pollInterval, _load);
+    }
+  }
 
   void _retry() {
     setState(() {
-      _apps = widget.apps.apps();
+      _failed = false;
+      _store = null;
     });
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final store = _store;
+    final loginLink = store?.tailnet.loginLink;
     return Scaffold(
       appBar: AppBar(title: const Text('Humhive')),
-      body: FutureBuilder<List<Query$Apps$apps>>(
-        future: _apps,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-              child: CircularProgressIndicator(semanticsLabel: 'Loading apps'),
-            );
-          }
-          if (snapshot.hasError) {
-            // The details are for the browser's console, not the page.
-            debugPrint("Couldn't load the apps: ${snapshot.error}");
-            return _ErrorView(onRetry: _retry);
-          }
-          final apps = snapshot.requireData;
-          if (apps.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'No apps yet. Ask Claude to build one and put it on your '
-                  'phone.',
-                  textAlign: TextAlign.center,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
+          Expanded(child: _body(store)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(Query$Apps? store) {
+    if (_failed) {
+      return _ErrorView(onRetry: _retry);
+    }
+    if (store == null) {
+      return const Center(
+        child: CircularProgressIndicator(semanticsLabel: 'Loading apps'),
+      );
+    }
+    final apps = store.apps;
+    if (apps.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No apps yet. Ask Claude to build one and put it on your '
+            'phone.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [for (final app in apps) _AppCard(app: app)],
+    );
+  }
+}
+
+/// Asks the owner to log in to Tailscale, with the link the store gave,
+/// while the store waits for that login to join their tailnet.
+class _LoginBanner extends StatelessWidget {
+  const _LoginBanner({required this.link});
+
+  final String link;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final uri = Uri.tryParse(link);
+    const label = 'Log in to Tailscale';
+    return Material(
+      color: colors.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(
+              'Put Humhive on your tailnet, so your apps get their links:',
+              style: TextStyle(color: colors.onSecondaryContainer),
+            ),
+            if (uri == null)
+              // The store gives the link, but a malformed one must not break
+              // the page: it is shown as plain text, without a tap action.
+              Text(link)
+            else
+              // Opens the login in a new tab, as an app's link does (D34).
+              Link(
+                uri: uri,
+                target: LinkTarget.blank,
+                builder: (context, followLink) => Semantics(
+                  link: true,
+                  linkUrl: uri,
+                  label: label,
+                  onTap: followLink,
+                  excludeSemantics: true,
+                  child: FilledButton(
+                    onPressed: followLink,
+                    child: const Text(label),
+                  ),
                 ),
               ),
-            );
-          }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [for (final app in apps) _AppCard(app: app)],
-          );
-        },
+          ],
+        ),
       ),
     );
   }

@@ -118,6 +118,13 @@ func (s *Service) Domain() string {
 	return s.tailnet.Domain()
 }
 
+// LoginLink returns the link the owner opens to log in to Tailscale, while
+// the store waits for that login to join the tailnet, or "" when it isn't
+// waiting for one (D39).
+func (s *Service) LoginLink() string {
+	return s.tailnet.LoginLink()
+}
+
 // Link returns where the app with the slug opens: on the tailnet, at
 // https://<domain>/apps/<slug>/ (D13). Until the store has joined the
 // tailnet there's no link to give, so it returns "". It doesn't check that
