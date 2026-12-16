@@ -76,12 +76,13 @@ type RemoveInput struct {
 	Slug string `json:"slug" jsonschema:"the slug of the app to remove, from list_apps or a deploy reply"`
 }
 
-// AppList is list_apps' structured result.
-type AppList struct {
-	Apps []App `json:"apps" jsonschema:"every app, oldest first"`
-}
-
 // New returns the MCP server, with its tools calling store.
+//
+// The tools reply with text only (D38): their handlers' output type is any
+// and they return nil for it, so the SDK gives them no output schema and
+// their results no structuredContent. Claude Code hands the model only the
+// structuredContent when a result has it, which would drop the text with the
+// QR code and the store page's address.
 func New(store Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "humhive", Version: Version}, &mcp.ServerOptions{Instructions: Instructions})
 	no, yes := false, true
@@ -114,21 +115,21 @@ type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
 
-func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, App] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in DeployInput) (*mcp.CallToolResult, App, error) {
+func deployApp(store Store) mcp.ToolHandlerFor[DeployInput, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in DeployInput) (*mcp.CallToolResult, any, error) {
 		html, err := readApp(in.Path)
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
 		app, err := store.Deploy(ctx, html, in.Slug)
 		if errors.Is(err, ErrNoAppToUpdate) {
-			return nil, App{}, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
+			return nil, nil, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
 				"leave the slug out only when the user wants a new app", err)
 		}
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
-		return deployReply(app, in.Slug != ""), app, nil
+		return deployReply(app, in.Slug != ""), nil, nil
 	}
 }
 
@@ -165,18 +166,18 @@ func deployReply(app App, updated bool) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: note}, &mcp.TextContent{Text: msg.String()}}}
 }
 
-func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, App, error) {
+func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in RemoveInput) (*mcp.CallToolResult, any, error) {
 		app, err := store.Remove(ctx, in.Slug)
 		if errors.Is(err, ErrNoSuchApp) {
-			return nil, App{}, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+			return nil, nil, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
 		}
 		if err != nil {
-			return nil, App{}, err
+			return nil, nil, err
 		}
 		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug) +
 			storePageNote(app.Link, " The store page, %s, lists the apps left.")
-		return textResult(text), app, nil
+		return textResult(text), nil, nil
 	}
 }
 
@@ -194,14 +195,14 @@ const notJoined = "Humhive hasn't joined the user's tailnet yet. Ask the user to
 	"in the service log: `journalctl --user -u humhive` (if it's not there, `systemctl --user restart humhive` " +
 	"shows it again), then call list_apps for the app's link."
 
-func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AppList, error) {
+func listApps(store Store) mcp.ToolHandlerFor[struct{}, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		apps, err := store.Apps(ctx)
 		if err != nil {
-			return nil, AppList{}, err
+			return nil, nil, err
 		}
 		if len(apps) == 0 {
-			return textResult("Humhive has no apps yet."), AppList{Apps: []App{}}, nil
+			return textResult("Humhive has no apps yet."), nil, nil
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "Humhive has %d app(s), oldest first:", len(apps))
@@ -218,7 +219,7 @@ func listApps(store Store) mcp.ToolHandlerFor[struct{}, AppList] {
 		} else {
 			b.WriteString(storePageNote(apps[0].Link, "\nThe store page lists every app with a QR code to scan: %s"))
 		}
-		return textResult(b.String()), AppList{Apps: apps}, nil
+		return textResult(b.String()), nil, nil
 	}
 }
 
