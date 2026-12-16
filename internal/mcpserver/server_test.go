@@ -67,7 +67,8 @@ func TestInstructionsAndTools(t *testing.T) {
 		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says",
 		"tailnet", "After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given",
 		"the QR code in its code block", "the store page's address", "The user can't see tool output",
-		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "list_apps and remove_app replies have no QR code",
+		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "Paste it as Markdown, not inside a code block of its own, and leave out the note",
+		"list_apps and remove_app replies have no QR code", "pass it on to the user",
 		"log in to Tailscale", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
@@ -94,7 +95,7 @@ func TestInstructionsAndTools(t *testing.T) {
 	deploy, list, remove := tools.Tools[0], tools.Tools[1], tools.Tools[2]
 	if d := deploy.Description; !strings.Contains(d, "a note for you") || !strings.Contains(d, "a message for the user") ||
 		!strings.Contains(d, "QR code of it in a code block") || !strings.Contains(d, "the store page's address") ||
-		!strings.Contains(d, "must include that message exactly as given") ||
+		!strings.Contains(d, "must include that message exactly as given") || !strings.Contains(d, "not inside a code block of its own") ||
 		!strings.Contains(d, "With the slug of an app in Humhive") || !strings.Contains(d, "keeps its link") {
 		t.Errorf("deploy_app's description = %q, want it to say the reply's message for the user, with the link, QR code "+
 			"and store page, goes into the answer as given, and how a slug updates an app", d)
@@ -145,7 +146,7 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkDeployReply(t, res, `Deployed "App 1" (slug app-1).`, `"App 1" is on Humhive. Open it on your laptop or phone: `+link, code)
+	checkDeployReply(t, res, `Deployed "App 1" (slug app-1).`, `**App 1** is on Humhive. Open it on your laptop or phone: `+link, code)
 	want := map[string]any{"slug": "app-1", "name": "App 1", "link": link}
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, want) {
 		t.Errorf("structured result = %v, want %v", res.StructuredContent, want)
@@ -155,7 +156,7 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	}
 }
 
-// checkDeployReply checks a deploy_app reply with a link: a note telling the
+// checkDeployReply checks (see also deployreply_test.go) a deploy_app reply with a link: a note telling the
 // assistant to put the message for the user into its answer as it is, then
 // that message, in Markdown: first, the app and its link, then the QR code
 // in a fenced code block, then the store page's address.
@@ -166,7 +167,8 @@ func checkDeployReply(t *testing.T, res *mcp.CallToolResult, done, first, code s
 	}
 	note := done + " The user can't see this tool output, only your answer, so your answer must include " +
 		"the message for the user below exactly as it is. Copy it whole, from its first line to its last, " +
-		"with the QR code in its code block. Don't redraw, shorten or summarise the QR code."
+		"with the QR code in its code block. Don't redraw, shorten or summarise the QR code. " +
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note."
 	if got := res.Content[0].(*mcp.TextContent).Text; got != note {
 		t.Errorf("deploy_app's note =\n%s\nwant\n%s", got, note)
 	}
@@ -207,7 +209,7 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkDeployReply(t, res, `Updated "App 1" (slug app-1).`, `"App 1" is updated, at the same link: `+link, code)
+	checkDeployReply(t, res, `Updated "App 1" (slug app-1).`, `**App 1** is updated, at the same link: `+link, code)
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1", "link": link}) {
 		t.Errorf("structured result = %v, want the app", res.StructuredContent)
 	}

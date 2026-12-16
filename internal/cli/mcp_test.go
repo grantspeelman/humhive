@@ -69,13 +69,19 @@ func startMCP(t *testing.T, args []string, vars map[string]string) (*mcp.ClientS
 	return cs, code, &stderr
 }
 
+// callTool calls a tool and returns its text blocks, joined by newlines,
+// and whether it's a tool error.
 func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
 	t.Helper()
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
-	return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	var text []string
+	for _, c := range res.Content {
+		text = append(text, c.(*mcp.TextContent).Text)
+	}
+	return strings.Join(text, "\n"), res.IsError
 }
 
 func writeHTML(t *testing.T, html string) string {
@@ -96,8 +102,8 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 	}
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
 	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
-	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) {
-		t.Errorf("deploy_app = %q (error %v), want the app's slug and name", text, isErr)
+	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) || !strings.Contains(text, link) {
+		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
 	}
 	text, isErr = callTool(t, cs, "list_apps", nil)
 	if isErr || !strings.Contains(text, `- "Todo list" (slug todo-list): `+link) {
@@ -145,7 +151,7 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 		t.Errorf("deploy_app's note = %q, want it to tell the assistant to pass the message on as it is", note)
 	}
 	msg := res.Content[1].(*mcp.TextContent).Text
-	if !strings.HasPrefix(msg, `"Todo list" is on Humhive. Open it on your laptop or phone: `+link+"\n") || strings.Contains(msg, "localhost") {
+	if !strings.HasPrefix(msg, `**Todo list** is on Humhive. Open it on your laptop or phone: `+link+"\n") || strings.Contains(msg, "localhost") {
 		t.Errorf("deploy_app's message for the user = %q, want it to start with the ts.net link only", msg)
 	}
 	if !strings.Contains(msg, "\n```\n"+code+"```\n") {

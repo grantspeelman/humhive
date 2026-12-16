@@ -35,10 +35,9 @@ To make an app:
 1. Build it as one self-contained HTML file: all CSS and JavaScript inline, and no requests to other sites (no CDNs, web fonts, remote images or APIs).
 2. Give it a <title>. It becomes the app's name and its address.
 3. Keep the app's data in localStorage.
-4. Write the file to disk, then call deploy_app with the file's absolute path.
-5. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
-6. After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given: the link, the QR code in its code block, and the store page's address. The user can't see tool output, only your answer. Never redraw, shorten or summarise the QR code, and never draw one yourself.
-7. list_apps and remove_app replies have no QR code. When they give the store page's address, tell the user it: the store page lists every app with a QR code to scan.
+4. Write the file to disk, then call deploy_app with the file's absolute path. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
+5. After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given: the link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note before it. The user can't see tool output, only your answer. Never redraw, shorten or summarise the QR code, and never draw one yourself.
+6. list_apps and remove_app replies have no QR code. When they give the store page's address, pass it on to the user: the store page lists every app with a QR code to scan.
 
 If deploy_app returns an error, fix what it says and call it again.
 
@@ -56,7 +55,8 @@ const deployDescription = `Deploys an app to Humhive from the HTML file at path.
 	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
 	`its name follows the new <title>. The reply starts with a note for you, with the app's slug. ` +
 	`When the app has a link, a message for the user follows, in Markdown: the link, a QR code of it in a code block, ` +
-	`and the store page's address. Your answer must include that message exactly as given: ` +
+	`and the store page's address. Your answer must include that message exactly as given, ` +
+	`pasted as Markdown, not inside a code block of its own, and without the note: ` +
 	`the user can't see tool output, only your answer.`
 
 const listDescription = `Lists the apps in Humhive, oldest first, with their slugs, names and links, and the store page's address. It has no QR codes.`
@@ -149,7 +149,7 @@ func deployReply(app App, updated bool) *mcp.CallToolResult {
 		return textResult(fmt.Sprintf("%s %q (slug %s), but it has no link yet: %s", done, app.Name, app.Slug, notJoined))
 	}
 	var msg strings.Builder
-	fmt.Fprintf(&msg, "\"%s\" %s: %s\n", app.Name, ready, app.Link)
+	fmt.Fprintf(&msg, "**%s** %s: %s\n", markdownText(app.Name), ready, app.Link)
 	keep := "Copy it whole, from its first line to its last."
 	// The QR code is only spaces and half blocks, never a backtick, so the
 	// fence can't end early.
@@ -160,7 +160,8 @@ func deployReply(app App, updated bool) *mcp.CallToolResult {
 	}
 	msg.WriteString(storePageNote(app.Link, "\nThe store page lists every app with a QR code to scan: %s\n"))
 	note := fmt.Sprintf("%s %q (slug %s). The user can't see this tool output, only your answer, "+
-		"so your answer must include the message for the user below exactly as it is. %s", done, app.Name, app.Slug, keep)
+		"so your answer must include the message for the user below exactly as it is. %s "+
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note.", done, app.Name, app.Slug, keep)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: note}, &mcp.TextContent{Text: msg.String()}}}
 }
 
@@ -178,6 +179,14 @@ func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, App] {
 		return textResult(text), app, nil
 	}
 }
+
+// markdownEscaper backslash-escapes the characters that would change how
+// text renders in Markdown, so an app's name shows as it is.
+var markdownEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `>`, `\>`, `~`, `\~`, `|`, `\|`)
+
+// markdownText returns text with Markdown's special characters escaped.
+func markdownText(text string) string { return markdownEscaper.Replace(text) }
 
 // notJoined tells the assistant what to do when the store hasn't joined the
 // tailnet yet, so its apps have no links.

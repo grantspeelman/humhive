@@ -63,7 +63,8 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 
 	note := "The user can't see this tool output, only your answer, so your answer must include the message for the user " +
 		"below exactly as it is. Copy it whole, from its first line to its last, with the QR code in its code block. " +
-		"Don't redraw, shorten or summarise the QR code.\n"
+		"Don't redraw, shorten or summarise the QR code. " +
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note.\n"
 	for _, step := range []struct {
 		tool    string
 		args    map[string]any
@@ -74,12 +75,12 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		// for the user, which starts with the link and ends with the store
 		// page.
 		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). ` + note +
-			`"Todo list" is on Humhive. Open it on your laptop or phone: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			`**Todo list** is on Humhive. Open it on your laptop or phone: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
 			"Scan this QR code with your phone to open it there:\n\n```\n", false},
 		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/` +
 			"\nThe store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/", false},
 		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"}, `Updated "Chores" (slug todo-list). ` + note +
-			`"Chores" is updated, at the same link: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			`**Chores** is updated, at the same link: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
 			"Scan this QR code with your phone to open it there:\n\n```\n", false},
 		{"remove_app", map[string]any{"slug": "todo-list"},
 			`Removed "Chores" (slug todo-list). It's gone from Humhive and its link no longer opens. ` +
