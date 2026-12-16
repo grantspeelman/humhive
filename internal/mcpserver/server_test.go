@@ -20,11 +20,14 @@ import (
 	"github.com/grantspeelman/humhive/internal/qrcode"
 )
 
+// page is the store page's address the tests start the server with.
+const page = "http://store.test:4747"
+
 // connect starts the server over store and returns a client session to it.
 func connect(t *testing.T, store mcpserver.Store) *mcp.ClientSession {
 	t.Helper()
 	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := mcpserver.New(store).Connect(t.Context(), serverT, nil)
+	ss, err := mcpserver.New(store, page).Connect(t.Context(), serverT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,19 +68,26 @@ func TestInstructionsAndTools(t *testing.T) {
 	got := cs.InitializeResult().Instructions
 	for _, want := range []string{
 		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says",
-		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
-		"log in to Tailscale", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
+		"tailnet", "After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given",
+		"the QR code in its code block", "the store page's address", "The user can't see tool output",
+		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "Paste it as Markdown, not inside a code block of its own, and leave out the note",
+		"list_apps and remove_app replies have no QR code", "pass it on to the user",
+		"log in to Tailscale", "\"Log in to Tailscale\" link at the top of the store page (the reply gives its address",
+		"the login link in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
 		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
 		"If there's no app with that slug, call list_apps for the right one",
-		"Once Humhive is on the user's tailnet, replies also give the store page's address",
 		"lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions don't mention %q:\n%s", want, got)
 		}
+	}
+	// The store may be elsewhere (--store), so the instructions give no address.
+	if strings.Contains(got, "localhost") {
+		t.Errorf("instructions give a store address:\n%s", got)
 	}
 	tools, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
@@ -91,10 +101,15 @@ func TestInstructionsAndTools(t *testing.T) {
 		t.Errorf("tools = %v, want deploy_app, list_apps and remove_app", names)
 	}
 	deploy, list, remove := tools.Tools[0], tools.Tools[1], tools.Tools[2]
-	if d := deploy.Description; !strings.Contains(d, "when there's a link, a QR code") || !strings.Contains(d, "code block") ||
+	if d := deploy.Description; !strings.Contains(d, "a note for you") || !strings.Contains(d, "a message for the user") ||
+		!strings.Contains(d, "QR code of it in a code block") || !strings.Contains(d, "the store page's address") ||
+		!strings.Contains(d, "must include that message exactly as given") || !strings.Contains(d, "not inside a code block of its own") ||
 		!strings.Contains(d, "With the slug of an app in Humhive") || !strings.Contains(d, "keeps its link") {
-		t.Errorf("deploy_app's description = %q, want it to say to show the QR code, when there's a link, in a code block, "+
-			"and how a slug updates an app", d)
+		t.Errorf("deploy_app's description = %q, want it to say the reply's message for the user, with the link, QR code "+
+			"and store page, goes into the answer as given, and how a slug updates an app", d)
+	}
+	if d := list.Description; !strings.Contains(d, "store page's address") || !strings.Contains(d, "no QR codes") {
+		t.Errorf("list_apps' description = %q, want the store page and no QR codes", d)
 	}
 	if a := deploy.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
 		t.Errorf("deploy_app's annotations = %+v, want it not destructive", a)
@@ -127,6 +142,61 @@ func TestInstructionsAndTools(t *testing.T) {
 	}
 }
 
+// TestToolsReplyWithTextOnly guards D38: Claude Code hands the model only
+// a result's structuredContent when it has one, so the tools must have no
+// output schema and their results no structuredContent, or the model never
+// sees the text with the QR code and the store page's address.
+func TestToolsReplyWithTextOnly(t *testing.T) {
+	store := &fake.StoreAPI{}
+	cs := connect(t, store)
+
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.Tools) != 3 {
+		t.Fatalf("tools = %d, want 3", len(tools.Tools))
+	}
+	for _, tool := range tools.Tools {
+		raw, _ := json.Marshal(tool)
+		if tool.OutputSchema != nil || strings.Contains(string(raw), "outputSchema") {
+			t.Errorf("%s has an output schema: %s", tool.Name, raw)
+		}
+	}
+
+	path := writeFile(t, "<title>Todo</title>")
+	for _, step := range []struct {
+		tool string
+		args any
+	}{
+		{"list_apps", nil},
+		{"deploy_app", map[string]any{"path": path}},
+		{"deploy_app", map[string]any{"path": path, "slug": "app-1"}},
+		{"list_apps", nil},
+		{"remove_app", map[string]any{"slug": "app-1"}},
+		{"remove_app", map[string]any{"slug": "app-1"}},
+	} {
+		res, text := call(t, cs, step.tool, step.args)
+		raw, _ := json.Marshal(res)
+		if res.StructuredContent != nil || strings.Contains(string(raw), "structuredContent") || text == "" {
+			t.Errorf("%s(%v) = %s, want text content only", step.tool, step.args, raw)
+		}
+	}
+	store.NotJoined = true
+	for _, step := range []struct {
+		tool string
+		args any
+	}{
+		{"deploy_app", map[string]any{"path": path}},
+		{"list_apps", nil},
+		{"remove_app", map[string]any{"slug": "app-1"}},
+	} {
+		if res, text := call(t, cs, step.tool, step.args); res.StructuredContent != nil || res.IsError || text == "" {
+			t.Errorf("%s(%v) before joining the tailnet = %+v, want a text-only success with text", step.tool, step.args, res)
+		}
+	}
+}
+
 func TestDeployAppUploadsTheFile(t *testing.T) {
 	store := &fake.StoreAPI{}
 	cs := connect(t, store)
@@ -139,23 +209,36 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != `Deployed "App 1" (slug app-1). It opens at `+link+
-		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
-		`Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app's name, slug and link and the store page", text)
-	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
-	}
-	want := map[string]any{"slug": "app-1", "name": "App 1", "link": link}
-	if got, _ := res.StructuredContent.(map[string]any); !equal(got, want) {
-		t.Errorf("structured result = %v, want %v", res.StructuredContent, want)
-	}
+	checkDeployReply(t, res, `Deployed "App 1" (slug app-1).`, `**App 1** is on Humhive. Open it on your laptop or phone: `+link, code)
 	if len(store.Deployed) != 1 || string(store.Deployed[0]) != html {
 		t.Errorf("the store got %q, want the file", store.Deployed)
+	}
+}
+
+// checkDeployReply checks a deploy_app reply with a link: a note telling the
+// assistant to put the message for the user into its answer as it is, then
+// that message, in Markdown: first, the app and its link, then the QR code
+// in a fenced code block, then the store page's address. deployreply_test.go
+// tests deployReply directly for cases the store never gives.
+func checkDeployReply(t *testing.T, res *mcp.CallToolResult, done, first, code string) {
+	t.Helper()
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("deploy_app = %+v, want a note for the assistant and a message for the user", res)
+	}
+	note := done + " The user can't see this tool output, only your answer, so your answer must include " +
+		"the message for the user below exactly as it is. Copy it whole, from its first line to its last, " +
+		"with the QR code in its code block. Don't redraw, shorten or summarise the QR code. " +
+		"Paste it as Markdown, not inside a code block of its own, and don't include this note."
+	if got := res.Content[0].(*mcp.TextContent).Text; got != note {
+		t.Errorf("deploy_app's note =\n%s\nwant\n%s", got, note)
+	}
+	msg := first + "\n\nScan this QR code with your phone to open it there:\n\n```\n" + code + "```\n\n" +
+		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n"
+	if got := res.Content[1].(*mcp.TextContent).Text; got != msg {
+		t.Errorf("deploy_app's message for the user =\n%s\nwant\n%s", got, msg)
+	}
+	if strings.Contains(code, "`") {
+		t.Errorf("the QR code has a backtick, which could end its code block early:\n%s", code)
 	}
 }
 
@@ -167,9 +250,6 @@ func TestDeployAppBeforeJoiningTheTailnet(t *testing.T) {
 	if res.IsError || len(res.Content) != 1 || !strings.HasPrefix(text, `Deployed "App 1" (slug app-1), but it has no link yet: `) ||
 		!strings.Contains(text, "log in to Tailscale") || !strings.Contains(text, "list_apps") {
 		t.Errorf("deploy_app = %q (error %v), want no link or QR code, and what to do", text, res.IsError)
-	}
-	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1"}) {
-		t.Errorf("structured result = %v, want no link", res.StructuredContent)
 	}
 }
 
@@ -186,20 +266,7 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != `Updated "App 1" (slug app-1). It still opens at `+link+
-		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
-		`Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app updated at the same link, and the store page", text)
-	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
-	}
-	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1", "link": link}) {
-		t.Errorf("structured result = %v, want the app", res.StructuredContent)
-	}
+	checkDeployReply(t, res, `Updated "App 1" (slug app-1).`, `**App 1** is updated, at the same link: `+link, code)
 	if v := store.Versions("app-1"); len(v) != 2 || string(v[1]) != html {
 		t.Errorf("app-1's versions = %q, want the new file after the first", v)
 	}
@@ -213,8 +280,9 @@ func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
 
 	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
-		"Ask the user to log in to Tailscale with the link `humhive serve` printed (restart it to see the link again), " +
-		"then call list_apps for the app's link."
+		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://store.test:4747 " +
+		"(or, failing that, the login link in the service log: `journalctl --user -u humhive`; " +
+		"if it's not there, `systemctl --user restart humhive` shows it again), then call list_apps for the app's link."
 	if res.IsError || len(res.Content) != 1 || text != want {
 		t.Errorf("deploy_app = %q (error %v), want %q: no link, store page or QR code, and what to do", text, res.IsError, want)
 	}
@@ -245,9 +313,6 @@ func TestRemoveApp(t *testing.T) {
 		`The store page, https://humhive.tail-test.ts.net/, lists the apps left.`; res.IsError || text != want {
 		t.Errorf("remove_app = %q (error %v), want %q", text, res.IsError, want)
 	}
-	if got, _ := res.StructuredContent.(map[string]any); got["slug"] != "app-1" || got["name"] != "App 1" {
-		t.Errorf("structured result = %v, want the removed app", res.StructuredContent)
-	}
 	if apps, _ := store.Apps(t.Context()); len(apps) != 1 || apps[0].Slug != "app-2" {
 		t.Errorf("apps = %+v, want only app-2", apps)
 	}
@@ -269,18 +334,6 @@ func TestRemoveAppBeforeJoiningTheTailnet(t *testing.T) {
 	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`; res.IsError || text != want {
 		t.Errorf("remove_app = %q (error %v), want %q, with no store page", text, res.IsError, want)
 	}
-}
-
-func equal(a, b map[string]any) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range b {
-		if a[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 func TestDeployAppErrorsSayWhatToFix(t *testing.T) {
@@ -363,9 +416,6 @@ func TestListApps(t *testing.T) {
 	if res.IsError || text != "Humhive has no apps yet." {
 		t.Errorf("list_apps on an empty store = %q (error %v)", text, res.IsError)
 	}
-	if got, _ := res.StructuredContent.(map[string]any); len(got["apps"].([]any)) != 0 {
-		t.Errorf("structured result = %v, want no apps", res.StructuredContent)
-	}
 
 	store.Deploy(t.Context(), []byte("one"), "")
 	store.Deploy(t.Context(), []byte("two"), "")
@@ -374,12 +424,9 @@ func TestListApps(t *testing.T) {
 	want := "Humhive has 2 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
 		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
-		"The store page, https://humhive.tail-test.ts.net/, lists them all with a QR code for the phone."
+		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/"
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)
-	}
-	if got, _ := res.StructuredContent.(map[string]any); len(got["apps"].([]any)) != 2 {
-		t.Errorf("structured result = %v, want two apps", res.StructuredContent)
 	}
 }
 
@@ -393,7 +440,8 @@ func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
 	want := "Humhive has 1 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): no link yet` + "\n" +
 		"Humhive hasn't joined the user's tailnet yet."
-	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") {
+	if res.IsError || !strings.HasPrefix(text, want) || !strings.Contains(text, "log in to Tailscale") ||
+		!strings.Contains(text, "top of the store page, http://store.test:4747 (") {
 		t.Errorf("list_apps = %q (error %v), want it to start %q and say what to do", text, res.IsError, want)
 	}
 }
@@ -402,7 +450,8 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 	serverIn, clientOut := io.Pipe()
 	clientIn, serverOut := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- mcpserver.Serve(t.Context(), &fake.StoreAPI{}, serverIn, serverOut) }()
+	store := &fake.StoreAPI{NotJoined: true}
+	go func() { done <- mcpserver.Serve(t.Context(), store, "http://localhost:9999", serverIn, serverOut) }()
 
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(),
 		&mcp.IOTransport{Reader: clientIn, Writer: clientOut}, nil)
@@ -411,6 +460,12 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 	}
 	if _, text := call(t, cs, "list_apps", nil); text != "Humhive has no apps yet." {
 		t.Errorf("list_apps = %q", text)
+	}
+	// Before the store joins the tailnet, the reply gives the store page it
+	// was started with.
+	store.Deploy(t.Context(), []byte("one"), "")
+	if _, text := call(t, cs, "list_apps", nil); !strings.Contains(text, "top of the store page, http://localhost:9999 (") {
+		t.Errorf("list_apps = %q, want the store page it was started with", text)
 	}
 	cs.Close()
 
@@ -429,7 +484,7 @@ func TestServeStopsWhenCancelled(t *testing.T) {
 	t.Cleanup(func() { w.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- mcpserver.Serve(ctx, &fake.StoreAPI{}, in, io.Discard) }()
+	go func() { done <- mcpserver.Serve(ctx, &fake.StoreAPI{}, page, in, io.Discard) }()
 
 	cancel()
 

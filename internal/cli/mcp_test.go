@@ -28,13 +28,20 @@ import (
 // URL. Its links are on the tailnet.
 func startStore(t *testing.T) string {
 	t.Helper()
+	return startStoreOn(t, fake.TailnetDomain)
+}
+
+// startStoreOn is startStore on a fake tailnet joined as domain, or not
+// joined yet when domain is "".
+func startStoreOn(t *testing.T, domain string) string {
+	t.Helper()
 	db, err := sqlite.Memory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
-		fake.NewTailnet(fake.TailnetDomain))
+		fake.NewTailnet(domain))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -69,13 +76,19 @@ func startMCP(t *testing.T, args []string, vars map[string]string) (*mcp.ClientS
 	return cs, code, &stderr
 }
 
+// callTool calls a tool and returns its text blocks, joined by newlines,
+// and whether it's a tool error.
 func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
 	t.Helper()
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
-	return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	var text []string
+	for _, c := range res.Content {
+		text = append(text, c.(*mcp.TextContent).Text)
+	}
+	return strings.Join(text, "\n"), res.IsError
 }
 
 func writeHTML(t *testing.T, html string) string {
@@ -96,7 +109,7 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 	}
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
 	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
-	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). It opens at `+link+" ") {
+	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) || !strings.Contains(text, link) {
 		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
 	}
 	text, isErr = callTool(t, cs, "list_apps", nil)
@@ -120,6 +133,20 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 	}
 }
 
+// Before the store joins the tailnet, the replies point to the login link on
+// the store page at the address humhive mcp was given, without its final /.
+func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
+	store := startStoreOn(t, "")
+	cs, _, _ := startMCP(t, []string{"--store", store + "/"}, nil)
+	defer cs.Close()
+
+	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title>")})
+	want := "\"Log in to Tailscale\" link at the top of the store page, " + store + " ("
+	if isErr || !strings.Contains(text, "it has no link yet") || !strings.Contains(text, want) {
+		t.Errorf("deploy_app = %q (error %v), want no link and %q", text, isErr, want)
+	}
+}
+
 // The S4 done check: deploy_app's reply has the app's ts.net link and a QR
 // code of it, and the store answers at that name, with or without the port.
 func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
@@ -139,13 +166,20 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and the QR code", res.Content)
+		t.Fatalf("deploy_app = %+v, want a note for the assistant and a message for the user", res.Content)
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "It opens at "+link+" ") || strings.Contains(text, "localhost") {
-		t.Errorf("deploy_app's message = %q, want the ts.net link only", text)
+	if note := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(note, "your answer must include the message for the user below exactly as it is") {
+		t.Errorf("deploy_app's note = %q, want it to tell the assistant to pass the message on as it is", note)
 	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant the link's:\n%s", got, code)
+	msg := res.Content[1].(*mcp.TextContent).Text
+	if !strings.HasPrefix(msg, `**Todo list** is on Humhive. Open it on your laptop or phone: `+link+"\n") || strings.Contains(msg, "localhost") {
+		t.Errorf("deploy_app's message for the user = %q, want it to start with the ts.net link only", msg)
+	}
+	if !strings.Contains(msg, "\n```\n"+code+"```\n") {
+		t.Errorf("deploy_app's message for the user =\n%s\nwant the link's QR code in a code block:\n%s", msg, code)
+	}
+	if !strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n") {
+		t.Errorf("deploy_app's message for the user = %q, want it to end with the store page", msg)
 	}
 	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
 		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)

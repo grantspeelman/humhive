@@ -1,8 +1,9 @@
 // Package fake holds the fakes for the ports: core.Clock and core.IDs, with
 // fixed values so tests and the godog scenarios repeat exactly,
 // core.Tailnet (Tailnet), a tailnet in memory, LocalTailnet, a tailnet on
-// this machine for the end-to-end test build, and mcpserver.Store
-// (StoreAPI), the store as `humhive mcp` sees it.
+// this machine for the end-to-end test build, mcpserver.Store (StoreAPI),
+// the store as `humhive mcp` sees it, and install.Commands (Commands), the
+// programs `humhive install` runs.
 package fake
 
 import (

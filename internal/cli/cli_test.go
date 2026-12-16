@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/install"
 	"github.com/grantspeelman/humhive/internal/tailnet"
 )
 
@@ -23,9 +24,22 @@ import (
 // reaches Tailscale.
 var realTailnet func(string, io.Writer) tailnetNode
 
+// The build's own installCommands, installUID and installSleep, which
+// TestMain swaps for fakes, so no test runs claude or systemctl or waits,
+// and install doesn't refuse to run when the tests run as root.
+var (
+	realInstallCommands install.Commands
+	realInstallUID      func() int
+	realInstallSleep    func(time.Duration)
+)
+
 func TestMain(m *testing.M) {
 	realTailnet = newTailnet
 	newTailnet = func(string, io.Writer) tailnetNode { return fake.NewTailnet(fake.TailnetDomain) }
+	realInstallCommands, realInstallUID, realInstallSleep = installCommands, installUID, installSleep
+	installCommands = &fake.Commands{}
+	installUID = func() int { return 1000 }
+	installSleep = func(time.Duration) {}
 	os.Exit(m.Run())
 }
 
@@ -78,7 +92,8 @@ func TestUsage(t *testing.T) {
 		if tt.toStdout {
 			out = stdout.String()
 		}
-		if code != tt.code || !strings.Contains(out, "humhive serve") || !strings.Contains(out, "humhive mcp") {
+		if code != tt.code || !strings.Contains(out, "humhive serve") || !strings.Contains(out, "humhive mcp") ||
+			!strings.Contains(out, "humhive install") {
 			t.Errorf("humhive %q: exit %d, stdout %q, stderr %q; want exit %d and the usage", tt.args, code, &stdout, &stderr, tt.code)
 		}
 	}

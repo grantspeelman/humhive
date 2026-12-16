@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/install"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 	"github.com/grantspeelman/humhive/internal/sqlite"
 	"github.com/grantspeelman/humhive/internal/storeclient"
@@ -32,12 +33,17 @@ const DefaultListen = "127.0.0.1:4747"
 const usage = `Humhive: a private, safe home for the apps you build with AI.
 
 Usage:
+  humhive install                    install humhive for you: copy it to
+                                     ~/.local/bin, add its MCP server and
+                                     skill to Claude Code, and run the store
+                                     as a systemd user service; run it again
+                                     to upgrade
   humhive serve [--listen address]   run the store, on this machine and on
                                      your tailnet (the first time, it prints
                                      a link to log in to Tailscale)
   humhive mcp [--store url]          run the MCP server for an AI assistant,
-                                     over stdin and stdout; add it to Claude
-                                     Code with: claude mcp add humhive -- humhive mcp
+                                     over stdin and stdout (humhive install
+                                     adds it to Claude Code)
   humhive help                       show this help
 `
 
@@ -50,6 +56,8 @@ func Run(ctx context.Context, args []string, getenv func(string) string, stdin i
 		return 2
 	}
 	switch args[0] {
+	case "install":
+		return runInstall(ctx, args[1:], getenv, stdout, stderr)
 	case "serve":
 		return serve(ctx, args[1:], getenv, stderr)
 	case "mcp":
@@ -138,6 +146,47 @@ type tailnetNode interface {
 // fake, so they never reach Tailscale; they mustn't run in parallel.
 var newTailnet = func(dir string, out io.Writer) tailnetNode { return tailnet.New(dir, out) }
 
+// The real programs, running binary, user and pause `humhive install` uses.
+// Tests swap them (TestMain does, so no test runs claude or systemctl, or
+// waits); they mustn't run in parallel.
+var (
+	installCommands   install.Commands = install.ExecCommands{}
+	installExecutable                  = install.RunningBinary
+	installUID                         = os.Geteuid
+	installSleep                       = time.Sleep
+)
+
+// runInstall is `humhive install`, which installs the running binary for
+// the user (internal/install).
+func runInstall(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("humhive install", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "humhive install: unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+	in := install.Installer{
+		Files:      install.OSFiles{},
+		Commands:   installCommands,
+		Getenv:     getenv,
+		Executable: installExecutable,
+		UID:        installUID,
+		Sleep:      installSleep,
+		Out:        stdout,
+	}
+	if err := in.Install(ctx); err != nil {
+		fmt.Fprintf(stderr, "humhive install: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 // runMCP is `humhive mcp`: the MCP server over stdin and stdout, calling the
 // store at --store, else $HUMHIVE_URL, else where `humhive serve` listens by
 // default (DefaultListen).
@@ -166,7 +215,7 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 	}
 	// The session ends when stdin closes (the assistant quit) or ctx is
 	// cancelled (a signal); both are a normal end.
-	if err := mcpserver.Serve(ctx, client, stdin, stdout); err != nil && ctx.Err() == nil {
+	if err := mcpserver.Serve(ctx, client, strings.TrimSuffix(*storeURL, "/"), stdin, stdout); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(stderr, "humhive mcp: %v\n", err)
 		return 1
 	}
