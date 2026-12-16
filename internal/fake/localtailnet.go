@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 )
 
 // LocalTailnet is the tailnet of the end-to-end test build (`go build -tags
@@ -24,22 +25,50 @@ import (
 // humhive, which doesn't import this package, can't be pointed at it. It
 // isn't behind the tag itself, as gobco type-checks the e2e build's files
 // against untagged packages.
+//
+// With LoginEnv set to 1 it needs a login first (D40), as the real one does
+// on its first start: it serves a fake login page over HTTP on another port
+// of 127.0.0.1, shows that page's address as the login link (printed as the
+// real one prints it, and through LoginLink), and joins only once something
+// has opened the page. Until then the store page is only on the `--listen`
+// address.
 type LocalTailnet struct {
 	*Tailnet
-	out io.Writer
+	out        io.Writer
+	needsLogin bool
 }
 
+// LoginEnv is the environment variable that, set to 1, makes the local
+// tailnet wait for a login on a fake login page before it joins.
+const LoginEnv = "HUMHIVE_E2E_LOGIN"
+
 // NewLocalTailnet returns a local tailnet that hasn't joined yet. It tells
-// the owner where it serves on out, as the real one does.
-func NewLocalTailnet(out io.Writer) *LocalTailnet {
-	return &LocalTailnet{Tailnet: NewTailnet(""), out: out}
+// the owner where it serves on out, as the real one does. getenv reads the
+// environment, for LoginEnv.
+func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
+	return &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1"}
 }
 
 // Serve serves handler until ctx ends, then returns ctx's error. Like the
-// real one, it says how it joins, then joins, then says where the store page
-// is.
+// real one, it says how it joins, waits for the login if it needs one, then
+// joins, then says where the store page is.
 func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler) error {
 	fmt.Fprintln(t.out, "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale")
+	if t.needsLogin {
+		login, opened := loginPage()
+		// The page stays up after the login, for whoever still has it open.
+		defer login.Close()
+		link := login.URL + "/login"
+		t.ShowLoginLink(link)
+		// The same line as the real one's.
+		fmt.Fprintf(t.out, "humhive: to put the store on your tailnet, open this link and log in to Tailscale: %s\n", link)
+		select {
+		case <-ctx.Done():
+			t.ShowLoginLink("")
+			return ctx.Err()
+		case <-opened:
+		}
+	}
 	srv := httptest.NewUnstartedServer(handler)
 	srv.Config.ErrorLog = log.New(withoutHandshakeErrors{t.out}, "humhive: on the local tailnet: ", 0)
 	srv.StartTLS()
@@ -62,4 +91,18 @@ func (w withoutHandshakeErrors) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return w.out.Write(p)
+}
+
+// loginPage starts the fake login page, on a free port of 127.0.0.1, and
+// returns it with a channel closed once the first request has been
+// answered: opening any address on it is the login.
+func loginPage() (*httptest.Server, <-chan struct{}) {
+	opened := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, "<!doctype html><title>Logged in</title><h1>Logged in to the local test tailnet</h1>")
+		once.Do(func() { close(opened) })
+	}))
+	return srv, opened
 }

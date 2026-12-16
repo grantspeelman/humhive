@@ -33,9 +33,34 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
+// noEnv is an empty environment.
+func noEnv(string) string { return "" }
+
+// env is an environment with only LoginEnv, set to value.
+func env(value string) func(string) string {
+	return func(name string) string {
+		if name == LoginEnv {
+			return value
+		}
+		return ""
+	}
+}
+
+// waitFor waits up to 10 s for cond, failing the test with what.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	var out syncBuffer
-	node := NewLocalTailnet(&out)
+	node := NewLocalTailnet(&out, noEnv)
 	if node.Domain() != "" {
 		t.Fatalf("Domain() = %q before serving, want none", node.Domain())
 	}
@@ -102,5 +127,85 @@ func TestLocalTailnetLogsOtherServerErrors(t *testing.T) {
 
 	if out.String() != "x: http: panic serving\n" {
 		t.Errorf("logged %q, want only the other error", out.String())
+	}
+}
+
+func TestLocalTailnetNeedsALoginOnlyWithLoginEnvSetTo1(t *testing.T) {
+	for value, want := range map[string]bool{"1": true, "": false, "0": false, "yes": false} {
+		if got := NewLocalTailnet(io.Discard, env(value)).needsLogin; got != want {
+			t.Errorf("with %s=%q: needsLogin = %v, want %v", LoginEnv, value, got, want)
+		}
+	}
+}
+
+// With LoginEnv=1, it shows a fake login link, as the real one does on a
+// first start, and joins once that page has been opened.
+func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
+	var out syncBuffer
+	node := NewLocalTailnet(&out, env("1"))
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+
+	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
+	link := node.LoginLink()
+	if !regexp.MustCompile(`^http://127\.0\.0\.1:\d+/login$`).MatchString(link) {
+		t.Fatalf("LoginLink() = %q, want http://127.0.0.1:<port>/login", link)
+	}
+	want := "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale\n" +
+		"humhive: to put the store on your tailnet, open this link and log in to Tailscale: " + link + "\n"
+	waitFor(t, "the login line", func() bool { return out.String() == want })
+	// It waits for the login.
+	time.Sleep(50 * time.Millisecond)
+	if node.Domain() != "" || out.String() != want {
+		t.Fatalf("before the login: Domain() = %q, output %q; want it still waiting", node.Domain(), out.String())
+	}
+
+	res, err := http.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(body), "Logged in") || res.Header.Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Errorf("the login page = %q (%s), want an HTML page saying it's logged in", body, res.Header.Get("Content-Type"))
+	}
+
+	waitFor(t, "the join", func() bool { return node.Domain() != "" })
+	if got := node.LoginLink(); got != "" {
+		t.Errorf("LoginLink() after joining = %q, want none", got)
+	}
+	where := "humhive: on the local test tailnet; the store page is at https://" + node.Domain() + "/\n"
+	waitFor(t, "where the store page is", func() bool { return out.String() == want+where })
+	// The login page stays up, and a second visit is harmless.
+	res, err = http.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve = %v, want context.Canceled", err)
+	}
+	if _, err := http.Get(link); err == nil {
+		t.Error("the login page answered after Serve returned, want it closed")
+	}
+}
+
+func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
+	node := NewLocalTailnet(io.Discard, env("1"))
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
+
+	cancel()
+
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve = %v, want context.Canceled", err)
+	}
+	if node.LoginLink() != "" || node.Domain() != "" {
+		t.Errorf("after Serve: LoginLink() = %q, Domain() = %q; want neither", node.LoginLink(), node.Domain())
 	}
 }

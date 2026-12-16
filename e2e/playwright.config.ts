@@ -24,24 +24,46 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'off',
   },
-  // Chromium for the laptop, WebKit for the iPhone's Safari.
+  // Chromium for the laptop, WebKit for the iPhone's Safari. The login
+  // test logs its store in once, so it runs in Chromium only: the laptop is
+  // where the owner logs in.
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'webkit', use: { ...devices['iPhone 15'] } },
+    { name: 'webkit', use: { ...devices['iPhone 15'] }, testIgnore: 'login.spec.ts' },
   ],
-  webServer: {
-    // Port 0: the store and the local tailnet each take a free port. The
-    // store page's address, from the line `humhive serve` prints once it
-    // has joined the local tailnet, goes into process.env.HUMHIVE_STORE.
-    command: `"${bin}" serve --listen 127.0.0.1:0`,
-    env: {
-      HOME: home,
-      XDG_DATA_HOME: `${home}/data`,
-      XDG_STATE_HOME: `${home}/state`,
+  webServer: [
+    {
+      // Port 0: the store and the local tailnet each take a free port. The
+      // store page's address, from the line `humhive serve` prints once it
+      // has joined the local tailnet, goes into process.env.HUMHIVE_STORE.
+      command: `"${bin}" serve --listen 127.0.0.1:0`,
+      env: {
+        HOME: home,
+        XDG_DATA_HOME: `${home}/data`,
+        XDG_STATE_HOME: `${home}/state`,
+      },
+      wait: { stderr: /the store page is at (?<humhive_store>https:\/\/127\.0\.0\.1:\d+\/)/ },
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 30_000,
     },
-    wait: { stderr: /the store page is at (?<humhive_store>https:\/\/127\.0\.0\.1:\d+\/)/ },
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: 30_000,
-  },
+    {
+      // A second store, for the login test (login.spec.ts), that waits for
+      // a login on the e2e build's fake login page before it joins (D40).
+      // Until then it's only on its --listen address, so the test uses the
+      // localhost store page, whose address goes into
+      // process.env.HUMHIVE_LOGIN_STORE.
+      command: `"${bin}" serve --listen 127.0.0.1:0`,
+      env: {
+        HOME: `${home}/login`,
+        XDG_DATA_HOME: `${home}/login/data`,
+        XDG_STATE_HOME: `${home}/login/state`,
+        HUMHIVE_E2E_LOGIN: '1',
+      },
+      wait: { stderr: /serving on (?<humhive_login_store>http:\/\/localhost:\d+)/ },
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 30_000,
+    },
+  ],
 });

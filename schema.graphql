@@ -8,6 +8,11 @@ scalar Upload
 type Query {
   "Every app in the store, oldest first."
   apps: [App!]!
+  """
+  The store's node on the owner's tailnet: whether it has joined, and the
+  link to log in to Tailscale with while it waits for that.
+  """
+  tailnet: Tailnet!
 }
 
 type Mutation {
@@ -46,4 +51,23 @@ type App {
   joined the tailnet (its owner hasn't logged in to Tailscale yet).
   """
   link: String
+}
+
+"""
+The store's node on the owner's tailnet. The first time the store starts, it
+waits for the owner to log in to Tailscale, then joins the tailnet; apps have
+links from then on.
+"""
+type Tailnet {
+  """
+  The link the owner opens to log in to Tailscale and put the store on their
+  tailnet, while the store is first joining it and waits for that login.
+  Null when it isn't waiting for one: it has joined, or it's still starting.
+  """
+  loginLink: String
+  """
+  The store's name on the tailnet, like humhive.tail1234.ts.net. Null until
+  the store has joined it (until then, apps have no link).
+  """
+  domain: String
 }

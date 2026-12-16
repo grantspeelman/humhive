@@ -31,9 +31,10 @@ class GraphqlAppsSource implements AppsSource {
   final GraphQLClient _client;
 
   @override
-  Future<List<Query$Apps$apps>> apps() async {
+  Future<Query$Apps> apps() async {
     final result = await _client.query$Apps(
-      // Always ask the store: the list changes whenever Claude deploys.
+      // Always ask the store: the list changes whenever Claude deploys, and
+      // the tailnet once the owner logs in.
       Options$Query$Apps(fetchPolicy: FetchPolicy.networkOnly),
     );
     final exception = result.exception;
@@ -41,6 +42,6 @@ class GraphqlAppsSource implements AppsSource {
       throw exception;
     }
     // The client reports a reply without data as an exception, above.
-    return result.parsedData!.apps;
+    return result.parsedData!;
   }
 }
