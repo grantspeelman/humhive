@@ -183,8 +183,8 @@ func TestToolsReplyWithTextOnly(t *testing.T) {
 		{"list_apps", nil},
 		{"remove_app", map[string]any{"slug": "app-1"}},
 	} {
-		if res, _ := call(t, cs, step.tool, step.args); res.StructuredContent != nil || res.IsError {
-			t.Errorf("%s(%v) before joining the tailnet = %+v, want a text-only success", step.tool, step.args, res)
+		if res, text := call(t, cs, step.tool, step.args); res.StructuredContent != nil || res.IsError || text == "" {
+			t.Errorf("%s(%v) before joining the tailnet = %+v, want a text-only success with text", step.tool, step.args, res)
 		}
 	}
 }
