@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type failingReader struct{}
@@ -47,12 +49,24 @@ func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 	}
 }
 
-// No store link is ever too long for a QR code, so withQRCode is given one
-// here.
-func TestWithQRCodeLeavesOutTheCodeForATooLongLink(t *testing.T) {
-	result := withQRCode("Deployed", "https://"+strings.Repeat("a", 5000))
+// No store link is ever too long for a QR code, so deployReply is given one
+// here: the message for the user leaves the QR code out, and so does the
+// note.
+func TestDeployReplyLeavesOutTheQRCodeForATooLongLink(t *testing.T) {
+	link := "https://h.ts.net/" + strings.Repeat("a", 5000)
 
-	if len(result.Content) != 1 {
-		t.Errorf("withQRCode with a 5000-character link has %d blocks, want only the text", len(result.Content))
+	result := deployReply(App{Slug: "a", Name: "A", Link: link}, false)
+
+	if len(result.Content) != 2 {
+		t.Fatalf("deployReply with a 5000-character link has %d blocks, want a note and a message", len(result.Content))
+	}
+	note := result.Content[0].(*mcp.TextContent).Text
+	msg := result.Content[1].(*mcp.TextContent).Text
+	if strings.Contains(note, "QR") || !strings.HasSuffix(note, "Copy it whole, from its first line to its last.") {
+		t.Errorf("deployReply's note = %q, want no mention of a QR code", note)
+	}
+	if want := "\"A\" is on Humhive. Open it on your laptop or phone: " + link + "\n\n" +
+		"The store page lists every app with a QR code to scan: https://h.ts.net/\n"; msg != want {
+		t.Errorf("deployReply's message = %q, want %q: the link and store page, no QR code", msg, want)
 	}
 }

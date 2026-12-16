@@ -96,8 +96,8 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 	}
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
 	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
-	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). It opens at `+link+" ") {
-		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
+	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) {
+		t.Errorf("deploy_app = %q (error %v), want the app's slug and name", text, isErr)
 	}
 	text, isErr = callTool(t, cs, "list_apps", nil)
 	if isErr || !strings.Contains(text, `- "Todo list" (slug todo-list): `+link) {
@@ -139,13 +139,20 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and the QR code", res.Content)
+		t.Fatalf("deploy_app = %+v, want a note for the assistant and a message for the user", res.Content)
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "It opens at "+link+" ") || strings.Contains(text, "localhost") {
-		t.Errorf("deploy_app's message = %q, want the ts.net link only", text)
+	if note := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(note, "your answer must include the message for the user below exactly as it is") {
+		t.Errorf("deploy_app's note = %q, want it to tell the assistant to pass the message on as it is", note)
 	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant the link's:\n%s", got, code)
+	msg := res.Content[1].(*mcp.TextContent).Text
+	if !strings.HasPrefix(msg, `"Todo list" is on Humhive. Open it on your laptop or phone: `+link+"\n") || strings.Contains(msg, "localhost") {
+		t.Errorf("deploy_app's message for the user = %q, want it to start with the ts.net link only", msg)
+	}
+	if !strings.Contains(msg, "\n```\n"+code+"```\n") {
+		t.Errorf("deploy_app's message for the user =\n%s\nwant the link's QR code in a code block:\n%s", msg, code)
+	}
+	if !strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n") {
+		t.Errorf("deploy_app's message for the user = %q, want it to end with the store page", msg)
 	}
 	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
 		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)

@@ -65,14 +65,15 @@ func TestInstructionsAndTools(t *testing.T) {
 	got := cs.InitializeResult().Instructions
 	for _, want := range []string{
 		"self-contained HTML file", "<title>", "localStorage", "deploy_app", "absolute path", "link", "fix what it says",
-		"tailnet", "QR code", "exactly as it is, in a code block", "never draw one yourself", "For apps from list_apps, give the link",
+		"tailnet", "After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given",
+		"the QR code in its code block", "the store page's address", "The user can't see tool output",
+		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "list_apps and remove_app replies have no QR code",
 		"log in to Tailscale", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
 		"don't drop the slug, which would add a second app", "remove_app with its slug", "only when the user asks",
 		"If there's no app with that slug, call list_apps for the right one",
-		"Once Humhive is on the user's tailnet, replies also give the store page's address",
 		"lists every app with a QR code",
 	} {
 		if !strings.Contains(got, want) {
@@ -91,10 +92,15 @@ func TestInstructionsAndTools(t *testing.T) {
 		t.Errorf("tools = %v, want deploy_app, list_apps and remove_app", names)
 	}
 	deploy, list, remove := tools.Tools[0], tools.Tools[1], tools.Tools[2]
-	if d := deploy.Description; !strings.Contains(d, "when there's a link, a QR code") || !strings.Contains(d, "code block") ||
+	if d := deploy.Description; !strings.Contains(d, "a note for you") || !strings.Contains(d, "a message for the user") ||
+		!strings.Contains(d, "QR code of it in a code block") || !strings.Contains(d, "the store page's address") ||
+		!strings.Contains(d, "must include that message exactly as given") ||
 		!strings.Contains(d, "With the slug of an app in Humhive") || !strings.Contains(d, "keeps its link") {
-		t.Errorf("deploy_app's description = %q, want it to say to show the QR code, when there's a link, in a code block, "+
-			"and how a slug updates an app", d)
+		t.Errorf("deploy_app's description = %q, want it to say the reply's message for the user, with the link, QR code "+
+			"and store page, goes into the answer as given, and how a slug updates an app", d)
+	}
+	if d := list.Description; !strings.Contains(d, "store page's address") || !strings.Contains(d, "no QR codes") {
+		t.Errorf("list_apps' description = %q, want the store page and no QR codes", d)
 	}
 	if a := deploy.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
 		t.Errorf("deploy_app's annotations = %+v, want it not destructive", a)
@@ -139,23 +145,38 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != `Deployed "App 1" (slug app-1). It opens at `+link+
-		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
-		`Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app's name, slug and link and the store page", text)
-	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
-	}
+	checkDeployReply(t, res, `Deployed "App 1" (slug app-1).`, `"App 1" is on Humhive. Open it on your laptop or phone: `+link, code)
 	want := map[string]any{"slug": "app-1", "name": "App 1", "link": link}
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, want) {
 		t.Errorf("structured result = %v, want %v", res.StructuredContent, want)
 	}
 	if len(store.Deployed) != 1 || string(store.Deployed[0]) != html {
 		t.Errorf("the store got %q, want the file", store.Deployed)
+	}
+}
+
+// checkDeployReply checks a deploy_app reply with a link: a note telling the
+// assistant to put the message for the user into its answer as it is, then
+// that message, in Markdown: first, the app and its link, then the QR code
+// in a fenced code block, then the store page's address.
+func checkDeployReply(t *testing.T, res *mcp.CallToolResult, done, first, code string) {
+	t.Helper()
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("deploy_app = %+v, want a note for the assistant and a message for the user", res)
+	}
+	note := done + " The user can't see this tool output, only your answer, so your answer must include " +
+		"the message for the user below exactly as it is. Copy it whole, from its first line to its last, " +
+		"with the QR code in its code block. Don't redraw, shorten or summarise the QR code."
+	if got := res.Content[0].(*mcp.TextContent).Text; got != note {
+		t.Errorf("deploy_app's note =\n%s\nwant\n%s", got, note)
+	}
+	msg := first + "\n\nScan this QR code with your phone to open it there:\n\n```\n" + code + "```\n\n" +
+		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n"
+	if got := res.Content[1].(*mcp.TextContent).Text; got != msg {
+		t.Errorf("deploy_app's message for the user =\n%s\nwant\n%s", got, msg)
+	}
+	if strings.Contains(code, "`") {
+		t.Errorf("the QR code has a backtick, which could end its code block early:\n%s", code)
 	}
 }
 
@@ -186,17 +207,7 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want the message and a QR code", res)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != `Updated "App 1" (slug app-1). It still opens at `+link+
-		` on the user's tailnet. The store page, https://humhive.tail-test.ts.net/, lists every app with a QR code for the phone. `+
-		`Here's a QR code of the link, to open it on their phone:` {
-		t.Errorf("deploy_app's message = %q, want the app updated at the same link, and the store page", text)
-	}
-	if got := res.Content[1].(*mcp.TextContent).Text; got != code {
-		t.Errorf("deploy_app's QR code =\n%s\nwant\n%s", got, code)
-	}
+	checkDeployReply(t, res, `Updated "App 1" (slug app-1).`, `"App 1" is updated, at the same link: `+link, code)
 	if got, _ := res.StructuredContent.(map[string]any); !equal(got, map[string]any{"slug": "app-1", "name": "App 1", "link": link}) {
 		t.Errorf("structured result = %v, want the app", res.StructuredContent)
 	}
@@ -374,7 +385,7 @@ func TestListApps(t *testing.T) {
 	want := "Humhive has 2 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
 		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
-		"The store page, https://humhive.tail-test.ts.net/, lists them all with a QR code for the phone."
+		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/"
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)
 	}
