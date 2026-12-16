@@ -6,10 +6,9 @@ import 'package:http/testing.dart';
 import 'package:humhive/main.dart' as app;
 import 'package:humhive/src/graphql_apps_source.dart';
 import 'package:humhive/src/store_page.dart';
-import 'package:humhive/src/url_launcher_link_opener.dart';
 
 void main() {
-  testWidgets('main starts the store page with the real adapters', (
+  testWidgets('main starts the store page with the real adapter', (
     tester,
   ) async {
     final requests = <http.Request>[];
@@ -32,7 +31,6 @@ void main() {
 
     final page = tester.widget<StorePage>(find.byType(StorePage));
     expect(page.apps, isA<GraphqlAppsSource>());
-    expect(page.links, isA<UrlLauncherLinkOpener>());
 
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
