@@ -83,6 +83,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	})
 
 	sc.Given(`^the store hasn't joined my tailnet yet$`, func() { s.tailnet.Join("") })
+	sc.Given(`^Tailscale asks me to log in at "([^"]*)"$`, func(link string) { s.tailnet.ShowLoginLink(link) })
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.When(`^I add an app titled "([^"]*)"$`, s.addApp)
 	sc.Given(`^I have added an app titled "([^"]*)"$`, s.addApp)
@@ -98,6 +99,8 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^opening "([^"]*)" shows "([^"]*)"$`, s.opens)
 	sc.Then(`^"([^"]*)" can be added to the Home Screen as "([^"]*)"$`, s.addsToHomeScreen)
 	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
+	sc.Then(`^the store asks me to log in at "([^"]*)"$`, s.asksToLogIn)
+	sc.Then(`^the store no longer asks me to log in$`, func() error { return s.asksToLogIn("") })
 }
 
 // addApp deploys a one-file app with the title, as the MCP server will: a
@@ -199,6 +202,23 @@ func (s *store) isNotListed(name string) error {
 // joinTailnet makes the store join the tailnet, as it does once the owner
 // has logged in to Tailscale.
 func (s *store) joinTailnet(domain string) { s.tailnet.Join(domain) }
+
+// asksToLogIn checks the link the API gives to log in to Tailscale with
+// (null decodes as ""), so "" checks the store asks for no login.
+func (s *store) asksToLogIn(link string) error {
+	var data struct {
+		Tailnet struct {
+			LoginLink string `json:"loginLink"`
+		} `json:"tailnet"`
+	}
+	if err := s.graphql(strings.NewReader(`{"query":"{ tailnet { loginLink } }"}`), "application/json", &data); err != nil {
+		return err
+	}
+	if got := data.Tailnet.LoginLink; got != link {
+		return fmt.Errorf("the store asks me to log in at %q, want %q", got, link)
+	}
+	return nil
+}
 
 func (s *store) hasNoAddress(name string) error {
 	a, err := s.find(name)
