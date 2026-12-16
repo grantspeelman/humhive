@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -18,6 +19,9 @@ type Files interface {
 	// pattern, as os.CreateTemp.
 	CreateTemp(dir, pattern string) (TempFile, error)
 	Rename(from, to string) error
+	// SyncDir flushes the directory dir to disk, so a rename in it
+	// survives a crash.
+	SyncDir(dir string) error
 	Remove(name string) error
 	// SameFile reports whether a and b are the same file (through symlinks
 	// and hard links too). It's false if either doesn't exist.
@@ -70,6 +74,15 @@ func (OSFiles) CreateTemp(dir, pattern string) (TempFile, error) {
 
 // Rename is os.Rename.
 func (OSFiles) Rename(from, to string) error { return os.Rename(from, to) }
+
+// SyncDir opens dir and syncs it.
+func (OSFiles) SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
 
 // Remove is os.Remove.
 func (OSFiles) Remove(name string) error { return os.Remove(name) }

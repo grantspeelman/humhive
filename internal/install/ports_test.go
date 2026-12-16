@@ -45,6 +45,12 @@ func TestOSFiles(t *testing.T) {
 	if info, err := os.Stat(moved); err != nil || info.Mode().Perm() != 0o640 {
 		t.Errorf("mode %v (%v), want 0640", info.Mode().Perm(), err)
 	}
+	if err := files.SyncDir(dir); err != nil {
+		t.Errorf("SyncDir(%s) = %v", dir, err)
+	}
+	if err := files.SyncDir(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("SyncDir of a missing directory = %v, want it not to exist", err)
+	}
 	if err := files.Remove(moved); err != nil {
 		t.Fatal(err)
 	}

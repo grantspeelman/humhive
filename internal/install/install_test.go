@@ -99,6 +99,13 @@ func (t *failingTemp) Close() error {
 	return t.files.fails("close", t.Name())
 }
 
+func (f *failingFiles) SyncDir(dir string) error {
+	if err := f.fails("syncdir", dir); err != nil {
+		return err
+	}
+	return f.OSFiles.SyncDir(dir)
+}
+
 func (f *failingFiles) Rename(from, to string) error {
 	if err := f.fails("rename", to); err != nil {
 		return err
@@ -356,6 +363,12 @@ func TestInstallFindsClaudeOffPath(t *testing.T) {
 			writeProgram(t, path, 0o755)
 			return path
 		}},
+		{"in ~/.claude/local with $CLAUDE_CONFIG_DIR set", func(t *testing.T, s *setup) string {
+			s.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+			path := filepath.Join(s.home, ".claude", "local", "claude")
+			writeProgram(t, path, 0o755)
+			return path
+		}},
 		{"past a ~/.local/bin/claude that can't run", func(t *testing.T, s *setup) string {
 			writeProgram(t, filepath.Join(s.home, ".local", "bin", "claude"), 0o644)
 			path := filepath.Join(s.home, ".claude", "local", "claude")
@@ -397,6 +410,10 @@ func TestInstallFailures(t *testing.T) {
 		{"no home", func(s *setup) { s.vars["HOME"] = "home" }, "can't find your home directory: set HOME", 0},
 		{"no claude", func(s *setup) { s.commands.Missing = []string{"claude"} },
 			"can't find Claude Code (the claude command) on your PATH, in ~/.local/bin or in ", 0},
+		{"no claude with $CLAUDE_CONFIG_DIR set", func(s *setup) {
+			s.commands.Missing = []string{"claude"}
+			s.vars["CLAUDE_CONFIG_DIR"] = "/claude"
+		}, "in ~/.local/bin or in /claude/local/claude or in /", 0},
 		{"only a claude directory", func(s *setup) {
 			s.commands.Missing = []string{"claude"}
 			os.MkdirAll(filepath.Join(s.home, ".local", "bin", "claude"), 0o755)
@@ -412,9 +429,10 @@ func TestInstallFailures(t *testing.T) {
 		{"can't sync the binary", failFiles("sync", ".humhive."), "copying humhive to ", 0},
 		{"can't close the binary", failFiles("close", ".humhive."), "copying humhive to ", 0},
 		{"can't rename the binary", failFiles("rename", "/bin/humhive"), "copying humhive to ", 0},
+		{"can't sync ~/.local/bin", failFiles("syncdir", "/bin"), "copying humhive to ", 0},
 		{"claude mcp add fails", func(s *setup) {
 			s.commands.Results = map[string]fake.Result{s.wantRan()[1]: failed}
-		}, "registering the MCP server with Claude Code (claude mcp add): boom: it went wrong; check `claude mcp list` works", 2},
+		}, "registering the MCP server with Claude Code (claude mcp add): boom: it went wrong; check `/usr/bin/claude mcp list` works", 2},
 		{"claude mcp remove and add fail", func(s *setup) {
 			s.commands.Results = map[string]fake.Result{
 				s.wantRan()[0]: {Output: `No MCP server named "humhive" in user scope`, Err: boom},

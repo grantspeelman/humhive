@@ -17,6 +17,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -65,9 +66,10 @@ type paths struct {
 	bin   string // the binary
 	skill string // SKILL.md
 	unit  string // the systemd unit file
-	// claudeLocal is where Claude Code's old local npm install keeps
-	// claude, reached through a shell alias rather than PATH.
-	claudeLocal string
+	// claudeLocal are where Claude Code's old local npm install may keep
+	// claude, reached through a shell alias rather than PATH: in
+	// $CLAUDE_CONFIG_DIR when it's set, then in ~/.claude.
+	claudeLocal []string
 }
 
 // Install installs humhive. It stops at the first step that fails, with an
@@ -122,7 +124,10 @@ func (in Installer) paths() (paths, error) {
 		skill: filepath.Join(claude, "skills", "humhive", "SKILL.md"),
 		unit:  filepath.Join(config, "systemd", "user", unit),
 
-		claudeLocal: filepath.Join(claude, "local", "claude"),
+		claudeLocal: slices.Compact([]string{
+			filepath.Join(claude, "local", "claude"),
+			filepath.Join(home, ".claude", "local", "claude"),
+		}),
 	}, nil
 }
 
@@ -139,19 +144,19 @@ func (in Installer) dirFrom(variable, fallback string) string {
 // changed, so a missing one doesn't leave a half-done install. It's looked
 // for on PATH, then where Claude Code's native installer puts it
 // (~/.local/bin, which may not be on PATH) and where its old local npm
-// install did (~/.claude/local, used through a shell alias). The path found
-// is the one run.
+// install did ($CLAUDE_CONFIG_DIR/local, then ~/.claude/local, used through
+// a shell alias). The path found is the one run.
 func (in Installer) findClaude(p paths) (string, error) {
 	if path, err := in.Commands.LookPath("claude"); err == nil {
 		return path, nil
 	}
-	for _, path := range []string{filepath.Join(filepath.Dir(p.bin), "claude"), p.claudeLocal} {
+	for _, path := range append([]string{filepath.Join(filepath.Dir(p.bin), "claude")}, p.claudeLocal...) {
 		if in.Files.IsExecutable(path) {
 			return path, nil
 		}
 	}
 	return "", errors.New("can't find Claude Code (the claude command) on your PATH, in ~/.local/bin or in " +
-		p.claudeLocal + ": install Claude Code first (https://claude.com/claude-code), then run humhive install again")
+		strings.Join(p.claudeLocal, " or in ") + ": install Claude Code first (https://claude.com/claude-code), then run humhive install again")
 }
 
 // copyBinary copies the running binary to bin, unless it's running from
@@ -191,7 +196,7 @@ func (in Installer) registerMCP(ctx context.Context, claude, bin string) error {
 		if removeErr != nil {
 			msg += fmt.Sprintf(" (removing the old one first said: %v)", failure(removed, removeErr))
 		}
-		return errors.New(msg + "; check `claude mcp list` works, then run humhive install again")
+		return errors.New(msg + "; check `" + claude + " mcp list` works, then run humhive install again")
 	}
 	fmt.Fprintln(in.Out, "Added the humhive MCP server to Claude Code, for all your projects")
 	return nil
@@ -312,8 +317,10 @@ func (in Installer) write(path string, data []byte, perm fs.FileMode) error {
 	}
 	if err != nil {
 		in.Files.Remove(f.Name())
+		return err
 	}
-	return err
+	// The rename is only on disk once the directory is.
+	return in.Files.SyncDir(dir)
 }
 
 // failure is a command's error, with what it printed when it printed
