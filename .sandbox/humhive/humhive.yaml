@@ -19,7 +19,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: humhive dev environment
 description: >-
-  Toolchain (Flutter, Go, lefthook, Node, Playwright and Ruby through mise, plus Chromium baked into the image),
+  Toolchain (agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby through mise, plus Chromium baked into the image),
   network allowlist, git over HTTPS and dependency install for
   grantspeelman/humhive, for any agent workload.
 
@@ -31,10 +31,10 @@ capabilities:
   # Chromium zips are fetched when the overlay is built, on the builder's
   # network, so they need no rule here (cdn.playwright.dev redirects to hosts
   # this policy blocks, so a bare `playwright install` in the sandbox fails by
-  # design; the agent should use the pre-installed browsers). Flutter, Go,
-  # lefthook, Node, Playwright, Ruby, the Go modules and the Dart packages
-  # are fetched when the sandbox starts, which is why the download hosts
-  # below are needed.
+  # design; the agent should use the pre-installed browsers). agent-apropos,
+  # Flutter, Go, lefthook, Node, Playwright, Ruby, the Go modules and the
+  # Dart packages are fetched when the sandbox starts, which is why the
+  # download hosts below are needed.
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
@@ -45,7 +45,7 @@ capabilities:
       runtime:
         allow:
           # git over HTTPS (clone, fetch, push), and GitHub release downloads
-          # (mise's lefthook and Ruby), which redirect to
+          # (mise's agent-apropos, lefthook and Ruby), which redirect to
           # release-assets.githubusercontent.com below.
           - github.com:443
           # gh and the GitHub REST/GraphQL API.
@@ -72,9 +72,9 @@ capabilities:
           # setup.sh's `flutter pub get` and checked against the lockfile's
           # sha256 hashes. pub.dev serves both the index and the archives.
           - pub.dev:443
-          # GitHub's release downloads redirect here: mise's lefthook and its
-          # precompiled Ruby (github.com/jdx/ruby). mise's --locked install
-          # checks both against the SHA-256 in mise.lock.
+          # GitHub's release downloads redirect here: mise's agent-apropos,
+          # lefthook and its precompiled Ruby (github.com/jdx/ruby). mise's
+          # --locked install checks each against the SHA-256 in mise.lock.
           # On mise 2026.10.10 it didn't run the GitHub attestation check
           # (locked_verify_provenance is off by default); unconfirmed on
           # 2026.12.2. If it runs, it may need tuf-repo.github.com:443, which
@@ -122,7 +122,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install Flutter, Go, lefthook, Node, Playwright and Ruby through mise, the Go modules, the Dart packages, and Chromium from the image
+          description: Install agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby through mise, the Go modules, the Dart packages, and Chromium from the image
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
@@ -141,7 +141,7 @@ capabilities:
         - git reaches GitHub over HTTPS only. SSH remotes are rewritten to HTTPS
           and there is no SSH agent. Authentication is proxy-managed: never
           print, copy or ask for a token, and don't run `gh auth login`.
-        - Flutter, Go, lefthook, Node, Playwright and Ruby (versions in `mise.toml`) are installed through mise
+        - agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby (versions in `mise.toml`) are installed through mise
           by `/usr/local/libexec/sbx-humhive/setup.sh` on every start, with the
           Go modules and the store page's Dart packages (`frontend/`). Flutter
           is amd64 only: on an arm64 sandbox there is no `flutter` or `dart`. It runs

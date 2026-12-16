@@ -14,7 +14,7 @@ What's here:
 | `.sandbox/humhive/` | A mixin kit: layers this repo's toolchain, network allowlist, git-over-HTTPS setup, a pager, dependency install and agent notes onto whichever agent you pick. |
 | `.sandbox/start.sh` | Creates the sandbox the first time (kits, ports, token), attaches after that, and notices when the kits changed. Runs on your machine. |
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
-| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change (a checkout without `e2e/` skips its packages), links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
+| `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs agent-apropos, Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change (a checkout without `e2e/` skips its packages), links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
 | `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the six workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches, with and without `-tags e2e`), when the module's files, its Rake task or the mise files change. |
@@ -382,7 +382,8 @@ allow. This kit allows:
 - `release-assets.githubusercontent.com` (443): GitHub's release downloads
   redirect here; mise installs lefthook from its GitHub release, and Ruby as
   a precompiled build from `github.com/jdx/ruby`'s releases (checksum and
-  GitHub attestation recorded in `mise.lock` for both). `mise install
+  GitHub attestation recorded in `mise.lock` for both), and agent-apropos
+  from its GitHub release (checksum only). `mise install
   --locked` checks the download against the pinned SHA-256. On mise 2026.10.10 it didn't
   re-run the attestation check (`locked_verify_provenance` is off by
   default), but that is unconfirmed on the pinned 2026.12.2, where `--locked`
@@ -418,8 +419,8 @@ when the overlay is built, on the builder's network (`cdn.playwright.dev`,
 with its redirects to `storage.googleapis.com` and
 `playwright.download.prss.microsoft.com`, is a build-time host only, so it
 and the Microsoft host aren't allowed here; `storage.googleapis.com` is, for
-Flutter). Flutter, Go, lefthook, Node, Playwright, Ruby, the Go modules and
-the Dart packages are fetched when the sandbox starts, which is why
+Flutter). agent-apropos, Flutter, Go, lefthook, Node, Playwright, Ruby, the
+Go modules and the Dart packages are fetched when the sandbox starts, which is why
 `github.com`, `dl.google.com`, `storage.googleapis.com`, `pub.dev`,
 `release-assets.githubusercontent.com`, `nodejs.org`, `registry.npmjs.org`,
 `proxy.golang.org` and `sum.golang.org` are above. A bare `playwright install` inside the sandbox fails by design:
@@ -587,18 +588,18 @@ a pin means changing the version and every checksum next to it together.
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
 | Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` when the image is built and again at sandbox start before the installer unpacks them |
-| Flutter 3.50.3 (amd64 only), Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for Flutter (from Flutter's `releases_linux.json`, `releases_macos.json` and `releases_windows.json`), Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's cover every platform: the digests GitHub lists for the `jdx/ruby` release assets for the precompiled builds, and ruby-lang.org's digest of the source tarball for macos-x64 and musl); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
+| agent-apropos 0.5.0, Flutter 3.50.3 (amd64 only), Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for agent-apropos, Flutter (from Flutter's `releases_linux.json`, `releases_macos.json` and `releases_windows.json`), Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's cover every platform: the digests GitHub lists for the `jdx/ruby` release assets for the precompiled builds, and ruby-lang.org's digest of the source tarball for macos-x64 and musl); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
-- **Flutter, Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
+- **agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
   runs `mise install --locked` on every start (skipped when `mise.toml`,
   `mise.lock` and `.mise/locks/` are unchanged), so `mise.toml` stays the one
   place their versions live. `mise.lock` pins each download's SHA-256 (Go's
-  from Go's own release listing; lefthook's and Ruby's from their GitHub
+  from Go's own release listing; agent-apropos's, lefthook's and Ruby's from their GitHub
   releases; Node's from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
   which mise checks before installing (an edited `aube-lock.yaml` fails
   `mise install --locked` with "digest mismatch"; the sidecar's `package.json`
   is regenerated and isn't integrity-checked). After changing `mise.toml`, run `mise lock` and commit
-  `mise.lock` and `.mise/`. `dart`, `flutter`, `go`, `gofmt`, `lefthook`,
+  `mise.lock` and `.mise/`. `agent-apropos`, `dart`, `flutter`, `go`, `gofmt`, `lefthook`,
   `node`, `npm`, `npx`, `playwright`, `ruby` and `rake` are links in
   `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in

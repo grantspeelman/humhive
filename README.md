@@ -125,8 +125,10 @@ agent-apropos lint       # check the frontmatter; every `paths` glob must match 
 agent-apropos match <file>   # list the conventions a write to <file> would bring in
 ```
 
-`agent-apropos doctor` checks the hook wiring. CI runs `agent-apropos generate --check` and
-`agent-apropos lint` (`.github/workflows/tooling.yml`).
+The hooks call `agent-apropos` by name, so locally start Claude Code from a shell with mise activated,
+or put the binary on PATH; `agent-apropos doctor` checks the hook wiring. CI runs
+`agent-apropos generate --check` and `agent-apropos lint --strict` on every change
+(`.github/workflows/conventions.yml`).
 
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.

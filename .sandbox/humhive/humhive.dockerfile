@@ -63,12 +63,12 @@ COPY --chmod=0755 files/ /out/usr/local/libexec/sbx-humhive/
 RUN mkdir -p /out/usr/local/bin \
  && ln -s /usr/local/libexec/sbx-humhive/pager /out/usr/local/bin/pager
 
-# ---- mise: installs Flutter, Go, lefthook, Node, Playwright and Ruby -------
-# per mise.toml. None of them is baked in. setup.sh runs `mise install
+# ---- mise: installs agent-apropos, Flutter, Go, lefthook, Node, Playwright -
+# and Ruby per mise.toml. None of them is baked in. setup.sh runs `mise install
 # --locked` from the workspace, so mise.toml stays the one place their
-# versions live, and mise.lock holds their checksums: SHA-256 for Flutter
-# (storage.googleapis.com, from Flutter's releases_linux.json; amd64 only,
-# as there is no Linux arm64 SDK), Go (dl.google.com), lefthook
+# versions live, and mise.lock holds their checksums: SHA-256 for agent-apropos
+# (its GitHub release), Flutter (storage.googleapis.com, from Flutter's
+# releases_linux.json; amd64 only, as there is no Linux arm64 SDK), Go (dl.google.com), lefthook
 # (its GitHub release), Node (nodejs.org, the same values as the release's
 # SHASUMS256.txt) and Ruby (a precompiled build from github.com/jdx/ruby's
 # releases), and, for Playwright, a digest of .mise/locks/npm-playwright/
@@ -91,13 +91,13 @@ RUN case "$TARGETARCH" in \
  && install -m 0755 /tmp/mise/bin/mise /out/usr/local/bin/mise \
  && rm -rf /tmp/mise /tmp/mise.tar.gz
 
-# `dart`, `flutter`, `go`, `gofmt`, `lefthook`, `node`, `npm`, `npx`,
-# `playwright`, `ruby` and `rake` on PATH: each link runs the tool through
+# `agent-apropos`, `dart`, `flutter`, `go`, `gofmt`, `lefthook`, `node`,
+# `npm`, `npx`, `playwright`, `ruby` and `rake` on PATH: each link runs the tool through
 # mise for the current directory (see files/mise-shim), because a mixin
 # can't change the workload's PATH. The git hooks' lefthook, gofmt, go and
 # dart go through these too. (dart comes with flutter, which mise installs
 # on amd64 only; on arm64 those two links say mise doesn't provide them.)
-RUN for t in dart flutter go gofmt lefthook node npm npx playwright ruby rake; do \
+RUN for t in agent-apropos dart flutter go gofmt lefthook node npm npx playwright ruby rake; do \
       ln -s /usr/local/libexec/sbx-humhive/mise-shim "/out/usr/local/bin/$t"; \
     done
 

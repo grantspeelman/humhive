@@ -43,11 +43,14 @@ claude plugin install agent-apropos --marketplace NEXL-LTS/agent-apropos --scope
   fail "agent-apropos plugin install failed"
 
 # mise install runs every time. It is quick and needs no network when the tools
-# are already installed; on a fresh clone it downloads Flutter (about 1 GB, a
-# few minutes to unpack), Go, lefthook, Node, Playwright and Ruby (for the
-# Rake tasks), which takes longer.
+# are already installed; on a fresh clone it downloads agent-apropos, Flutter
+# (about 1 GB, a few minutes to unpack), Go, lefthook, Node, Playwright and
+# Ruby (for the Rake tasks), which takes longer.
 mise trust --quiet mise.toml || fail "mise trust failed"
 mise install || fail "mise install failed; run 'mise install' to see why"
+
+# Hooks inherit Claude's own PATH, not CLAUDE_ENV_FILE's, so link the binary into ~/.local/bin (on that PATH).
+aa=$(mise which agent-apropos) && ln -sf "$aa" "$HOME/.local/bin/agent-apropos" || fail "agent-apropos link failed; the convention hooks won't run"
 
 # Each session starts from a fresh clone, so the git hooks are installed every time.
 # `mise which` works even when another tool failed to install, unlike `mise exec`.
