@@ -16,12 +16,13 @@ What's here:
 | `.sandbox/humhive-github/` | A second mixin with the GitHub credential, for agents that don't bring their own (see [step 5](#5-start-the-sandbox)). |
 | `.sandbox/humhive/files/setup.sh` | Runs on every sandbox start: installs agent-apropos, Flutter (amd64 only), Go, lefthook, Node, Playwright and Ruby through mise, the root Go module's dependencies, the store page's Dart packages and the end-to-end tests' npm packages, when `mise.toml`, `mise.lock`, `.mise/locks/`, `go.mod`, `go.sum`, `frontend/pubspec.lock` or `e2e/package-lock.json` change (a checkout without `e2e/` skips its packages), links Playwright into the agent's home and installs Chromium from the zips baked into the image. |
 | `rakelib/sandbox.rake`, `rakelib/lib/humhive/sandbox_smoke_test.rb` | The smoke test, `rake sandbox:smoke`: checks the environment works. |
-| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the six workflows below, and ends with the `ci` job, which passes only if every other job did. |
+| `.github/workflows/ci.yml` | The CI entry point, on every PR, push to main and merge queue: works out which paths changed, calls the seven workflows below, and ends with the `ci` job, which passes only if every other job did. |
 | `.github/workflows/go.yml` | Builds and vets the store's Go module at the repo root, checks `go.mod` is tidy and the generated code is current, and runs `rake go:cover` (100% of statements and branches, with and without `-tags e2e`), when the module's files, its Rake task or the mise files change. |
 | `.github/workflows/flutter.yml` | Checks the Flutter store page in `frontend/`: packages match `pubspec.lock`, `flutter analyze` and `dart format` are clean, the GraphQL client generated from `schema.graphql` is current, `rake flutter:cover` passes (100% of lines) and `rake page:build` builds the page for the web, when its files, the schema, its Rake tasks or the mise files change. |
 | `.github/workflows/e2e.yml` | Runs the Playwright end-to-end tests in `e2e/` (`rake e2e`) against humhive built with `-tags e2e` and the store page built in, when the store, the page, the tests, their Rake tasks or the mise files change. |
 | `.github/workflows/sbx-ci.yml` | Builds the kit and runs the smoke test in plain Docker, when the kit or its toolchain files change. It doesn't run the microVM: see [What CI checks](#what-ci-checks). |
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
+| `.github/workflows/conventions.yml` | Checks the agent conventions in `docs/conventions/` with agent-apropos (`generate --check`, `lint --strict`), on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/`, `go.mod` or the mise files change. |
 
 The folder is `.sandbox/`, not `.sbx/`: sbx puts `.sbx` in the agent's global
@@ -554,6 +555,8 @@ and one failing doesn't cancel the other. `ci.yml` runs it only when
 `frontend/pubspec.lock`, `e2e/package.json` or `e2e/package-lock.json`
 change. `ci.yml` also calls
 `secret-scan.yml`, which scans the full history with gitleaks on every run,
+`conventions.yml`, which checks the agent conventions with agent-apropos on
+every run,
 `tooling.yml`, which checks the Rake tasks' Ruby files and runs their specs,
 `go.yml`, which checks the store's Go module (build, vet, tidy,
 generated code, `rake go:cover`), `flutter.yml`, which checks the

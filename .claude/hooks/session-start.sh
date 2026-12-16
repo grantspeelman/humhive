@@ -49,11 +49,15 @@ claude plugin install agent-apropos --marketplace NEXL-LTS/agent-apropos --scope
 mise trust --quiet mise.toml || fail "mise trust failed"
 mise install || fail "mise install failed; run 'mise install' to see why"
 
-# Hooks inherit Claude's own PATH, not CLAUDE_ENV_FILE's, so link the binary into ~/.local/bin (on that PATH).
-aa=$(mise which agent-apropos) && ln -sf "$aa" "$HOME/.local/bin/agent-apropos" || fail "agent-apropos link failed; the convention hooks won't run"
+# Hooks inherit Claude's own PATH, not CLAUDE_ENV_FILE's, so link the binary
+# into ~/.local/bin (on that PATH), for the convention hooks in settings.json.
+aa=$(mise which agent-apropos) && mkdir -p "$HOME/.local/bin" &&
+  ln -sf "$aa" "$HOME/.local/bin/agent-apropos" ||
+  fail "agent-apropos link failed; the convention hooks won't run"
 
 # Each session starts from a fresh clone, so the git hooks are installed every time.
 # `mise which` works even when another tool failed to install, unlike `mise exec`.
-lefthook=$(mise which lefthook) && "$lefthook" install || fail "lefthook install failed; git hooks are not set up"
+lefthook=$(mise which lefthook) && "$lefthook" install ||
+  fail "lefthook install failed; git hooks are not set up"
 
 exit "$status"
