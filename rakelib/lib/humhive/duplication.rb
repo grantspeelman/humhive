@@ -24,11 +24,11 @@
 # so a hand run (`jscpd .`) sees the same: generated code (gqlgen's
 # internal/gql/generated/, graphql_codegen's *.graphql.dart, build_runner's
 # *.g.dart), lockfiles (*.lock, go.sum, package-lock.json, aube-lock.yaml and
-# .mise/locks/), the spikes (spikes/, docs/spikes/), testdata/, Markdown, and
-# build and tool output (node_modules, vendor, .dart_tool, build, bin,
-# coverage, the store page's dist/, Playwright's reports, .cache) besides what
-# .gitignore ignores. jscpd doesn't follow symlinks, so
-# frontend/lib/graphql/schema.graphql (a link to schema.graphql) isn't a copy.
+# .mise/locks/), testdata/, Markdown, and build and tool output
+# (node_modules, vendor, .dart_tool, build, bin, coverage, the store page's
+# dist/, Playwright's reports, .cache) besides what .gitignore ignores. jscpd
+# doesn't follow symlinks, so frontend/lib/graphql/schema.graphql (a link to
+# schema.graphql) isn't a copy.
 # Tests are scanned like any other code. The size of a clone is jscpd's
 # default: at least 50 tokens over at least 5 lines.
 

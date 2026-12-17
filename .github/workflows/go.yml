@@ -1,9 +1,8 @@
 # Checks the Go module at the repository root (the store: cmd/, internal/,
 # features/): it builds, vets, go.mod is tidy, its generated code matches
 # schema.graphql, and `rake go:cover` passes at 100% of statements and
-# branches, with and without -tags e2e. The spikes are their own modules
-# and aren't checked here. Called by ci.yml, which runs it only when the
-# module's files change (the path list is there).
+# branches, with and without -tags e2e. Called by ci.yml, which runs it
+# only when the module's files change (the path list is there).
 name: go
 
 on:

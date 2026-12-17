@@ -5,7 +5,7 @@
 //
 // Certificates come from an injected source rather than tsnet's ListenTLS,
 // so tests can serve with their own certificate and never reach Let's
-// Encrypt (docs/spikes/results/tsnet.md).
+// Encrypt (docs/spike-findings.md, tsnet spike).
 //
 // Tailscale's log upload to log.tailscale.com is turned off (D26): Humhive
 // is a private home for the owner's apps.

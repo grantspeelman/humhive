@@ -8,7 +8,6 @@
     "**/internal/gql/generated/**",
     "**/*.graphql.dart",
     "**/*.g.dart",
-    "**/spikes/**",
     "**/testdata/**",
     "**/node_modules/**",
     "**/vendor/**",

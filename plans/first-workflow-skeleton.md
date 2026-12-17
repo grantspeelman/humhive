@@ -23,10 +23,10 @@ The store page lists the apps throughout.
 As when the plan was agreed (13 Dec 2026).
 
 - **Stack and layout:**
-  - No product code yet. The only Go module is the spike in `spikes/packaging/` (Go 1.27).
+  - No product code yet. The only Go module is the packaging spike's (Go 1.27), since removed; see [Full record](../docs/spike-findings.md#full-record).
   - The toolchain is pinned in `mise.toml`: Go, lefthook, Node, Playwright, Ruby (and Flutter since S6a, D20).
   - Project scripts are Rake tasks (`Rakefile`, `rakelib/`).
-  - `docs/spikes/` holds the spike plans and results. BRAINSTORM.md holds the design.
+  - The spike plans and results are in the docs (since condensed into [spike-findings.md](../docs/spike-findings.md)). BRAINSTORM.md holds the design.
 - **Commands:**
   - Go tests: `go test ./...` per module.
   - Tooling: `rake test` for the Rake specs, `rake -T` to list tasks.
@@ -35,7 +35,7 @@ As when the plan was agreed (13 Dec 2026).
   - There's no Flutter toolchain, no coverage tool and no product build command yet. The slices below add them.
 - **Sandbox:** the Docker Sandboxes kit in `.sandbox/humhive/` sets the network allowlist (`humhive.yaml`) and installs the toolchain on start (`files/setup.sh`). Since S1, the allowlist has the Go module proxy (`proxy.golang.org`, `sum.golang.org`), `setup.sh` runs `go mod download` for the root module, and the smoke test (`rakelib/lib/humhive/sandbox_smoke_test.rb`) vets and builds that module from the module cache. Since S6a, it also allows `storage.googleapis.com` (the Flutter SDK) and `pub.dev` (Dart packages), and `setup.sh` installs Flutter and runs `flutter pub get` in `frontend/`, on amd64 only (D20).
 - **Relevant areas:**
-  - `spikes/packaging/`: code to borrow ideas from, but it's throwaway and never part of the store. It covers packing an app (`pack.go`), manifests and icons (`apps.go`), the service workers (`static/`) and certificates (`certs.go`).
+  - [`spikes/packaging/`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/spikes/packaging) (removed since; the link is to the last commit that had it): code to borrow ideas from, but it's throwaway and never part of the store. It covers packing an app (`pack.go`), manifests and icons (`apps.go`), the service workers (`static/`) and certificates (`certs.go`).
   - BRAINSTORM.md, "Code design": the design this plan follows. That's GraphQL with gqlgen, SQLite through modernc, hexagonal ports with fakes, godog, 100% coverage, Flutter (web build per D8) and Playwright. BRAINSTORM's frontend is a Flutter desktop app, with a web build for Playwright.
 
 ## Requirements and constraints
@@ -49,7 +49,7 @@ As when the plan was agreed (13 Dec 2026).
   - 100% statement and branch coverage for the Go code;
   - 100% line coverage for the Flutter widget tests;
   - Playwright for end-to-end tests against the Flutter web build.
-- Spike code stays under `spikes/` and isn't imported by the store.
+- Spike code isn't imported by the store.
 - When a manual check in Claude Code shows a gap, look at the raw tool output first (Ctrl+O, or the MCP result itself) before deciding why; D37 fixed the wording for a cause that D38 later showed was wrong.
 - Security layers are deliberately left out of this plan: CSP, the sandboxed frame, per-app origins, the dependency allowlist and caller identity (WhoIs). Nothing in the skeleton should make them harder to add. The local API is still guarded against cross-site requests and DNS rebinding (S1).
 
@@ -100,7 +100,7 @@ As when the plan was agreed (13 Dec 2026).
 
 ### Starting S1
 
-- One Go module at the repo root, `github.com/grantspeelman/humhive`. The spike's `spikes/packaging` stays its own nested module (the root's `./...` doesn't include it).
+- One Go module at the repo root, `github.com/grantspeelman/humhive`. The packaging spike stayed its own nested module (the root's `./...` didn't include it) until it was removed.
 - The command is in `cmd/humhive`; the packages are under `internal/`.
 - Build with `go build -o bin/humhive ./cmd/humhive`. From S6b, `rake build` does that after building the store page into the binary (D27); a plain `go build` has no store page.
 - `humhive serve` listens on `127.0.0.1:4747` by default.
@@ -110,9 +110,9 @@ As when the plan was agreed (13 Dec 2026).
 
 ## Assumptions and risks
 
-- **[A1]** The tailnet has MagicDNS and **HTTPS certificates** turned on. Both are on: HTTPS certificates were confirmed on 13 Dec 2026 by S3 ([result](../docs/spikes/results/tsnet.md)). (Affects S4.)
-- **[A2]** The development sandbox can be allowed to reach the Go module proxy (`proxy.golang.org`, `sum.golang.org`), Tailscale's control servers and relays for tsnet, and Flutter's download hosts. Otherwise those slices are run and checked on the host. S3 found that tsnet's tests need only the module proxy. A real tailnet node would need several Tailscale and Let's Encrypt hosts plus UDP, so real-tailnet checks stay on the host ([result](../docs/spikes/results/tsnet.md#part-3-the-network-allowlist)). (Affects S1, S3, S4, S6a.)
-- **[A3]** Tailscale's test control server (`testcontrol`) works as the mock tailnet for tests. BRAINSTORM lists this as a risk to prove first. Confirmed by S3 ([result](../docs/spikes/results/tsnet.md)). (Affects S3 onwards.)
+- **[A1]** The tailnet has MagicDNS and **HTTPS certificates** turned on. Both are on: HTTPS certificates were confirmed on 13 Dec 2026 by S3 ([result](../docs/spike-findings.md#tsnet-spike)). (Affects S4.)
+- **[A2]** The development sandbox can be allowed to reach the Go module proxy (`proxy.golang.org`, `sum.golang.org`), Tailscale's control servers and relays for tsnet, and Flutter's download hosts. Otherwise those slices are run and checked on the host. S3 found that tsnet's tests need only the module proxy. A real tailnet node would need several Tailscale and Let's Encrypt hosts plus UDP, so real-tailnet checks stay on the host ([result](../docs/spike-findings.md#network-allowlist-for-a-tailnet-node)). (Affects S1, S3, S4, S6a.)
+- **[A3]** Tailscale's test control server (`testcontrol`) works as the mock tailnet for tests. BRAINSTORM lists this as a risk to prove first. Confirmed by S3 ([result](../docs/spike-findings.md#tsnet-spike)). (Affects S3 onwards.)
 - **[A4]** Before S4, the laptop's browser opens apps at the `localhost` link. From S4, it opens the `ts.net` link through the laptop's own Tailscale app, like the phone does (D13). `localhost` and `ts.net` are separate origins with separate storage, so data an app saved at one isn't there at the other. (Affects S1, S4, S6b.)
 - **Risk:** the full code bar slows the first running loop. → Keep each slice thin. If 100% coverage on an adapter (tsnet, the stdio MCP transport) turns out to be impractical, record it as an open question instead of dropping the slice.
 - **Risk:** Claude doesn't call the tools, or builds apps that break the rules (several files, outside requests). → The MCP instructions and `deploy_app` errors say exactly what to fix. S8's skill adds the build rules.
@@ -156,9 +156,9 @@ As when the plan was agreed (13 Dec 2026).
   - Areas:
     - the root Go module (see "Starting S1"), with the `humhive` command, the core, `schema.graphql` and the godog features;
     - a root `.gitignore` (with `bin/`);
-    - `lefthook.yml` (a `go vet` entry for the root module, whose globs leave out `spikes/**`);
+    - `lefthook.yml` (a `go vet` entry for the root module, whose globs then left out the spike's module);
     - `rakelib/` (the coverage task, its class in `rakelib/lib/humhive/` and a spec in `rakelib/test/`);
-    - `.github/workflows/ci.yml`: a new output on the `changes` job's paths-filter (for the root Go module's files, leaving out `spikes/**`), a job that runs the coverage task when it changes, that job added to `ci.needs`, and added to the `$may_skip` list in the gate's jq expression;
+    - `.github/workflows/ci.yml`: a new output on the `changes` job's paths-filter (for the root Go module's files, then leaving out the spike's), a job that runs the coverage task when it changes, that job added to `ci.needs`, and added to the `$may_skip` list in the gate's jq expression;
     - `mise.toml` and `mise.lock`, if the branch coverage tool is pinned;
     - `.sandbox/humhive/humhive.yaml` (allow `proxy.golang.org` and `sum.golang.org`), `.sandbox/humhive/files/setup.sh` (a `go mod download` step), `rakelib/lib/humhive/sandbox_smoke_test.rb` and `.sandbox/README.md` (they say Go modules have no dependencies).
   - Done check:
@@ -178,8 +178,8 @@ As when the plan was agreed (13 Dec 2026).
     - manually, after `claude mcp add humhive -- humhive mcp`, asking Claude Code to "build me a todo app and deploy it" returns a link that opens.
   - Depends on: S1.
 - [x] **Spike S3: does tsnet work under test, and what does a real login look like?** (timebox: 1 day)
-  - Result: [tsnet.md](../docs/spikes/results/tsnet.md).
-  - Output: a written finding in `docs/spikes/results/tsnet.md`, with no code kept. It covers:
+  - Result: [tsnet spike](../docs/spike-findings.md#tsnet-spike).
+  - Output: a written finding (since condensed into [spike-findings.md](../docs/spike-findings.md#tsnet-spike)), with no code kept. It covers:
     - running a tsnet node against `testcontrol` inside `go test`;
     - what the first-run login and certificate fetch need on a real tailnet;
     - what the sandbox's network allowlist needs.
@@ -208,7 +208,7 @@ As when the plan was agreed (13 Dec 2026).
   - Done check:
     - unit tests cover the injection, including HTML with no `<head>` (HTML without a `<title>` is rejected at deploy, D12), at 100%;
     - on the iPhone, Add to Home Screen proposes the title cut to 12 characters (as seen in the spike) and shows the icon;
-    - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per [storage-iphone.md](../docs/spikes/results/storage-iphone.md)).
+    - data check: add a todo, swipe the home-screen app away, reopen it, and the todo is still there (apps served at top level keep their data on iPhone, per the [storage finding](../docs/spike-findings.md#storage-on-iphone)).
   - Depends on: S1 for the injection; the iPhone checks wait for S4.
   - Status: the code and tests are done. Serving an app injects `<link rel="manifest">` and `<link rel="apple-touch-icon">` after `<head>` (or where the head would start), and the store serves the manifest and the icons (D19).
 - [x] **S6a: the store page in Flutter**
@@ -275,7 +275,7 @@ As when the plan was agreed (13 Dec 2026).
 ## Later slices (agreed out of scope for this plan)
 
 - **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which BRAINSTORM currently defers. Claude desktop runs the same stdio `humhive mcp`; it will need an inline `html` argument besides `path`, as it can't write files out of the box, and an install route: a config entry or an `.mcpb` Desktop Extension.
-- **iPhone storage:** make the app frame's data last on iPhone once the wrapper and frame return ([storage result](../docs/spikes/results/storage-iphone.md)). The candidates are:
+- **iPhone storage:** make the app frame's data last on iPhone once the wrapper and frame return ([storage result](../docs/spike-findings.md#storage-on-iphone)). The candidates are:
   - the wrapper keeps the data;
   - the Storage Access API;
   - different names for the wrapper and the frame.

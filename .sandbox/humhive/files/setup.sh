@@ -101,7 +101,6 @@ deps_install() {
     # The root Go module's dependencies, from proxy.golang.org, checked
     # against go.sum (and sum.golang.org for any go.sum lacks). Into Go's
     # module cache, so builds, tests and `go tool` work offline after.
-    # spikes/packaging has no Go dependencies (no go.sum).
     mise exec -- go mod download || return 1
     if has_flutter; then
         # Flutter and Dart would send usage reports to Google Analytics,

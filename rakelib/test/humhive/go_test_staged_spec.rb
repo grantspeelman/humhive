@@ -63,7 +63,7 @@ describe Humhive::GoTestStaged do
     end
 
     it "runs nothing and succeeds when no staged file maps to a package" do
-      staged.replace(%w[README.md go.mod docs/apps.feature spikes/packaging/main.go internal/core/testdata/x.go])
+      staged.replace(%w[README.md go.mod docs/apps.feature internal/core/testdata/x.go])
       check.run
       _(open3.commands).must_equal [%w[git diff --cached --name-only --no-renames -z]]
       _(out.string).must_equal "go test: no staged Go packages\n"
@@ -135,7 +135,7 @@ describe Humhive::GoTestStaged do
     def candidates(*paths) = Humhive::GoTestStaged.candidates(paths)
 
     it "leaves out what go leaves out of the module" do
-      _(candidates("spikes/x/a.go", "a/testdata/b.go", "a/_old/c.go", "a/.hidden/d.go")).must_be_empty
+      _(candidates("a/testdata/b.go", "a/_old/c.go", "a/.hidden/d.go")).must_be_empty
     end
 
     it "keeps a directory whose own name only starts like an ignored one" do

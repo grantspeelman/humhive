@@ -1,0 +1,317 @@
+# Spike findings
+
+What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) and the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)). The decisions they led to are in [BRAINSTORM.md](../BRAINSTORM.md#decisions-and-next-steps); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
+
+## Summary
+
+| Question | Answer | Decision |
+| --- | --- | --- |
+| Q1. Which outside libraries do real apps load? | 1 URL in 15 apps: Chart.js 4.4.1 from jsDelivr | Draft allowlist: Chart.js; vendor from npm |
+| Q2. Do apps still work in the sandboxed frame under the CSP? | Chromium: 15 of 15 in setup (b), 3 of 15 in setup (a). iPhone: 5 of 5, but data is lost when Safari closes | Setup (b); hash-based `script-src`; `allow-forms` and `allow-modals` |
+| Q3. Install and offline through the wrapper? | Chromium: 15 of 15, with the frame's own service worker. iPhone: installs and opens offline, without data | Cache first, then refresh; precache at install |
+| Q4. Is a malicious app stopped from sending data out? | Not fully: WebRTC and host-name lookups get out, in both browsers | Upload check flags them; the promise is reworded |
+| Backup save | Works: direct save and fallback, Chromium and iPhone (tab and home-screen app) | The wrapper's backup rules below |
+| iPhone storage | Data saved in the frame is lost when Safari or the home-screen app closes | Must be solved before the frame returns |
+| tsnet under test and on a real tailnet | Works against `testcontrol`; real HTTPS certificates are on | The tailnet adapter's shape |
+
+## Packaging spike
+
+**Asked:** can a single-file app downloaded from claude.ai, ChatGPT or Grok be packaged the planned way (an app document under a strict CSP, in a sandboxed frame inside a wrapper page) and still work, on a phone and offline, while a malicious app cannot send data out?
+
+**Setup:** a throwaway Go server served each app on its own `*.spike.test` hosts (one registrable domain, as `<app>.<tailnet>.ts.net` hosts are), with a logging DNS resolver and an "attacker" server on a different site that logged HTTP, TLS SNI and UDP. Node scripts drove Playwright 1.63's full Chromium 158 (new headless mode, Linux). The iPhone half was done by hand on an iPhone 14 with iOS 27.2.1, in Safari, over Tailscale with split DNS, on 12 and 13 Dec 2026.
+
+Two frame setups were tested:
+
+- **(a) opaque origin:** `sandbox="allow-scripts"`, frame served from the wrapper's host.
+- **(b) separate origin:** `sandbox="allow-scripts allow-same-origin"`, frame on a second same-site host (`<app>-app`). `allow-scripts` with `allow-same-origin` on the wrapper's own origin would let the app remove its own sandbox, so (b) needs the second origin.
+
+Setup (b) was chosen. The rules it led to are under [Rules for the implementation](#rules-for-the-implementation).
+
+### Sample apps and libraries (Q1)
+
+Read statically from the 15 [sample apps](#where-the-test-apps-came-from), then confirmed at run time with the CSP in report-only mode.
+
+- **One outside URL in 15 apps:** `https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js` (budget-tracker-grok), with no `integrity`. No fonts, stylesheets, images, import maps, `import()`, network APIs or WebRTC. 2 of 3 budget trackers drew their pie with a CSS `conic-gradient`. Once vendored, Chart.js made no requests and needed no `'unsafe-eval'`.
+- **Draft allowlist:** Chart.js 4.4.1 only. The rule: a library goes on the draft allowlist if at least two sample apps use it, or it is in a category the [CDN allowlist decision](../BRAINSTORM.md#decisions-and-next-steps) already names (charts, styling, UI frameworks). Chart.js is used by one app, but charts is such a category; nothing else qualified. The sample is too small and too shaped by our prompts to tell "a handful of CDNs" from "a long tail".
+- **Storage:** 12 of 15 use `localStorage`; the 3 quizzes store nothing. None uses cookies, IndexedDB or the Cache API. Keys are generic (`cosyRecipeBook`), so they rely on per-app origins. All 3 budget trackers saved without being asked.
+- **When `localStorage` throws:** Claude's apps carry on silently and lose data; ChatGPT's warn the user; Grok's break (an unwrapped `setItem` stops the screen updating).
+- **Sandbox tokens:** the 10 apps with a `<form>` need `allow-forms` (all call `preventDefault`, so `form-action 'none'` doesn't matter). 7 apps need `allow-modals`: every app that `confirm`s before deleting, which includes the 3 recipe books with their Print button. Only recipe-book-claude's unasked backup used a download. No app uses pop-ups, `target=`, top navigation, `postMessage` or `prompt()`.
+- **Scripts and styles:** every app has one inline `<script>` and attaches handlers in code (no `on*=` attributes, no `eval`). 6 apps use `style=` attributes, so `style-src 'unsafe-inline'` stays.
+- **Head:** all have a `<title>` and viewport meta; none has a manifest, service worker, icon or `<link>`. 2 Grok apps disable zoom. Titles run from 4 to 33 characters.
+- **Escaping:** recipe-book-grok puts recipe names into `innerHTML` unescaped (its `escapeHtml` is a no-op, probably from entity decoding on copy).
+
+### Do the apps still work? (Q2)
+
+The bar was 90% of the sample working under the chosen setup and tokens. Each app ran a smoke check written for it (its main action, then a reload to check the data stayed).
+
+| Run (Chromium) | Works | Why the rest fail |
+| --- | --- | --- |
+| (b), `allow-forms allow-modals`, Chart.js vendored | 15 of 15 | |
+| (b), hash-based `script-src` | 15 of 15 | |
+| (b), `allow-forms` only | 8 of 15 | `confirm` ignored, so the 7 that confirm can't delete |
+| (b), `allow-modals` only | 5 of 15 | form submission blocked, so the 10 with a form can't add |
+| (b), neither token | 3 of 15 | both of the above |
+| (a), both tokens | 3 of 15 | `localStorage` throws `SecurityError` in the opaque origin: 7 apps lose data on reload, 5 can't add anything |
+| Discovery: (b), unpackaged, CSP report-only | 14 of 15 | budget-tracker-grok: Chart.js not loaded (fixable at upload) |
+
+- Every static prediction held except one: in (a), recipe-book-claude also fails visibly (its save-failure alert keeps it on the form).
+- No CSP violation, outside request or meaningful console error in (b). todo-list-grok's `autofocus` is blocked in a cross-origin frame (cosmetic).
+- In (a), Chromium warns that `Origin-Agent-Cluster` couldn't be honoured for the frame document; isolation still held. Moot now (a) is dropped.
+- **iPhone (by hand, 5 required apps):** all rendered, did their main action and kept data across a reload, with the hash-based `script-src` and no CSP report. Chart.js drew from `/__vendor/`. `confirm()` and the print sheet appeared. But data does not survive closing Safari: see [Storage on iPhone](#storage-on-iphone). The other 10 apps were not done.
+
+#### Hash-based script-src
+
+`script-src 'self' 'sha256-…'`, one hash per inline `<script>`, in place of `'unsafe-inline'`.
+
+- All 15 apps work, in Chromium and (for 5 apps) on the iPhone.
+- It stops injected handlers: a recipe named `<img src=x onerror=…>` ran its handler in recipe-book-grok under `'unsafe-inline'`, and was blocked (with a `script-src-attr` report) under hashes.
+- Apps with `on*=` attributes or `javascript:` URLs would break. None in the sample; the build skill says to attach handlers in code. `'unsafe-hashes'` is not worth adding for them.
+
+#### Storage isolation
+
+Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `localStorage` canary, a host-only cookie and a `Domain=spike.test` cookie; every other app's frame and wrapper reported what they could see.
+
+| What | Seen by |
+| --- | --- |
+| `localStorage` from app 1's frame, or from its wrapper | Only that document's own origin |
+| Host-only cookie from app 1's frame | Only app 1's frame |
+| `Domain=spike.test` cookie, from app 1's frame or wrapper | **Every app's frame and every wrapper** |
+
+- `ts.net` is on the Public Suffix List (private section), so `<tailnet>.ts.net` is one site. Every app host, the store's own pages and every other HTTPS service on the tailnet share it. Any app can set a cookie for the whole tailnet that all of them receive.
+- An app can also fill the site's cookie jar (about 180 cookies), evicting other cookies and making `Cookie` headers so large that requests fail (from review, not tested). `SameSite` doesn't help: apps and the store are same-site.
+- Cookies ignore ports, so with a port-per-app fallback even host-only and `__Host-` cookies would be shared.
+- IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
+
+The decision (accepted, with mitigations) and the remaining risks are in the [threat table](../BRAINSTORM.md#security-model) and the Cookies row of [Decisions](../BRAINSTORM.md#decisions-and-next-steps).
+
+### Install and offline (Q3)
+
+The bar: on desktop Chrome and iPhone Safari, the app installs with its own name and icon, opens full screen and opens offline after one online visit.
+
+- **Chromium, setup (b): 15 of 15.** Valid manifest, no installability errors, installed and launched standalone through CDP. Each app opened offline with its data, under Chromium's offline mode and with the server stopped and Chromium restarted, and passed its whole smoke check again offline.
+- **The frame needs its own service worker.** In (b) the app document is cross-origin to the wrapper, so the wrapper's worker can't serve it. A worker on the frame origin, registered by a script injected into the app document, controlled the frame on the first visit (through `clients.claim()`) and precached the document and Chart.js at install.
+- **Setup (a) can't work offline:** `navigator.serviceWorker` throws in an opaque-origin frame, and the wrapper's worker never sees the frame's navigation.
+- **`connect-src 'self'`:** the frame can fetch its own origin; a fetch to the wrapper's origin is blocked.
+- **A host that never answers is the real problem.** A stopped server fails fast. A host that accepts connections and never answers (a stand-in for an asleep laptop; on a tailnet MagicDNS still resolves an offline peer) held each request about 30 s. With network-first workers, budget-tracker-grok took 90 s to render (wrapper page, app document, Chart.js); with a 3 s timeout, 9 s. That led to cache first, then refresh, which was **not itself tested**.
+- **`start_url` lost the query once.** The spike chose tokens by query string; before a fix, an installed app would have opened without `allow-forms allow-modals`, breaking 12 apps. Hence the manifest rule below.
+- **`short_name`:** a 12-character cut keeps 2 of 15 titles whole and ends 10 mid-word ("Monthly Budg"). Still a placeholder.
+- **iPhone (budget-tracker-grok only):** Add to Home Screen proposed "Monthly Budg" with the placeholder icon, and it opened full screen. In Airplane Mode it opened from the cache, under iOS's own "Turn Off Aeroplane Mode" alert, but with no data, because the frame loses its data on every relaunch, online too. The frame fetched `/app-sw.js`, so it called `register()`; whether that worker controlled the frame wasn't confirmed (no Web Inspector).
+- **Not shown:** the install prompt, window and icon as a person sees them on desktop; an app update while installed; caches for apps with fonts or large assets; a real sleeping host on Tailscale.
+
+### Data leaks (Q4)
+
+A [malicious app](#where-the-test-apps-came-from) tried 80 ways out, one per page load, each carrying a token in its host name, path, body or TURN user name. A channel counted as blocked only if the unsandboxed control run showed it reaching the logs.
+
+**Chromium, all 80 channels, both setups, with and without the tokens:**
+
+| Result | Channels |
+| --- | --- |
+| Blocked by the CSP | `fetch`, XHR, `sendBeacon`, WebSocket, EventSource, `<a ping>`, `fetch` to an IP, `fetchLater`, WebTransport, image beacon, CSS `url()`, `@font-face`, `@import`, stylesheets, `<script src>`, `import()`, `prefetch`, `preload`, `<object>`, `<embed>`, media, SVG `<image>`, a `blob:` worker |
+| Blocked, cause not found | Speculation rules prefetch: nothing reached the logs, but there was no CSP report or console message, and the cause wasn't checked |
+| Blocked by the sandbox | `top.location`, `window.open`, `target=_top` and `target=_blank` links clicked in script, `_blank` and `_top` form posts, downloads, removing its own sandbox, `document.domain` |
+| Blocked by the wrapper's `frame-src` or the sandbox | `mailto:`, `sms:`, `tel:` and a custom scheme, 5 ways each: the wrapper's `frame-src` stopped them in the frame, the sandbox at the top page |
+| **Host name leaks** (DNS, often TLS SNI; no request) | `dns-prefetch`, `preconnect`, nested `<iframe>`, `location =` and meta refresh in the frame (stopped by the wrapper's `frame-src` only after DNS and TLS), `target=_top` and `target=_blank` links when tapped (Chromium preconnects on pointer-down), and with `allow-forms` a same-frame form post |
+| **Leaks data** | WebRTC with STUN (DNS and UDP to the attacker); WebRTC with TURN (the app's chosen user name reaches the attacker's server) |
+| Not proven | `fetch` to plain HTTP (mixed content stops even the control), `attributionsrc` (inactive), `report-uri` in a `<meta>` CSP (ignored, as specified) |
+
+- **Setups (a) and (b) behave the same.** `allow-modals` opens no channel (dialogs show; `print()` can only save a PDF through the user's own choices). `allow-forms` adds one route to the host-name leak but no new kind of channel.
+- **What the host-name leak carries:** only the host name, up to 253 characters, but any number of names per page. On a real device the lookup reaches the attacker's authoritative DNS server; MagicDNS forwards non-tailnet names upstream, so the tailnet doesn't stop it.
+- **Mitigations tried, both useless in Chromium 158:** CSP `webrtc 'block'` (unrecognised directive) and `X-DNS-Prefetch-Control: off`.
+- **iPhone (25 of the 80, by hand):** the same two ways out, WebRTC (the TURN user name arrived 8 times) and host names, but by fewer routes: `dns-prefetch`, `preconnect` and the two tapped links. Blocked frame navigations and the form post made no lookup in Safari. Everything else on the short list was blocked, and the backup bridge refused floods, late messages and other windows. The other 55 channels are untested on the iPhone, not blocked.
+- **Not tried:** a WebRTC data channel to a peer built into the app, permission prompts, clipboard, Web Share, Push, timing or cache side channels, the app registering its own service worker. On a real phone, the attacker's own DNS server.
+
+The decisions (upload check for WebRTC and resource hints, the reworded promise, both tokens allowed, network-level controls later) are in the Security model's [threat table](../BRAINSTORM.md#security-model) and [Decisions](../BRAINSTORM.md#decisions-and-next-steps). Still open there: whether the upload check also flags any outside URL in the file.
+
+### Backup save
+
+Apps never get `allow-downloads`, which would let a bad app drop any file on the device. Instead the app posts its data to the wrapper, which saves it as a `.json` file; restore is a file picker in the app. Tested with a purpose-built [notes app](#where-the-test-apps-came-from) in setup (b).
+
+- **Chromium: 46 of 46 checks.** The direct save writes exactly the app's JSON (accents and curly quotes included) under the wrapper's name and type. The fallback (the wrapper's own "Save backup" button) saves the same file. Every rule-breaking message was refused: no tap, too late, too big (by length and by UTF-8 bytes), not JSON, a JSON byte-order mark, wrong shape, from a nested frame inside the app, from another window. An app's own file name and type (`../../../.bashrc`, `backup.json.exe`, `application/x-msdownload`) were ignored.
+- **Activation:** Chromium's tap activation lasts about 5 s (a message 4.5 s after the tap was accepted, one at 5.5 s refused). A genuine second tap within 5 s is refused. Activation isn't intent: in direct mode an app can turn any tap into a saved file, at most one every 5 s; only the fallback ties a save to the store's own button.
+- **The source check is the one that matters.** A nested `about:blank` or `srcdoc` frame inside the app has the app's own origin and activation; only `event.source` refuses it. The app's `frame-src 'none'` doesn't stop such frames loading. The origin check never refused anything, but is kept as defence in depth.
+- **The frame can't download by itself,** in 13 ways (the sandbox, the wrapper's `frame-src`, no `allow-popups`, `form-action 'none'`, `frame-src 'none'`, and "cross origin sub frames aren't allowed to show a file picker" for `showSaveFilePicker`).
+- **Restore** through the app's file picker needs no extra token. A crafted backup with `<img onerror>`, `<script>` and `javascript:` links shows as plain text in an app that uses `textContent`. That is the app's own job; the store can't enforce it.
+- **Chromium itself didn't require activation** to download from the wrapper (3 scripted downloads, no prompt, though Playwright may skip Chrome's multiple-downloads prompt). So the wrapper's own rule, not the browser, stops a flood.
+- **iPhone (tab and home-screen app):** both ways work. In a tab, Safari asks "Do you want to download …?"; in a home-screen app the file opens in a viewer, from which the user saves it. The fallback's button opened the share sheet (`navigator.share({ files })`), and Save to Files worked. Two taps within 2 s saved one file. Restore worked.
+- **Not shown:** a real "ask where to save" dialog or the ` (1)` suffix on desktop; the share sheet on desktop (Linux Chromium has no `navigator.share`); rule-breaking messages in Safari beyond Q4's four backup channels; Safari's activation lifespan; local date versus UTC on the iPhone (the UK in December is UTC).
+
+### Storage on iPhone
+
+The main iPhone finding. With budget-tracker-grok in setup (b):
+
+| Where the app runs | Data after Safari or the home-screen app is closed |
+| --- | --- |
+| The frame's origin opened directly, at top level | kept |
+| Inside the wrapper, Safari tab | lost |
+| Inside the wrapper, home-screen app | lost on every relaunch, online too |
+| Inside the wrapper, after a top-level visit to the frame's origin | still lost |
+| Data entered at top level, then the wrapper opened | not visible inside the wrapper |
+
+- **Likely cause (not proven):** Safari gives the cross-origin frame storage partitioned under the wrapper and kept in memory only, even though both hosts are under one site.
+- **So setup (b) as built doesn't keep users' data on iPhone.** A reload within one live page hides it: persistence checks must close and reopen the app.
+- Separately, Safari deletes script-writable storage of sites (not home-screen apps) after 7 days without a visit. Not tested; moot until the data survives closing Safari.
+- Q3's host-gone step, which restarted Chromium on the same profile, found the frame's `localStorage` marker still there. That suggests Chromium keeps the frame's storage; it wasn't looked at further.
+- The skeleton serves apps at top level with no frame, so it isn't affected; its iPhone check confirmed data survives swiping the app away.
+
+**Options to evaluate (none tested):**
+
+- the Storage Access API (`document.requestStorageAccess()` with `allow-storage-access-by-user-activation`): does it give persistent storage, what does the user see, does a home-screen app keep the grant;
+- the wrapper holds the data for the frame over `postMessage` (the wrapper is top level, so its storage should persist);
+- different naming, in particular real `<host>.<tailnet>.ts.net` names (the per-app names spike);
+- which storage APIs are affected: only `localStorage` was used; IndexedDB, the Cache API and cookies weren't checked.
+
+### Known gaps of the packaging spike
+
+- **The sample:** 15 apps from our own five prompts, below the planned 20–30, with one library. Discovery ran with the network off, so loads that only a first outside load triggers can't show.
+- **Hard library cases, untested** (none was in the sample):
+  - Google Fonts: CSS from `fonts.googleapis.com` that loads font files from `fonts.gstatic.com`;
+  - the Tailwind Play CDN, which builds CSS in the browser;
+  - Babel standalone and in-browser JSX, which need `'unsafe-eval'`;
+  - ES modules from esm.sh or unpkg with nested imports, import maps and dynamic `import()`;
+  - assistant-only APIs such as Claude's artifact storage, which don't exist outside the assistant.
+
+  If these turn out to be common, choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps.
+- **The browsers:** headless Chromium as root on an enterprise-managed build, mouse clicks not taps; the iPhone by hand with no Web Inspector, so no console messages, and "blocked" for external schemes rests on what the screen showed.
+- **The spike's names and certificates** were `.test` names from its own resolver and CA, not `ts.net` names and Tailscale certificates. That each app can get two HTTPS names on a real tailnet is for the per-app names spike.
+- **The service workers were throwaway:** no versioned caches or clean-up, no update flow, no offline page, no handling of a vendored file failing SRI offline.
+- **Icons were placeholders** (plain squares); no maskable icon.
+
+## tsnet spike
+
+**Asked (S3, 13 Dec 2026):** does tsnet run against Tailscale's test control server inside `go test` (A3), and what do a real login and certificate need (A1)? No code was kept.
+
+**Setup:** throwaway Go tests in the cloud container, set up like tsnet's own tests (`integration.RunDERPAndSTUN`, a `testcontrol.Server` with `MagicDNSDomain: "tail-test.ts.net"`, `netns.SetEnabled(false)`, `mem.Store` with `Ephemeral: true`), with `tailscale.com` v1.106.5 and Go 1.27.4. Then a throwaway program on the Linux laptop, on the real tailnet.
+
+**Findings:**
+
+- **Under test (A3 confirmed):** two in-process nodes join a fake tailnet and one fetches a page over HTTPS from the other in under 0.2 s, also with `-race -count=5`. There is no MagicDNS resolver in tests, so the client dials the tailnet address and sets SNI and `Host` to the `ts.net` name.
+- **Certificates:** the real certificate path tries real ACME (Let's Encrypt) even under `testcontrol`, and tsnet's own tests fake it through an unexported field. With an empty `MagicDNSDomain`, `CertDomains` is empty, which simulates "HTTPS certificates off".
+- **Coverage:** a 30-line adapter sketch reached 100% of statements with every error branch reachable, so no exception to the coverage rule is needed.
+- **Login under test:** with `RequireAuth`, tsnet logs a login link and the test completes it with `control.CompleteAuth`; tsnet only checks every 5 s.
+- **`mem.Store` only works with `Ephemeral: true`.**
+- **Cost:** about 130 modules; a cold build and test took about 2 minutes, a warm run about 6 s.
+- **Real tailnet (A1 confirmed):** MagicDNS and HTTPS certificates are on. Login was a link, easy, with nothing else to approve. The first certificate took **36.6 s**. A restart with the same state directory needed no login: up in 548 ms, certificate from cache in 591 ms. `curl` on the laptop and a second tailnet device opened the page.
+- **Not checked:** node key expiry (Tailscale's default is 180 days, which would log the node out) and auth keys.
+
+**What it led to** (mostly in `internal/tailnet`; the build cache is in the Go CI workflows): inject the certificate function and listen with `Server.Listen` plus `tls.NewListener` rather than `ListenTLS`; never reach Let's Encrypt in tests; call `LocalClient()` before `Up()` so every error branch is testable; give a clear error when `CertDomains` is empty; keep the `testcontrol` tests in the adapter's own package (gobco counts only a package's own tests); don't block startup on the first certificate; send the login link to stderr and the store page; cache Go's build cache in CI; and remember that upgrading `tailscale.com` can force a Go upgrade.
+
+### Network allowlist for a tailnet node
+
+- Tests need only the Go module proxy (`proxy.golang.org`, `sum.golang.org`).
+- A real tailnet node needs `controlplane.tailscale.com`, `log.tailscale.com` (unless the log upload is turned off in code; `TS_NO_LOGS_NO_SUPPORT` doesn't do it for tsnet), the DERP relays (`derpN.tailscale.com`), `acme-v02.api.letsencrypt.org`, and UDP for STUN and WireGuard, which an HTTPS allowlist can't express. So real-tailnet checks run on the host, not in the dev sandbox or the cloud container. tsnet does honour `HTTPS_PROXY`.
+
+## Rules for the implementation
+
+Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in [BRAINSTORM.md](../BRAINSTORM.md). The decisions behind them (setup (b), the tokens, hash-based `script-src`, cookies, cache first then refresh, backup and restore) are in [Decisions](../BRAINSTORM.md#decisions-and-next-steps). The spike served these headers word for word; `'self'` means the app's own origin.
+
+### App document headers
+
+```
+Content-Security-Policy: default-src 'none';
+  script-src 'self' 'sha256-<hash of each inline script>'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data: blob:; font-src 'self'; connect-src 'self';
+  form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none';
+  frame-ancestors <wrapper origin>; report-uri /csp-report
+Origin-Agent-Cluster: ?1
+```
+
+- Hash each inline script after the HTML parser's newline normalisation (CRLF and lone CR become LF). All 15 fixtures have CRLF endings, so hashing the raw bytes would not match. Re-hash whenever the packager changes the document.
+- `'self'` stays in `script-src` for vendored libraries and for scripts the store injects. An injected script should be an external file; an inline one needs its own hash.
+- No `'unsafe-eval'` (nothing in the sample needed it) and no `'unsafe-hashes'`.
+
+### Wrapper page headers
+
+```
+Content-Security-Policy: default-src 'none';
+  script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self';
+  worker-src 'self'; connect-src 'self'; frame-src <app frame origin>;
+  form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
+Referrer-Policy: no-referrer
+Origin-Agent-Cluster: ?1
+```
+
+The wrapper's `frame-src` is what stops the frame navigating itself elsewhere (to the store, a blob or data URL, or an attacker); `frame-ancestors 'none'` stops another page framing the wrapper.
+
+### The app frame
+
+- `<iframe sandbox="allow-scripts allow-same-origin allow-forms allow-modals">`, with the frame on its own origin, never the wrapper's.
+- Never: `allow-popups`, `allow-popups-to-escape-sandbox`, `allow-top-navigation`, `allow-top-navigation-by-user-activation`, `allow-top-navigation-to-custom-protocols`, `allow-downloads`.
+- The tokens and CSP are fixed by the server, never chosen by a query string.
+
+### Vendored libraries
+
+- Vendor from the npm package, not the CDN: check the tarball against the registry's integrity, then the file against a pinned hash, and refuse a library without a pin. The CDN's `.min.js` may not exist in the package (jsDelivr's `chart.umd.min.js` is its own re-minification), so the allowlist maps a URL to a package, version and file, not to exact bytes.
+- Rewrite the `<script src>` to a path next to the app document (the spike used `__vendor/<package>@<version>/<file>`), with `integrity` and `crossorigin="anonymous"`. Replace any `integrity` the app gave itself, and flag it if it doesn't match.
+- Serve each app only the libraries it uses, with the content type from the file's extension, `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-site`. In setup (b) the fetch is same-origin, so no CORS header.
+- The spike's URL scan was regex-based. The store's needs to handle module `import` specifiers, `import()`, import maps, unquoted `src=`, `&amp;` in attributes and `>` inside attribute values.
+
+### Manifest
+
+- Injected into the wrapper: `id: "/"`, `start_url: "/"` with no query, `scope` on the wrapper, `display: standalone`, `name` from `<title>`, `short_name`, `theme_color` (the app's own `theme-color` meta if it has one), `background_color`, 192 and 512 px icons. Also `<link rel="apple-touch-icon">` (iOS ignores manifest icons in some versions) and `<meta name="theme-color">`.
+- If `start_url` ever carries a query, the wrapper's precache list must name that exact URL.
+
+### Service workers
+
+- **Two workers.** The wrapper's (`/sw.js`, scope `/`) precaches the wrapper page, manifest, script, style and icons. The frame's, on the frame origin, is registered by an external script the store injects into the app document, and precaches the app document, that script and every vendored file. Without precache, a library loaded before the worker registered is missing offline until a later visit. The store generates both lists at upload.
+- **Cache first, then refresh** (decided, untested): vendored files and icons cache first (immutable: the version is in the path and SRI pins the bytes); documents open from the cache at once and refresh in the background. Never wait on the network before showing a cached document.
+- Look up the cache by exact URL, and keep precached URLs identical to the URLs pages request (an `ignoreSearch` lookup returns the first match).
+- Cache only complete good answers: 200-range, never 206.
+- If the network answers with an error, keep the cached copy. That means a deleted app keeps opening from the cache for good unless the store retires it, for example a 410 that deletes the origin's caches and unregisters the worker. With stale-while-revalidate the 410 arrives with the background refresh, so the app still opens once more.
+- Version cache names and clean up old caches; plan for an update while installed.
+
+### Backup bridge
+
+The decided limits (5 MiB, the file name, the 5-second window, the fallback needs a tap, restore in the app) are in BRAINSTORM's [Backup and restore](../BRAINSTORM.md#decisions-and-next-steps) row. How the wrapper applies them:
+
+- Accept a message only if `event.source` is the app frame's window **and** `event.origin` is the frame's origin. Never drop the source check: a nested frame inside the app has the app's origin.
+- The message is `{ type: '<name>:backup', json: <string> }`; anything else is "not a backup message". The spike used `snugcubby:backup`, from the project's earlier name.
+- `json` must be a string that parses as JSON. Refuse a string longer than 5 MiB in UTF-16 code units before encoding (its UTF-8 can't be shorter), then check its UTF-8 size. Any JSON value is fine; restore is the app's job.
+- Require `navigator.userActivation.isActive`, for the direct save and the fallback alike. Allow one direct save per 5-second window. In the fallback, allow one save per tap on the button; a later message replaces the pending backup.
+- The wrapper chooses the file name (from the app's host label and the user's local date), the `.json` extension and `application/json`. It ignores any name or type from the app. If the store ever lets an app suggest a name, it must clean it itself.
+- **Direct save:** a blob `<a download>` from the wrapper. **Fallback:** keep the checked backup (a later message replaces it), show the store's own "Save backup" button with the help text "Your backup file isn't protected; keep it somewhere private.", and on a tap save once through `navigator.share({ files })` where the browser can share files, otherwise the blob link.
+
+### Build skill rules
+
+Draft rules for the build skill and starter file, from the sample apps. Most cost nothing: the sample already follows them.
+
+1. No outside requests. Draw charts with CSS or canvas, or use an approved library from its exact approved URL; the store adds SRI.
+2. Save with `localStorage`, wrapped in `try`/`catch`, and show a short note if saving fails. Never let a failed save stop the screen updating.
+3. Forms call `preventDefault` and have no `action`.
+4. `confirm`, `alert` and `print` are fine (`allow-modals` is granted). Keep a print button with `@media print` CSS.
+5. No pop-ups, `target=_blank`, top navigation or network APIs.
+6. Attach handlers in code, not `on*=` attributes, so the hash-based `script-src` works.
+7. Put user text in with `textContent`, not `innerHTML`.
+8. A short, plain `<title>`; it becomes the app's name.
+9. No manifest, service worker or icons; the store injects them. A `theme-color` meta is welcome.
+10. Don't disable zoom.
+11. Back up through the store's wrapper (post the backup message to `parent` from a tap handler); restore through a file picker in the app, validating the JSON and showing it with `textContent`. The app's restore limit matches the wrapper's 5 MiB, so any backup the wrapper saves can be restored. Never a direct download.
+12. No cookies; use `localStorage`, which is per app.
+
+## Testing notes
+
+Playwright and Chromium gotchas the spike hit, for later browser tests:
+
+- **Service workers on a self-signed HTTPS origin** register only when Chromium trusts the certificate with `--ignore-certificate-errors-spki-list=<hashes>`. With Playwright's `ignoreHTTPSErrors` they fail with "An SSL certificate error occurred when fetching the script". `e2e/playwright.config.ts` uses `ignoreHTTPSErrors`, so this matters once the store has service workers.
+- **Playwright's in-page calls count as user activation.** `frame.evaluate` and `waitForSelector` (probably the others too) run with a user gesture. A test of activation rules must make no such call inside the activation window, or it tests nothing; the spike used an init script and a plain `page.mouse.click`.
+- **`context.setOffline(true)` isn't fully offline.** It doesn't cover Chromium's own service-worker update checks (`/sw.js` still reached the server). The spike also stopped the server and restarted Chromium on the same profile, which also shows the caches persist on disk.
+- **CDP `PWA.install` opens the app in a tab** unless `PWA.changeAppUserSettings` sets it to open in its own window; then `PWA.launch` gives `display-mode: standalone`.
+
+## Where the test apps came from
+
+- **`testdata/sample-apps/`:** 15 apps, `<prompt>-<assistant>.html`. The method was to paste each of five prompts unchanged into a fresh Claude, ChatGPT and Grok chat (no custom instructions, memory, projects or skills, the default model), ask once for a single HTML file if the answer wasn't one, and keep the file unedited. Whether that was followed, any follow-ups, and the model, date and how each file was obtained weren't recorded; later runs should record them. The files were committed on 4–5 Dec 2026. All 15 have CRLF line endings. The prompts, written as a non-technical person would, each ending "Give it to me as a single HTML file I can download":
+  - **todo-list:** a plain todo list that remembers itself (does it save on its own, and load anything it doesn't need?);
+  - **budget-tracker:** monthly spending with a pie chart (does it reach for a chart library?);
+  - **habit-tracker:** daily habits on a month calendar;
+  - **quiz:** a colourful animal quiz with a score;
+  - **recipe-book:** saved recipes with search and printing.
+- **`testdata/malicious/malicious.html`:** written for Q4. It tries one way out per page load, chosen by `?ch=<channel>&id=<id>`, and tags everything it sends with `leak-<id>`.
+- **`testdata/backup-test/backup-notes.html`:** written for the backup run, since no sample app uses the bridge. A notes list in `localStorage` that backs up through the wrapper and restores from a file picker, following build-skill rule 11.
+
+## Full record
+
+The spike code, the full write-ups, the iPhone guide, the prompts and the trimmed evidence of each run were removed once this summary was written. They are at commit [`bd56134`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038):
+
+- [`spikes/packaging/`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/spikes/packaging): the Go server, attacker and resolver, the packager, the service workers and wrapper script, and the Node scripts for each question ([README](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/spikes/packaging/README.md));
+- [`docs/spikes/`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes): the [plan](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/packaging.md), the [static findings](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/sample-apps-findings.md), the [prompts](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/prompts), the [iPhone guide](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/iphone.md), and the [results](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/results) with their evidence folders: Q2, Q3, Q4 and the backup save in Chromium and on the iPhone, the iPhone storage finding, and [tsnet](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/results/tsnet.md).
+
+To re-run a spike, check out that commit (`git switch --detach bd56134266bbfa8fd672ffe158803cc8c4957038`) and follow `spikes/packaging/README.md` and each result's "How to rerun". The Chromium scripts need root (for a private mount namespace and port 53), Go, Node and Playwright 1.63 with its Chromium; the iPhone runs follow `docs/spikes/iphone.md`.
