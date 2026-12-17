@@ -1,0 +1,54 @@
+# The duplication gate (`rake duplication`, rakelib/duplication.rake): jscpd
+# scans the whole tree and the job fails for a clone with a fragment on a
+# line the change adds or edits, naming both places. Clones already there
+# don't fail it. Called by ci.yml on every push to main, pull request and
+# merge queue run, whatever files changed, since a copy of any file can land
+# in any other (like secret-scan.yml).
+#
+# The change is given by its base commit (DUP_BASE), diffed against the
+# checkout: a pull request's base commit (the checkout is GitHub's merge
+# commit, so that's the PR as it would merge), a push's `before` (all zeros
+# when the push created the branch, which the task takes as the pushed
+# commit's parent), and a merge queue's base_sha. The task diffs from the
+# merge-base of the base and HEAD.
+name: duplication
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  duplication:
+    runs-on: ubuntu-24.04
+    # jscpd scans the tree in well under a second; the cap catches a hung run.
+    timeout-minutes: 10
+    env:
+      # mise only reads a config it has been told to trust.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      DUP_BASE: >-
+        ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
+        || github.event_name == 'merge_group' && github.event.merge_group.base_sha
+        || github.event.before }}
+    steps:
+      # Full history, so the base commit and the merge-base are there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # jscpd (an npm package, so Node too) and Ruby for the Rake task, at the
+      # versions in mise.toml. With mise.lock present the action installs
+      # with --locked, so the downloads are checked against it.
+      - name: Install jscpd, Node and Ruby with mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.2
+          # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
+          sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
+          install_args: node npm:jscpd ruby
+          cache: false
+
+      - name: Duplication
+        run: rake duplication

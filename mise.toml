@@ -12,6 +12,10 @@
 flutter = { version = "3.50.3", os = ["linux/x64", "macos", "windows"] }
 go = "1.27.4"
 lefthook = "2.2.4"
+# jscpd finds copied code for `rake duplication` (the CI duplication gate).
+# Its package integrity hashes live in
+# .mise/locks/npm-jscpd/, pinned by a digest in mise.lock.
+"npm:jscpd" = "5.4.3"
 # Node 26 is the current LTS line ("Lithium"), for the Playwright spike scripts.
 node = "26.13.1"
 # Playwright (what the spike results were recorded with). Its package integrity
