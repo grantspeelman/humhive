@@ -15,19 +15,19 @@ module Humhive
     BINARY = "bin/humhive"
     INDEX = "internal/storepage/dist/index.html"
 
-    # root is the repository. run(*command, chdir:) returns the command's
-    # combined output and whether it succeeded; specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:capture))
+    # root is the repository. go build runs through open3 (Open3, or a fake
+    # in the specs).
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
       fail! "the store page isn't built (no #{INDEX}); run rake page:build first" unless File.file?(File.join(@root, INDEX))
       command = ["go", "build", "-o", BINARY, "./cmd/humhive"]
       @out.puts "build: #{command.join(' ')}"
-      output, ok = @run.call(*command, chdir: @root)
+      output, ok = capture(*command, chdir: @root)
       fail! "#{command.join(' ')} failed:\n#{output}" unless ok
       @out.puts "build: #{BINARY}, with the store page"
     end
@@ -35,7 +35,7 @@ module Humhive
     private
 
     def capture(*command, chdir:)
-      output, status = Open3.capture2e(*command, chdir: chdir)
+      output, status = @open3.capture2e(*command, chdir: chdir)
       [output, status.success?]
     end
 

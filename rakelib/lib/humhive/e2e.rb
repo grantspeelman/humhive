@@ -25,6 +25,7 @@ require "open3"
 require "tmpdir"
 require_relative "error"
 require_relative "mise_pins"
+require_relative "streaming"
 
 module Humhive
   class E2e
@@ -32,15 +33,14 @@ module Humhive
     BINARY = "bin/humhive-e2e"
     INDEX = "internal/storepage/dist/index.html"
 
-    # root is the repository. run(env, *command, chdir:, capture:) runs a
-    # command and returns [output, success]; with capture: false the output
-    # goes to the terminal and is "". Specs pass a fake.
-    # projects are the Playwright projects to run (all when empty).
-    def initialize(root:, projects: [], out: $stdout, run: method(:execute))
+    # root is the repository. projects are the Playwright projects to run
+    # (all when empty). Every command runs through open3 (Open3, or a fake
+    # in the specs); Playwright's output goes to out as it arrives.
+    def initialize(root:, projects: [], out: $stdout, open3: Open3)
       @root = root
       @projects = projects
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
@@ -82,16 +82,18 @@ module Humhive
     def path(*parts) = File.join(@root, *parts)
 
     def command!(env, *command, chdir:, capture: true)
-      output, ok = @run.call(env, *command, chdir: chdir, capture: capture)
+      output, ok = execute(env, *command, chdir: chdir, capture: capture)
       fail! "#{command.join(' ')} failed#{":\n#{output}" unless output.empty?}" unless ok
     end
 
+    # The command's combined output and whether it succeeded; with capture:
+    # false the output goes to out as it arrives, and is "".
     def execute(env, *command, chdir:, capture:)
       if capture
-        output, status = Open3.capture2e(env, *command, chdir: chdir)
+        output, status = @open3.capture2e(env, *command, chdir: chdir)
         [output, status.success?]
       else
-        ["", system(env, *command, chdir: chdir) == true]
+        ["", Streaming.run(@open3, @out, env, *command, chdir: chdir)]
       end
     end
 
