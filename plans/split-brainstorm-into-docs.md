@@ -61,6 +61,7 @@ As of 17 Dec 2026.
 | D8 | Link check | A Rake task with specs, run in CI | Checking by hand; a ready-made tool such as lychee | User |
 | D9 | The old file | Delete `BRAINSTORM.md`; `docs/README.md` becomes the index | A signpost stub; an archived copy | User |
 | D10 | Ordering | This plan runs before the family security plan starts, and revises it | Side by side; the family plan first | User |
+| D11 | What the link check covers | Links to any tracked file, code files included, since code paths rot too and checking that a file exists costs nothing. GitHub line anchors (`#L12`, `#L12-L20`) are checked against the file's line count; other fragments on files that aren't Markdown are left alone | Markdown-to-Markdown links only | Implementer, in S1 |
 
 These are decisions about the docs, not the product's architecture, so they stay as this plan's D-numbers and don't become ADRs.
 
@@ -104,7 +105,7 @@ Not moved: the file's title "Humhive — how it works" and its byline (line 3: "
 
 ## Slices
 
-- [ ] **S1: The link check** (the tool every later slice is checked with)
+- [x] **S1: The link check** (the tool every later slice is checked with)
   - Aim: `rake docs:links` fails, naming the file, line and target, on a broken relative link or a broken heading anchor between tracked Markdown files. Anchors follow GitHub's heading-slug rules. CI runs it on every change, docs-only ones too.
   - Areas: `rakelib/docs.rake`, a class under `rakelib/lib/humhive/`, its spec under `rakelib/test/humhive/`, a CI job or step called from `.github/workflows/ci.yml` (and listed in the `ci` job's `needs` and gate rule), any Markdown file with a link that is already broken.
   - Done check: `rake test` passes, including specs with a broken link, a broken anchor, and headings with punctuation, backticks and duplicates; `rake docs:links` passes on the repo as it is (fixing any link already broken); the CI run of the PR shows the check ran and `ci` passed; the first docs-only PR (one of S6–S8) shows the link-check job ran.
@@ -156,10 +157,10 @@ S6, S7 and S8 only need S1, so they can run alongside S2–S4.
 
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
-| Does the link check also cover links to code files and line anchors, or Markdown-to-Markdown only? | Plans and docs link to code paths, which can rot too; checking them is more work | The implementer, in S1 | Nothing |
 | Exactly which D-decisions and table rows are architecture (A1)? | Sets how many ADRs there are, their numbers, and which code comments change | The user, in review of S2's proposed list | S3, S4, S5 (S2's three ADRs can merge with the list still open only if the user agrees their numbers) |
 
 ## Change log
 
 - 17 Dec 2026: Plan agreed.
 - 17 Dec 2026: review fixes (where "The original target", "The hard parts" and "What the iPhone showed" go; references that aren't links; S2 proposes the whole ADR list; superseding and the family plan's decisions; exact done checks; GitHub anchor rules).
+- 17 Dec 2026: S1 done: the link check, `rake docs:links`, runs in CI on every change through the `docs` job. The first open question is answered (D11). The last part of S1's done check, that a docs-only PR shows the job ran, is to be seen in S6–S8.
