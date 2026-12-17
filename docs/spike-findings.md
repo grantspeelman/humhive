@@ -298,7 +298,7 @@ Playwright and Chromium gotchas the spike hit, for later browser tests:
 
 ## Where the test apps came from
 
-- **`testdata/sample-apps/`:** 15 apps, `<prompt>-<assistant>.html`. The method was to paste each of five prompts unchanged into a fresh Claude, ChatGPT and Grok chat (no custom instructions, memory or projects, the default model), ask once for a single HTML file if the answer wasn't one, and keep the file unedited. Whether that was followed, any follow-ups, and the model, date and how each file was obtained weren't recorded; later runs should record them. The files were committed on 4–5 Dec 2026. All 15 have CRLF line endings. The prompts, written as a non-technical person would, each ending "Give it to me as a single HTML file I can download":
+- **`testdata/sample-apps/`:** 15 apps, `<prompt>-<assistant>.html`. The method was to paste each of five prompts unchanged into a fresh Claude, ChatGPT and Grok chat (no custom instructions, memory, projects or skills, the default model), ask once for a single HTML file if the answer wasn't one, and keep the file unedited. Whether that was followed, any follow-ups, and the model, date and how each file was obtained weren't recorded; later runs should record them. The files were committed on 4–5 Dec 2026. All 15 have CRLF line endings. The prompts, written as a non-technical person would, each ending "Give it to me as a single HTML file I can download":
   - **todo-list:** a plain todo list that remembers itself (does it save on its own, and load anything it doesn't need?);
   - **budget-tracker:** monthly spending with a pie chart (does it reach for a chart library?);
   - **habit-tracker:** daily habits on a month calendar;
