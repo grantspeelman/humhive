@@ -41,10 +41,14 @@ pre-commit:
     # There's one Go module, at the repository root, so this runs there when
     # any Go file is staged. It's vetted twice, also as the end-to-end test
     # build (-tags e2e), whose tagged files a plain go vet skips. A nested
-    # module (a directory with its own go.mod) would need its own entry:
-    # `root` set to its directory and the globs "dir/*.go" and "dir/**/*.go"
-    # (repo-relative; the second doesn't match files directly in dir, and
-    # `root` alone matches by prefix), plus an `exclude` of "dir/**" here.
+    # module (a directory with its own go.mod) would need:
+    # - its own go vet entry, with `root` set to its directory and the globs
+    #   "dir/*.go" and "dir/**/*.go" (repo-relative; the second doesn't match
+    #   files directly in dir, and `root` alone matches by prefix);
+    # - an `exclude` of "dir/**" on both go-vet-root and go-test below;
+    # - a skip for its directory in `GoTestStaged.ignored?`
+    #   (rakelib/lib/humhive/go_test_staged.rb), so go:test_staged doesn't
+    #   ask the root module about it.
     go-vet-root:
       priority: 2
       glob:
