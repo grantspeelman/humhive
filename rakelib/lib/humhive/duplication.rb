@@ -54,13 +54,13 @@ module Humhive
     Fragment = Data.define(:path, :first, :last)
 
     # root is the repository. base is the commit to compare with (nil for the
-    # default). run(*command) returns the command's output and whether it
-    # succeeded; specs pass a fake.
-    def initialize(root:, base: nil, out: $stdout, run: method(:capture))
+    # default). git and jscpd run through open3 (Open3, or a fake in the
+    # specs).
+    def initialize(root:, base: nil, out: $stdout, open3: Open3)
       @root = root
       @base = base.to_s.strip.empty? ? nil : base.to_s.strip
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
@@ -109,7 +109,7 @@ module Humhive
     # Runs jscpd over the tree with its JSON reporter and reads the clones.
     def scan
       Dir.mktmpdir("humhive-jscpd") do |tmp|
-        output, ok = @run.call("jscpd", "--config", CONFIG, "--silent", "--reporters", "json", "--output", tmp, ".")
+        output, ok = capture("jscpd", "--config", CONFIG, "--silent", "--reporters", "json", "--output", tmp, ".")
         fail! "jscpd failed (is mise's jscpd installed? `mise install`):\n#{output}" unless ok
         report = File.join(tmp, REPORT)
         fail! "jscpd wrote no #{REPORT}:\n#{output}" unless File.file?(report)
@@ -196,7 +196,7 @@ module Humhive
 
     # The commit name resolves to, or nil.
     def commit(name)
-      output, ok = @run.call("git", "rev-parse", "--verify", "--quiet", "#{name}^{commit}")
+      output, ok = capture("git", "rev-parse", "--verify", "--quiet", "#{name}^{commit}")
       ok ? output.strip : nil
     end
 
@@ -206,7 +206,7 @@ module Humhive
 
     # Runs git with args in the repository, failing with its output if it fails.
     def git!(*args)
-      output, ok = @run.call("git", *args)
+      output, ok = capture("git", *args)
       fail! "git #{args.join(' ')} failed:\n#{output}" unless ok
       output
     end
@@ -214,7 +214,7 @@ module Humhive
     # Runs in the repository with no input. The output is stdout only, so
     # git's warnings can't get into a diff; stderr is added when it fails.
     def capture(*command)
-      stdout, stderr, status = Open3.capture3(*command, chdir: @root, stdin_data: "")
+      stdout, stderr, status = @open3.capture3(*command, chdir: @root, stdin_data: "")
       status.success? ? [stdout, true] : [stdout + stderr, false]
     rescue SystemCallError => e
       [e.message, false]
