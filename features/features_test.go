@@ -40,6 +40,8 @@ func TestFeatures(t *testing.T) {
 			Paths:    []string{"."},
 			Strict:   true,
 			TestingT: t,
+			// A slice removes @pending from its scenarios when it lands.
+			Tags: "~@pending",
 		},
 	}
 	if suite.Run() != 0 {

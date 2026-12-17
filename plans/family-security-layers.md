@@ -75,16 +75,19 @@ These D-numbers collide with the first plan's, so code that cites one names this
   - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9, ADR 0024), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
   - Areas: `internal/tailnet` (WhoIs behind the tailnet port), `internal/fake` (identities, "Given I am signed in as …"), `internal/core`, `internal/sqlite` (admin login, owner column and migration), `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/` (who you're signed in as), `features/`.
   - Done check: new godog scenarios pass under `go test ./...`, including one where a tailnet caller sending `Host: localhost` is not the admin, and one where the store, restarted after its node is tagged, still knows the admin; `rake go:cover` and `rake flutter:cover` at 100%; on a real tailnet, the store page on the owner's phone shows the owner's name.
+  - Scenarios: [features/who_is_calling.feature](../features/who_is_calling.feature). Tagged `@pending` (skipped by `go test`); the slice removes the tag when it lands. Existing apps going to the admin is covered by a unit test of the SQLite migration, not a scenario.
   - Depends on: none · rests on [A2], [A3]
 - [ ] **S2: Owner-only changes**
   - Aim: updating, removing and redeploying an app by slug work only for its owner or the admin; anyone else is told the app isn't theirs. A new deploy from an identified caller makes them the owner.
   - Areas: `internal/core`, `internal/gql`, `features/`, `internal/mcpserver` (error wording), `internal/storeclient` and `internal/fake` (`fake.StoreAPI`) for the new "not your app" error.
   - Done check: godog scenarios for owner, admin and another family member pass; `rake go:cover` at 100%.
+  - Scenarios: [features/owner_only_changes.feature](../features/owner_only_changes.feature). Tagged `@pending` (skipped by `go test`); the slice removes the tag when it lands.
   - Depends on: S1
 - [ ] **S3: Just me / Family**
   - Aim: each app has a sharing setting, Just me by default. The store refuses to serve a Just me app to anyone but its owner and the admin, with a plain "not shared with you" page; `apps` lists only apps the caller can open; the owner switches sharing with a toggle on the store page. With identity (S1), owner-only changes (S2) and sharing built, [ADR 0018](../docs/adr/0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) is marked Superseded by ADR 0024.
   - Areas: `internal/core`, `internal/sqlite`, `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/`, `e2e/`, `internal/fake` (a second identity in the e2e fake tailnet), `docs/adr/` (ADR 0018's status).
   - Done check: godog scenarios; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test with two identities in `rake e2e` shows the toggle working and the "not shared with you" page.
+  - Scenarios: [features/sharing.feature](../features/sharing.feature). Tagged `@pending` (skipped by `go test`); the slice removes the tag when it lands.
   - Depends on: S2
 - [ ] **Spike S4: per-app names** (timebox: one day)
   - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11; ADRs 0023 and 0025): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
@@ -95,16 +98,19 @@ These D-numbers collide with the first plan's, so code that cites one names this
   - Aim: apps are served on their own `<slug>-app` names (or the S4 fallback), and links and QR codes point there; `/graphql` and the store page answer only on the store's own name; the old `/apps/<slug>/` links redirect. [ADR 0013](../docs/adr/0013-one-tsnet-node-and-one-origin-for-now.md) is marked Superseded by ADR 0023.
   - Areas: `internal/tailnet`, `internal/web` (Host routing), `internal/fake` (`fake.LocalTailnet` gives each app its own origin), `internal/core` (links), `e2e/`, `docs/adr/` (ADR 0013's status).
   - Done check: godog scenarios (each app has its own private address; old links redirect; the API answers only on the store's name); a Playwright test deploys a hostile app that tries to read another app's `localStorage` and to call `/graphql`, and both fail; `rake go:cover` and `rake e2e` pass.
+  - Scenarios: [features/own_address.feature](../features/own_address.feature). Tagged `@pending` (skipped by `go test`); the slice removes the tag when it lands. S5 also rewrites the live scenarios in [features/apps.feature](../features/apps.feature) and [features/update_remove.feature](../features/update_remove.feature) that check `/apps/<slug>/` addresses.
   - Depends on: S3, Spike S4 · rests on [A1], [A2]
 - [ ] **S6: CSP with inline-script hashes**
   - Aim: every app response carries a strict Content-Security-Policy (`connect-src 'self'`, no outside scripts, inline scripts allowed by their hashes per [ADR 0009](../docs/adr/0009-hash-based-script-src-for-inline-scripts.md)) and the other strict headers, checked against a named checklist. Known gaps: WebRTC and host-name lookups, and top-page navigation and pop-ups (until the sandboxed frame arrives).
   - Areas: `internal/web` (headers, hashing at serve time from the stored HTML), `e2e/`.
   - Done check: unit tests against the checklist; a Playwright hostile app whose outside fetch, outside script and form post elsewhere are all blocked; a normal sample app still works.
+  - Scenarios: no godog scenarios; checked by unit and Playwright tests.
   - Depends on: S5
 - [ ] **S7: The store's cookie rules**
   - Aim: the store uses only `__Host-` cookies (if any), and none at all under the port-per-app fallback (where apps share its cookies); keeps no sessions in cookies; and tolerates oversized `Cookie` headers up to a browser's full cookie jar.
   - Areas: `internal/web`, `e2e/`.
   - Done check: unit tests; a Playwright test where an app floods the tailnet-wide cookie jar and the store page and other apps still load.
+  - Scenarios: no godog scenarios; checked by unit and Playwright tests.
   - Depends on: S5
 - [ ] **S8: Ready for family**
   - Aim: docs for inviting family to the tailnet, tagging the store's nodes and the one grant to add to the policy file (family reach only the store's nodes; the store can't start connections to their devices); the README's "What keeps it safe" and the [threat model](../docs/threat-model.md) say what now holds. The architecture doc's [Family and friends](../docs/architecture.md#family-and-friends) makes inviting to the tailnet the default (D4, ADR 0022); the [UX principles](../docs/ux.md#ux-principles), the [threat table](../docs/threat-model.md#threat-table) and the "Names and access" item in the architecture doc's [Context and containers](../docs/architecture.md#context-and-containers) stop saying Just me / Family maps to Tailscale grants (the store enforces it, D8, ADR 0024). The first plan's "Later slices" security-layers entry and the security-layers item in [`ROADMAP.md`](../ROADMAP.md#now) link to this plan.
@@ -134,3 +140,4 @@ These D-numbers collide with the first plan's, so code that cites one names this
 - 16 Dec 2026: review fixes (credentials wording, cookies under the port fallback, frame-only gaps, loopback admin, admin recorded at first join, areas and godog checks).
 - 19 Dec 2026: revised by S5 of [the split plan](split-brainstorm-into-docs.md): D4, D7, D8 + D9 and D11 are recorded as ADRs 0022–0025 (0025 Proposed until Spike S4), and the plan cites them; D5 and D10 keep their D-numbers, since they are easy to reverse; a note says the D-numbers collide with the first plan's. S3 now marks ADR 0018 Superseded by 0024, and S5 marks ADR 0013 Superseded by 0023. The Done-when, S6 and S8 point at the threat model, the architecture and UX docs and ADR 0009 instead of BRAINSTORM, and S8's checklist pointer names `ROADMAP.md`. Slices and decisions are unchanged.
 - 19 Dec 2026: S8's `ROADMAP.md` pointer is now a link (split plan S9).
+- 19 Dec 2026: pending godog scenarios written for S1, S2, S3 and S5, each slice names its feature file, and a [discovery doc](../docs/discovery/family-security-layers.md).
