@@ -13,9 +13,10 @@
 # what your branch changes. ci.yml's duplication job (duplication.yml) gives
 # the base for each event: for a pull request HEAD^1, the first parent of
 # GitHub's merge commit that is checked out (so the change is exactly the PR
-# as it would merge), a push's `before` and a merge queue's base_sha. A base of all zeros, which GitHub sends for a push
-# that creates the branch, stands for HEAD's parent, or for nothing (every
-# line counts as changed) when HEAD has none. Where the change only deletes
+# as it would merge), a push's `before` and a merge queue's base_sha. A base
+# of all zeros, which GitHub sends for a push that creates the branch, stands
+# for HEAD's parent, or for nothing (every line counts as changed) when HEAD
+# has none. Where the change only deletes
 # lines, the two lines that now meet count as changed, as the deletion can
 # join two blocks into one copy.
 #
