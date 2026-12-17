@@ -180,24 +180,33 @@ have checked out, so commit anything you want it to see first. The first
 create takes a while (agent image pull, kit build); later starts take
 seconds. Built-in agents start with their own permission-skipping defaults.
 
-On Linux, sbx keeps its Docker login in the desktop keyring (GNOME Keyring,
-through the Secret Service on D-Bus). If you're on the host over SSH and the
-login keyring is locked, sbx waits on an unlock prompt only the desktop can
-show: `sbx` commands fail with `docker login service unavailable: ... failed
-to get property org.freedesktop.Secret.Service.Collections: context deadline
-exceeded`, or just sit silent. start.sh checks for this before it runs sbx
-and stops with the fix. To check by hand (`v b true` means locked):
+On Linux, sbx keeps its Docker login in the desktop keyring (usually GNOME
+Keyring, through the Secret Service on D-Bus). If the keyring's default
+collection (normally `login`) is locked and nobody is at the desktop, for
+example because you're on the host over SSH, sbx waits on an unlock prompt
+only the desktop can show: `sbx` commands fail with `docker login service
+unavailable: ... failed to get property
+org.freedesktop.Secret.Service.Collections: context deadline exceeded`, or
+just sit silent. start.sh checks for this before it runs sbx and stops with
+the fix; `SBX_KEYRING_CHECK=no` skips the check if sbx doesn't use the
+keyring on your machine. To check by hand (`v b true` means locked):
 
 ```console
-busctl --user call org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.DBus.Properties Get ss org.freedesktop.Secret.Collection Locked
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.DBus.Properties Get ss org.freedesktop.Secret.Collection Locked
 ```
 
-To unlock it over SSH, run this and type your login password (it isn't
-shown, and stays out of history):
+To unlock GNOME Keyring over SSH, run this and type your login password (it
+isn't shown, and stays out of history):
 
 ```console
-read -rs KP && printf '%s' "$KP" | gnome-keyring-daemon --replace --unlock --components=secrets && unset KP
+printf 'Keyring password: ' >&2; read -rs KP; echo; printf '%s' "$KP" | gnome-keyring-daemon --replace --unlock --components=secrets; unset KP
 ```
+
+Then run the check again and expect `v b false`: a wrong password still
+exits cleanly and leaves the keyring locked. The command replaces the
+desktop's keyring daemon with one started from the SSH session; log out and
+back in at the desktop to return to the normal one. With another keyring
+(KWallet, KeePassXC), unlock it at the desktop.
 
 On the first create, sbx asks you to approve the kits' requests: the
 `github` credential (for `api.github.com` and `github.com`) and sharing your

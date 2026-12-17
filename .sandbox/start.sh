@@ -15,8 +15,9 @@
 # branches as local branches first.
 #
 # On Linux it first checks the desktop keyring sbx keeps its Docker login
-# in, and stops with the fix if it's locked over SSH or doesn't answer,
-# rather than letting sbx wait on a prompt nobody can see.
+# in, and stops with the fix if it's locked where nobody can see the unlock
+# prompt (over SSH, or with no display) or doesn't answer, rather than
+# letting sbx wait on that prompt.
 #
 # Runs on the host. It never changes host-wide sbx settings or policy.
 #
@@ -28,6 +29,8 @@
 #                    credential, yes otherwise)
 #   HERDR_SOCKET_PATH  if set (running under herdr), sbx runs with
 #                    HERDR_AGENT=<agent> so herdr can tell which agent it is
+#   SBX_KEYRING_CHECK  yes|no: check the desktop keyring first (default yes;
+#                    no for a setup where sbx doesn't use it)
 set -euo pipefail
 
 slug=humhive
@@ -65,7 +68,7 @@ agent_args=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --reset) reset=yes; shift ;;
-        -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --) shift; agent_args=("$@"); break ;;
         -*) die "unknown option $1 (try --help)" ;;
         *)
@@ -252,7 +255,8 @@ keyring_locked() {
         out="$(timeout 5 busctl --user call org.freedesktop.secrets \
             "/org/freedesktop/secrets/$obj" org.freedesktop.DBus.Properties \
             Get ss org.freedesktop.Secret.Collection Locked 2>/dev/null)" || rc=$?
-        [ "$rc" -eq 124 ] && { echo timeout; return; }
+        # 124: timed out; 143: killed by SIGTERM (timeout's signal).
+        case "$rc" in 124|143) echo timeout; return ;; esac
         [ "$rc" -eq 0 ] || continue
         case "$out" in
             "v b true") echo locked ;;
@@ -263,25 +267,67 @@ keyring_locked() {
     echo unknown
 }
 
+# The process serving the Secret Service, e.g. gnome-keyring-d; empty if
+# unknown.
+keyring_provider() {
+    timeout 5 busctl --user status org.freedesktop.secrets 2>/dev/null | sed -n 's/^Comm=//p' || true
+}
+
+# How to unlock the keyring from this shell: prompts on stderr, reads the
+# password without echo (and so out of history), and always clears it.
+# shellcheck disable=SC2016 # printed for the user to run, not expanded here
+unlock_cmd='printf '\''Keyring password: '\'' >&2; read -rs KP; echo; printf '\''%s'\'' "$KP" | gnome-keyring-daemon --replace --unlock --components=secrets; unset KP'
+
 check_keyring() {
+    local state provider fix optout
+    case "${SBX_KEYRING_CHECK:-yes}" in
+        yes) ;;
+        no) return 0 ;;
+        *) die "SBX_KEYRING_CHECK must be yes or no" ;;
+    esac
     [ "$(uname -s)" = Linux ] || return 0
     command -v busctl >/dev/null 2>&1 || return 0
     command -v timeout >/dev/null 2>&1 || return 0
-    case "$(keyring_locked)" in
-        timeout)
-            die "the desktop keyring (Secret Service on D-Bus) didn't answer within 5 seconds,
-  so sbx would hang waiting for its Docker login. Restart it with
-    gnome-keyring-daemon --replace --components=secrets
-  or log in to the desktop, then run start.sh again." ;;
-        locked)
-            if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
-                die "the desktop keyring is locked, and sbx keeps its Docker login there.
-  Over SSH, sbx would wait on an unlock prompt nobody can see. Unlock it with
-  your login password (read without echo, and kept out of history):
-    read -rs KP && printf '%s' \"\$KP\" | gnome-keyring-daemon --replace --unlock --components=secrets && unset KP
-  then run start.sh again."
-            fi
-            say "the desktop keyring is locked; the desktop will ask you to unlock it" ;;
+    state="$(keyring_locked)"
+    case "$state" in timeout|locked) ;; *) return 0 ;; esac
+    provider="$(keyring_provider)"
+    optout="(If sbx doesn't use this keyring here, SBX_KEYRING_CHECK=no skips this check.)"
+    case "$provider" in
+        gnome-keyring-d*)
+            fix="Unlock it with your login password, from this shell:
+    $unlock_cmd
+  This replaces the desktop's keyring daemon with one started from this
+  session (log out and back in at the desktop to get the usual one back).
+  Then run start.sh again." ;;
+        *)
+            fix="Unlock ${provider:-the keyring} at the desktop, then run start.sh again." ;;
+    esac
+    if [ "$state" = timeout ]; then
+        die "the desktop keyring (Secret Service on D-Bus) didn't answer within 5 seconds,
+  so sbx would hang waiting for its Docker login. It may be stuck on an unlock
+  prompt.
+  $fix
+  $optout"
+    fi
+    if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
+        die "the desktop keyring is locked, and sbx keeps its Docker login there.
+  Over SSH, sbx would wait on an unlock prompt nobody can see.
+  $fix
+  $optout"
+    fi
+    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        die "the desktop keyring is locked, and sbx keeps its Docker login there.
+  There's no display here, so sbx would wait on an unlock prompt nobody can
+  see.
+  $fix
+  $optout"
+    fi
+    case "$provider" in
+        gnome-keyring-d*)
+            say "the desktop keyring is locked; the desktop will ask you to unlock it.
+  If you're not at the desktop, press Ctrl-C and run:
+    $unlock_cmd" ;;
+        *) say "the desktop keyring is locked; the desktop will ask you to unlock it" ;;
     esac
 }
 
