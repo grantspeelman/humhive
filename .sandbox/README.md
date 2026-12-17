@@ -184,7 +184,7 @@ seconds. Built-in agents start with their own permission-skipping defaults.
 desktop keyring. If the keyring is locked and you're not at the desktop, sbx
 hangs or fails with `failed to get property
 org.freedesktop.Secret.Service.Collections: context deadline exceeded`.
-`start.sh` checks for this first and prints the command to unlock it;
+`start.sh` checks for this first and prints how to unlock it;
 `SBX_KEYRING_CHECK=no` skips the check.
 
 On the first create, sbx asks you to approve the kits' requests: the
