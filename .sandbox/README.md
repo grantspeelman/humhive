@@ -326,11 +326,9 @@ ever fails, `git fetch sandbox-<name>` and push from your normal checkout.
 ## Ports
 
 This repo has no dev servers opened from the host, so the kit publishes no
-ports. The packaging spike's Go server (`spikes/packaging`, 8443 HTTPS, 8080
-HTTP, 8081 setup page) is a test rig the Playwright scripts start and drive
-inside the sandbox. If you want to open it from your host browser, publish
-the port yourself with the commands below and start the server with
-`-https-addr 0.0.0.0:8443` (it binds `127.0.0.1` by default).
+ports. If you start a server in the sandbox and want to open it from your
+host browser, publish its port yourself with the commands below, and have
+the server listen on `0.0.0.0`, not only `127.0.0.1`.
 
 `--publish <port>` binds `127.0.0.1` on the host (tcp4) on a port the OS
 picks, so only your machine can reach it. Find the mapping, which changes on
@@ -392,11 +390,9 @@ allow. This kit allows:
   check runs, it may need `tuf-repo.github.com:443`. That host is not
   allowed; add it only if `sbx policy log` shows it blocked.
 - `registry.npmjs.org` (443): mise installs Playwright from here, checked
-  against the integrity hashes in `.mise/locks/`, `setup.sh` installs the
+  against the integrity hashes in `.mise/locks/`, and `setup.sh` installs the
   end-to-end tests' `@playwright/test` (`npm ci` in `e2e/`), checked against
-  `e2e/package-lock.json`, and
-  `spikes/packaging/scripts/vendor.js` fetches npm tarballs, checking them
-  against the registry's sha512 and its own pins.
+  `e2e/package-lock.json`.
 - `tuf-repo-cdn.sigstore.dev` (443): mise 2026.12.2 verifies the npm
   provenance of `npm:playwright` against Sigstore's public trust root (TUF),
   read-only. Without it `mise install --locked` fails with "npm provenance for
@@ -551,7 +547,7 @@ jobs show as `sbx / kit (ubuntu-24.04)` and `sbx / kit (ubuntu-24.04-arm)`,
 and one failing doesn't cancel the other. `ci.yml` runs it only when
 `.sandbox/`, `ci.yml` or `sbx-ci.yml`, `mise.toml`, `mise.lock`, `.mise/`,
 `lefthook.yml`, `Rakefile`, `rakelib/` (except its specs in `rakelib/test/`),
-`go.mod`, `go.sum`, `spikes/packaging/`, `frontend/pubspec.yaml`,
+`go.mod`, `go.sum`, `frontend/pubspec.yaml`,
 `frontend/pubspec.lock`, `e2e/package.json` or `e2e/package-lock.json`
 change. `ci.yml` also calls
 `secret-scan.yml`, which scans the full history with gitleaks on every run,
@@ -658,18 +654,15 @@ a pin means changing the version and every checksum next to it together.
   fonts, plus `libatomic1` for Node, `fonts-liberation` and
   `fonts-noto-color-emoji`.
 - The smoke test (`rake sandbox:smoke`) checks each version against `mise.toml` (Flutter's only on amd64, where mise installs it), that `frontend/`'s Dart packages resolve from the pub cache (`flutter pub get --offline --enforce-lockfile`), that `e2e/`'s `@playwright/test` is installed at the pinned Playwright version (skipped for a checkout without `e2e/`), that the baked browser cache is present and the browsers installed, launches Chromium headless both as
-  the headless shell and as full Chromium in new headless mode (what the spike
-  scripts use), runs `go vet` (also with `-tags e2e`) and `go build` on the root Go module with the
+  the headless shell and as full Chromium in new headless mode, runs `go vet` (also with `-tags e2e`) and `go build` on the root Go module with the
   network off (`GOPROXY=off`, so from the module cache) and checks its tools
-  (`go tool gobco` and `go tool gqlgen`) run, and runs `go vet` and `go
-  build` in `spikes/packaging`.
+  (`go tool gobco` and `go tool gqlgen`) run.
 - **Go modules**: after the mise install, `setup.sh` runs `go mod download`
   for the root module (the store), so its dependencies and tools (gqlgen and
   gobco, pinned in `go.mod`'s `tool` block) are in Go's module cache,
   checked against `go.sum`. `go.mod` and `go.sum` are among the files whose
   hash decides whether to reinstall, and a module cache missing any of them
   (checked with `GOPROXY=off go mod download`) reinstalls too.
-  `spikes/packaging` has no Go dependencies (no `go.sum`).
 - **Dart packages** (amd64 only, with Flutter): after the mise install,
   `setup.sh` turns off Flutter's and Dart's analytics and runs `flutter pub
   get --enforce-lockfile` in `frontend/`, so the store page's packages are in

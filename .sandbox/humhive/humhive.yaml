@@ -81,8 +81,8 @@ capabilities:
           # is not allowed; add only if `sbx policy log` shows it blocked.
           - release-assets.githubusercontent.com:443
           # npm packages: mise installs Playwright from here (checked against
-          # the integrity hashes in .mise/locks/), and
-          # spikes/packaging/scripts/vendor.js fetches libraries.
+          # the integrity hashes in .mise/locks/), and setup.sh the end-to-end
+          # tests' @playwright/test (npm ci in e2e/).
           - registry.npmjs.org:443
           # mise 2026.12.2 verifies the npm provenance of npm:playwright
           # against Sigstore's public trust root (TUF), read-only.
@@ -149,11 +149,9 @@ capabilities:
           it or run it yourself (it's safe to re-run). Its log is
           `/var/log/sbx-kit-startup.log`.
         - Chromium is installed by the same script, from zips baked into the image
-          (no download). Once it has finished,
-          `require('playwright')` works from the workspace and the spike
-          scripts need nothing else. Use these pre-installed browsers: a bare
+          (no download). Once it has finished, `require('playwright')` works
+          from the workspace. Use these pre-installed browsers: a bare
           `playwright install` fails, because its download hosts aren't allowed.
-        - No ports are published to the host; the spike server is driven by
-          the scripts in the sandbox.
+        - No ports are published to the host.
         - Project scripts are Rake tasks (`rake -T` lists them).
           `rake sandbox:smoke`, from the workspace root, checks the environment works.

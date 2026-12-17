@@ -25,7 +25,7 @@
 # its "Branch coverage: n/m" line is read.
 #
 # Measured packages: every package in the module (`go list ./...`, which
-# leaves out the nested modules under spikes/) with Go files in either
+# would leave out any nested module) with Go files in either
 # build, except generated ones: a package whose non-test Go files all carry
 # Go's "// Code generated ... DO NOT EDIT." header
 # (https://go.dev/s/generatedcode) is left out. That's gqlgen's

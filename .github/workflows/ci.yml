@@ -69,8 +69,8 @@ jobs:
             # Everything the kit build and the smoke test read: the kit's COPY
             # sources, the mise files, the Rake tasks in Rakefile and rakelib/
             # (not its specs, which tooling checks), and lefthook.yml, go.mod,
-            # go.sum, spikes/packaging/, frontend's pubspec files and e2e's
-            # package files, which setup.sh and the smoke test use.
+            # go.sum, frontend's pubspec files and e2e's package files, which
+            # setup.sh and the smoke test use.
             sbx:
               - ".sandbox/**"
               - ".github/workflows/ci.yml"
@@ -84,7 +84,6 @@ jobs:
               - "!rakelib/test/**"
               - "go.mod"
               - "go.sum"
-              - "spikes/packaging/**"
               - "frontend/pubspec.yaml"
               - "frontend/pubspec.lock"
               - "e2e/package.json"
@@ -101,7 +100,6 @@ jobs:
               - ".github/workflows/tooling.yml"
             # The Go module at the root (the store), its schema, features and
             # generator settings, the coverage task and the toolchain pins.
-            # Not spikes/, whose Go modules are separate.
             go:
               - "**/*.go"
               - "**/*.feature"
@@ -109,7 +107,6 @@ jobs:
               - "go.sum"
               - "schema.graphql"
               - "internal/**"
-              - "!spikes/**"
               - "Rakefile"
               - "rakelib/go.rake"
               - "rakelib/lib/humhive/go_cover.rb"
@@ -134,16 +131,15 @@ jobs:
               - ".github/workflows/ci.yml"
               - ".github/workflows/flutter.yml"
             # Everything the end-to-end tests run: the store (the root Go
-            # module, not spikes/), the page, the tests themselves, the Rake
-            # tasks that build and run them, and the toolchain pins (the
-            # tests' Playwright pin must match mise.toml's).
+            # module), the page, the tests themselves, the Rake tasks that
+            # build and run them, and the toolchain pins (the tests'
+            # Playwright pin must match mise.toml's).
             e2e:
               - "**/*.go"
               - "go.mod"
               - "go.sum"
               - "schema.graphql"
               - "internal/**"
-              - "!spikes/**"
               - "frontend/**"
               - "e2e/**"
               - ".gitignore"

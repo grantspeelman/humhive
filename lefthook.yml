@@ -37,30 +37,17 @@ pre-commit:
       run: dart format {staged_files}
       stage_fixed: true
 
-    # go vet works on packages, inside a Go module, not on single files, so
-    # each Go module gets its own entry: `root` runs it in the module's
-    # directory, and the globs (repo-relative) make it run only when a Go
-    # file in that directory or below is staged. Both globs are needed:
-    # "dir/**/*.go" doesn't match files directly in dir. `root` alone isn't
-    # enough, as it matches by prefix (spikes/packaging2/ would count). Add
-    # an entry like this one for each new module (a directory with a go.mod).
-    # The root module is the exception: its globs match Go files anywhere,
-    # and `exclude` leaves out spikes/, whose modules have their own entries.
-    # It's vetted twice, also as the end-to-end test build (-tags e2e), whose
-    # tagged files a plain go vet skips.
-    go-vet-packaging:
-      priority: 2
-      root: spikes/packaging/
-      glob:
-        - "spikes/packaging/*.go"
-        - "spikes/packaging/**/*.go"
-      run: go vet ./...
-
+    # go vet works on packages, inside a Go module, not on single files.
+    # There's one Go module, at the repository root, so this runs there when
+    # any Go file is staged. It's vetted twice, also as the end-to-end test
+    # build (-tags e2e), whose tagged files a plain go vet skips. A nested
+    # module (a directory with its own go.mod) would need its own entry:
+    # `root` set to its directory and the globs "dir/*.go" and "dir/**/*.go"
+    # (repo-relative; the second doesn't match files directly in dir, and
+    # `root` alone matches by prefix), plus an `exclude` of "dir/**" here.
     go-vet-root:
       priority: 2
       glob:
         - "*.go"
         - "**/*.go"
-      exclude:
-        - "spikes/**"
       run: go vet ./... && go vet -tags e2e ./...
