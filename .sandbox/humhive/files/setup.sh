@@ -53,10 +53,10 @@ status=0
 #                   node_modules or .venv is reinstalled even if the hash matches
 #   deps_install    the lockfile-respecting install command
 
-# agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby come from
+# agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby come from
 # mise.toml, installed through mise at the exact versions and checksums in
 # mise.lock (--locked refuses anything not in it). mise.lock also pins a digest of
-# .mise/locks/, which holds the npm integrity hashes for Playwright. The root
+# .mise/locks/, which holds the npm integrity hashes for jscpd and Playwright. The root
 # Go module's dependencies (and its tools, gqlgen and gobco) come from go.mod,
 # checked against go.sum, the store page's Dart packages from
 # frontend/pubspec.lock, checked against the hashes in it, and the
@@ -65,13 +65,13 @@ status=0
 # checkout without e2e/ (before the end-to-end tests) skips that part.
 # Flutter publishes no Linux arm64 SDK, so mise.toml installs it on linux/x64
 # only; on arm64 the Flutter steps are skipped.
-deps_lockfiles=(mise.toml mise.lock .mise/locks/npm-playwright/*/aube-lock.yaml go.mod go.sum frontend/pubspec.lock)
+deps_lockfiles=(mise.toml mise.lock .mise/locks/*/*/aube-lock.yaml go.mod go.sum frontend/pubspec.lock)
 has_e2e() { [ -f e2e/package-lock.json ]; }
 if has_e2e; then deps_lockfiles+=(e2e/package-lock.json); fi
 has_flutter() { [ "$(uname -m)" = x86_64 ]; }
 deps_ready() {
     local t
-    for t in agent-apropos go lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
+    for t in agent-apropos go jscpd lefthook node playwright ruby rake; do mise which "$t" >/dev/null 2>&1 || return 1; done
     # The root Go module's dependencies are all in the module cache: with the
     # network off, go mod download succeeds only then (and quickly), so a
     # cleared cache means a reinstall.
