@@ -81,16 +81,18 @@ show_args() {
 #   --wait      a call nobody interacts with; with --verbose, say every 15
 #               seconds that it's still waiting
 #   --no-stderr drop sbx's stderr (kept with --verbose)
+#   --no-stdout drop sbx's stdout (sent to stderr with --verbose)
 #   --no-debug  no -D even with --verbose (sbx's debug log could show a secret)
 #   --exec      replace start.sh with sbx (for attaching to the agent)
 # With --verbose, sbx gets -D and each call is shown with its exit status and
 # how long it took.
 run_sbx() {
-    local wait=no quiet=no debug=yes ex=no rc=0 t0 hb=
+    local wait=no quiet=no noout=no debug=yes ex=no rc=0 t0 hb=
     while :; do
         case "${1:-}" in
             --wait) wait=yes; shift ;;
             --no-stderr) quiet=yes; shift ;;
+            --no-stdout) noout=yes; shift ;;
             --no-debug) debug=no; shift ;;
             --exec) ex=yes; shift ;;
             *) break ;;
@@ -98,7 +100,10 @@ run_sbx() {
     done
     if [ "$verbose" = no ]; then
         [ "$ex" = yes ] && exec sbx "$@"
-        if [ "$quiet" = yes ]; then sbx "$@" 2>/dev/null; else sbx "$@"; fi
+        if [ "$noout" = yes ] && [ "$quiet" = yes ]; then sbx "$@" >/dev/null 2>&1
+        elif [ "$noout" = yes ]; then sbx "$@" >/dev/null
+        elif [ "$quiet" = yes ]; then sbx "$@" 2>/dev/null
+        else sbx "$@"; fi
         return
     fi
     local cmd=(sbx)
@@ -125,7 +130,7 @@ run_sbx() {
         trap 'kill "$hb" 2>/dev/null; wait "$hb" 2>/dev/null; exit 143' TERM
     fi
     t0=$SECONDS
-    "${cmd[@]}" || rc=$?
+    if [ "$noout" = yes ]; then "${cmd[@]}" >&2 || rc=$?; else "${cmd[@]}" || rc=$?; fi
     if [ -n "$hb" ]; then
         kill "$hb" 2>/dev/null || true
         wait "$hb" 2>/dev/null || true
@@ -290,8 +295,11 @@ n="$(git stash list | wc -l | tr -d " ")"
 
 save_work() {
     local remote="sandbox-$name" ref branch keep report lost
-    say "starting $name to save its work (if its setup hasn't finished, this can take several minutes with no output)"
-    run_sbx --wait exec "$name" true >/dev/null || die "couldn't start $name to save its work; not removing it"
+    say "starting $name to save its work (--verbose shows progress)"
+    run_sbx --wait --no-stdout exec "$name" true || die "couldn't start $name to save its work; not removing it.
+  It may predate running its setup in the background, or its setup may still
+  be running: try again in a few minutes. If it has no work worth keeping,
+  run sbx rm $name and then start.sh again (its unpushed work is lost)."
     if ! report="$(run_sbx --wait --no-stderr exec "$name" sh -c "$inspect_sandbox")"; then
         report="LOST: couldn't check $name for unsaved work"
     fi
