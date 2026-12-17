@@ -187,6 +187,9 @@ org.freedesktop.Secret.Service.Collections: context deadline exceeded`.
 `start.sh` checks for this first and prints how to unlock it;
 `SBX_KEYRING_CHECK=no` skips the check.
 
+If `start.sh` seems stuck, `--verbose` shows each sbx command, its debug log
+and how long it has waited.
+
 On the first create, sbx asks you to approve the kits' requests: the
 `github` credential (for `api.github.com` and `github.com`) and sharing your
 git identity (see below; whether sbx asks for that one isn't confirmed).

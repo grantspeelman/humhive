@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start (or create) this repo's Docker Sandbox and attach to the agent.
 #
-#   .sandbox/start.sh [--reset] [agent] [-- agent args...]
+#   .sandbox/start.sh [--reset] [--verbose|-v] [agent] [-- agent args...]
 #
 # agent defaults to claude. The sandbox is named humhive for claude and
 # humhive-<agent> otherwise, so each agent gets its own.
@@ -12,7 +12,9 @@
 # needs it, so the token never appears in argv, logs or the repo. Later runs
 # attach, and say so if the kits under .sandbox/ changed since the sandbox
 # was created. --reset recreates the sandbox, saving the agent's unpushed
-# branches as local branches first.
+# branches as local branches first. --verbose shows each sbx command with
+# sbx's debug log (-D), how long it took, and every 15 seconds that it's
+# still waiting.
 #
 # On Linux it first checks the desktop keyring sbx keeps its Docker login
 # in, and stops with the fix if it's locked where nobody can see the unlock
@@ -61,14 +63,88 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum 
 # Single-quote a string for the host shell sbx runs the token command in.
 shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# Arguments as a readable command line; a multi-line script is summarised.
+show_args() {
+    local a out=
+    for a in "$@"; do
+        case "$a" in
+            *"
+"*) a="<$(printf '%s\n' "$a" | wc -l | tr -d ' ')-line script>" ;;
+            ''|*[!A-Za-z0-9_./:=@%+,-]*) a="$(shquote "$a")" ;;
+        esac
+        out="$out $a"
+    done
+    printf '%s' "${out# }"
+}
+
+# Every sbx call goes through here: run_sbx [options] <sbx args...>
+#   --wait      a call nobody interacts with; with --verbose, say every 15
+#               seconds that it's still waiting
+#   --no-stderr drop sbx's stderr (kept with --verbose)
+#   --no-debug  no -D even with --verbose (sbx's debug log could show a secret)
+#   --exec      replace start.sh with sbx (for attaching to the agent)
+# With --verbose, sbx gets -D and each call is shown with its exit status and
+# how long it took.
+run_sbx() {
+    local wait=no quiet=no debug=yes ex=no rc=0 t0 hb=
+    while :; do
+        case "${1:-}" in
+            --wait) wait=yes; shift ;;
+            --no-stderr) quiet=yes; shift ;;
+            --no-debug) debug=no; shift ;;
+            --exec) ex=yes; shift ;;
+            *) break ;;
+        esac
+    done
+    if [ "$verbose" = no ]; then
+        [ "$ex" = yes ] && exec sbx "$@"
+        if [ "$quiet" = yes ]; then sbx "$@" 2>/dev/null; else sbx "$@"; fi
+        return
+    fi
+    local cmd=(sbx)
+    [ "$debug" = yes ] && cmd+=(-D)
+    cmd+=("$@")
+    say "$(date +%H:%M:%S) + $(show_args "${cmd[@]}")"
+    [ "$ex" = yes ] && exec "${cmd[@]}"
+    if [ "$wait" = yes ]; then
+        # Its own stdout is stderr, so it never holds open a $(...) capture.
+        (
+            s=
+            trap 'kill "$s" 2>/dev/null; exit 0' TERM
+            n=0
+            while :; do
+                sleep 15 & s=$!
+                wait "$s"
+                n=$((n + 15))
+                say "still waiting on sbx $1 (${n}s)"
+            done
+        ) >&2 &
+        hb=$!
+        # A background job ignores Ctrl-C, so stop it here before dying.
+        trap 'kill "$hb" 2>/dev/null; wait "$hb" 2>/dev/null; exit 130' INT
+        trap 'kill "$hb" 2>/dev/null; wait "$hb" 2>/dev/null; exit 143' TERM
+    fi
+    t0=$SECONDS
+    "${cmd[@]}" || rc=$?
+    if [ -n "$hb" ]; then
+        kill "$hb" 2>/dev/null || true
+        wait "$hb" 2>/dev/null || true
+        trap - INT TERM
+    fi
+    say "$(date +%H:%M:%S) sbx $1 exited $rc after $((SECONDS - t0))s"
+    return "$rc"
+}
+
 reset=no
+verbose=no
 agent=claude
 agent_set=no
 agent_args=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --reset) reset=yes; shift ;;
-        -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -v|--verbose) verbose=yes; shift ;;
+        -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --) shift; agent_args=("$@"); break ;;
         -*) die "unknown option $1 (try --help)" ;;
         *)
@@ -121,7 +197,7 @@ kit_hash() {
 
 exists() {
     local names
-    names="$(sbx ls -q 2>/dev/null || true)"
+    names="$(run_sbx --wait --no-stderr ls -q || true)"
     grep -qx -- "$name" <<<"$names"
 }
 
@@ -161,12 +237,12 @@ create() {
     [ "$use_ghkit" = yes ] && args+=(--kit "./$ghkit")
     for p in ${publish_ports[@]+"${publish_ports[@]}"}; do args+=(--publish "$p"); done
     say "creating sandbox $name ($agent)"
-    sbx create "${args[@]}" "$agent" "$root"
+    run_sbx create "${args[@]}" "$agent" "$root"
     mkdir -p "$state_dir"
     kit_hash > "$hash_file"
     # The command, not the token, is stored; sbx runs it on the host when it
     # needs the token (verified now, cached 55 minutes by default).
-    if ! sbx secret set github --sandbox "$name" \
+    if ! run_sbx --wait --no-debug secret set github --sandbox "$name" \
             --command "$token_cmd"; then
         die "sandbox created, but storing the token failed. Retry:
   sbx secret set github --sandbox $name --command $(shquote "$token_cmd")"
@@ -215,8 +291,8 @@ n="$(git stash list | wc -l | tr -d " ")"
 save_work() {
     local remote="sandbox-$name" ref branch keep report lost
     say "starting $name to save its work (if its setup hasn't finished, this can take several minutes with no output)"
-    sbx exec "$name" true >/dev/null || die "couldn't start $name to save its work; not removing it"
-    if ! report="$(sbx exec "$name" sh -c "$inspect_sandbox" 2>/dev/null)"; then
+    run_sbx --wait exec "$name" true >/dev/null || die "couldn't start $name to save its work; not removing it"
+    if ! report="$(run_sbx --wait --no-stderr exec "$name" sh -c "$inspect_sandbox")"; then
         report="LOST: couldn't check $name for unsaved work"
     fi
     printf '%s\n' "$report" | sed -n 's/^SAVED: /start.sh: /p' >&2
@@ -350,7 +426,7 @@ if [ "$reset" = yes ] && exists; then
     check_token_file
     interactive || die "--reset needs a terminal (sbx rm asks to confirm)"
     save_work
-    sbx rm "$name" || die "$name not removed"
+    run_sbx rm "$name" || die "$name not removed"
     exists && die "$name still exists; not recreating"
     rm -f "$hash_file"
 fi
@@ -360,9 +436,7 @@ if ! exists; then
     create
 fi
 
-run=(sbx run --name "$name")
+run=(run --name "$name")
 [ ${#agent_args[@]} -gt 0 ] && run+=(-- "${agent_args[@]}")
-if [ -n "${HERDR_SOCKET_PATH:-}" ]; then
-    exec env HERDR_AGENT="$agent" "${run[@]}"
-fi
-exec "${run[@]}"
+[ -n "${HERDR_SOCKET_PATH:-}" ] && export HERDR_AGENT="$agent"
+run_sbx --exec "${run[@]}"
