@@ -1,0 +1,10 @@
+{
+  "name": "humhive-remark",
+  "private": true,
+  "description": "remark and remark-validate-links for Humhive's Markdown link check (rake docs:links).",
+  "type": "module",
+  "devDependencies": {
+    "remark-cli": "12.0.1",
+    "remark-validate-links": "13.1.0"
+  }
+}

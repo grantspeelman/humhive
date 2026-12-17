@@ -109,8 +109,9 @@ CI fails a change that adds or extends copied code. To check yours first, run `r
 it fails for a clone on a line you added or edited since `origin/main`, uncommitted ones included.
 
 CI also fails a change that leaves a broken link in a tracked Markdown file. `rake docs:links`
-checks every relative link and heading anchor (by GitHub's rules) leads to a tracked file and a
-heading it has.
+runs [remark-validate-links](https://github.com/remarkjs/remark-validate-links), which checks every
+relative link and heading anchor (by GitHub's rules) leads to a file and a heading it has. remark is
+pinned in `tools/remark/`, and the task installs it there with `npm ci` the first time.
 
 The pre-commit hook formats the staged Go files with `gofmt -w` (and stages the result), then runs
 `go vet` in each Go module with staged files (`lefthook.yml` has an entry per module), so it needs

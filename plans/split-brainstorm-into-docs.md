@@ -58,10 +58,10 @@ As of 17 Dec 2026.
 | D5 | ADR format | Nygard (Context, Decision, Consequences, Status) plus a "Chosen over" line carried from the plan tables. Evidence stays in the spike results, linked | MADR; plain Nygard | User |
 | D6 | To-do list | `ROADMAP.md` at the root, in Now / Next / Later shape, linking to a plan where one covers the item | GitHub Issues; the plans' "Later slices" only | User |
 | D7 | Vision | `docs/vision.md`; the README keeps its short pitch and links to it | Folding it into the README; into the architecture doc's introduction | User |
-| D8 | Link check | A Rake task with specs, run in CI | Checking by hand; a ready-made tool such as lychee | User |
+| D8 | Link check | A Rake task wrapping remark-validate-links (with remark-cli, pinned in `tools/remark/`), with specs, run in CI | A hand-written link parser in the Rake task (built first in S1, then replaced); checking by hand; lychee | User |
 | D9 | The old file | Delete `BRAINSTORM.md`; `docs/README.md` becomes the index | A signpost stub; an archived copy | User |
 | D10 | Ordering | This plan runs before the family security plan starts, and revises it | Side by side; the family plan first | User |
-| D11 | What the link check covers | Links to any tracked file, code files included, since code paths rot too and checking that a file exists costs nothing. GitHub line anchors (`#L12`, `#L12-L20`) are checked against the file's line count; other fragments on files that aren't Markdown are left alone | Markdown-to-Markdown links only | Implementer, in S1 |
+| D11 | What the link check covers | Links to any file, code files included, since code paths rot too and checking that a file exists costs nothing. Line anchors (`#L12`) aren't supported: with `repository: false`, which stops links to GitHub permalinks at old commits being read as local paths, remark-validate-links takes them for headings and reports them missing, so docs don't use them (none did) | Markdown-to-Markdown links only; checking line anchors against the file's line count (what the hand-written checker did) | Implementer, in S1 |
 
 These are decisions about the docs, not the product's architecture, so they stay as this plan's D-numbers and don't become ADRs.
 
@@ -74,7 +74,7 @@ These are decisions about the docs, not the product's architecture, so they stay
 - **[A5]** The threat model uses headings in the STRIDE / OWASP layout (assets, trust boundaries, threats and mitigations, accepted risks). Tagging each threat with a STRIDE category is new content and is left as a "not written yet" note. (Affects S7.)
 - **Risk:** content is lost in a move. → Each slice's PR lists the BRAINSTORM sections it emptied and where each went.
 - **Risk:** a reference by section name or step number ("BRAINSTORM's Security model", "the step 6 spike") is left pointing at nothing, and the link check can't see it. → Each PR greps for the moved section's name and turns what it finds into links; S8 does the same for "step N".
-- **Risk:** the anchor check disagrees with GitHub about a heading's anchor, and passes a broken link or fails a good one. → S1's checker follows GitHub's heading-slug rules (punctuation dropped, backticks, duplicate headings getting `-1`, `-2`), with specs for those cases, for example `#later-slices-agreed-out-of-scope-for-this-plan`.
+- **Risk:** the anchor check disagrees with GitHub about a heading's anchor, and passes a broken link or fails a good one. → S1's check uses remark-validate-links, which makes anchors with github-slugger, GitHub's own rules (punctuation dropped, backticks, duplicate headings getting `-1`, `-2`); those cases were tried by hand, for example `#later-slices-agreed-out-of-scope-for-this-plan`.
 - **Risk:** anchors linked from outside the repo break. → Accepted (D9).
 - **Risk:** code comment churn in S4. → Comments only; the Go and Flutter tests, `gofmt -l .` and the PR's `go`, `flutter` and `e2e` CI jobs confirm nothing else changed.
 - **Risk:** the family plan starts early and edits BRAINSTORM or cites its own D-numbers in code. → D10: S5 revises it before it starts.
@@ -164,3 +164,4 @@ S6, S7 and S8 only need S1, so they can run alongside S2–S4.
 - 17 Dec 2026: Plan agreed.
 - 17 Dec 2026: review fixes (where "The original target", "The hard parts" and "What the iPhone showed" go; references that aren't links; S2 proposes the whole ADR list; superseding and the family plan's decisions; exact done checks; GitHub anchor rules).
 - 17 Dec 2026: S1 done: the link check, `rake docs:links`, runs in CI on every change through the `docs` job. The first open question is answered (D11). The last part of S1's done check, that a docs-only PR shows the job ran, is to be seen in S6–S8.
+- 17 Dec 2026: S1's hand-written link checker replaced by remark-validate-links, wrapped by `rake docs:links` (D8, D11). Line anchors are no longer checked.

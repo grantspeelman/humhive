@@ -1,8 +1,8 @@
-# The link check (`rake docs:links`, rakelib/docs.rake): every relative link
-# and heading anchor in a tracked Markdown file must lead to a tracked file and
-# a heading it has. Called by ci.yml on every run, whatever files changed, so
-# a docs-only change is checked too, and so is a change that moves or renames
-# a file something links to.
+# The link check (`rake docs:links`, rakelib/docs.rake): remark-validate-links
+# checks that every relative link and heading anchor in a tracked Markdown
+# file leads to a file that exists and a heading it has. Called by ci.yml on
+# every run, whatever files changed, so a docs-only change is checked too, and
+# so is a change that moves or renames a file something links to.
 name: docs
 
 on:
@@ -23,16 +23,18 @@ jobs:
         with:
           persist-credentials: false
 
-      # Ruby for the Rake task, at the version in mise.toml. With mise.lock
-      # present the action installs with --locked, so the download is checked
-      # against it.
-      - name: Install Ruby with mise
+      # Node (for remark) and Ruby for the Rake task, at the versions in
+      # mise.toml. With mise.lock present the action installs with --locked,
+      # so the downloads are checked against it. The task installs remark and
+      # remark-validate-links itself, with npm ci from
+      # tools/remark/package-lock.json.
+      - name: Install Node and Ruby with mise
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.2
           # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
           sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
-          install_args: ruby
+          install_args: node ruby
           cache: false
 
       - name: Links

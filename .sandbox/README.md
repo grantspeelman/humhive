@@ -24,7 +24,7 @@ What's here:
 | `.github/workflows/secret-scan.yml` | Scans the full git history for secrets with gitleaks, on every PR, push to main and merge queue. |
 | `.github/workflows/conventions.yml` | Checks the agent conventions in `docs/conventions/` with agent-apropos (`generate --check`, `lint --strict`), on every PR, push to main and merge queue. |
 | `.github/workflows/duplication.yml` | Runs `rake duplication`, which fails for copied code (found by jscpd) on a line the change adds or edits, on every PR, push to main and merge queue. |
-| `.github/workflows/docs.yml` | Runs `rake docs:links`, which fails for a link or heading anchor in a tracked Markdown file that leads nowhere, on every PR, push to main and merge queue. |
+| `.github/workflows/docs.yml` | Runs `rake docs:links`, which fails (through remark-validate-links) for a link or heading anchor in a tracked Markdown file that leads nowhere, on every PR, push to main and merge queue. |
 | `.github/workflows/tooling.yml` | Checks the Rake tasks' Ruby files and runs their specs (`rake test`), when `Rakefile`, `rakelib/`, `go.mod` or the mise files change. |
 
 The folder is `.sandbox/`, not `.sbx/`: sbx puts `.sbx` in the agent's global
