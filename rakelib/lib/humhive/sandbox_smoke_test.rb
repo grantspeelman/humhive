@@ -143,7 +143,7 @@ module Humhive
       section "project"
       # Expected versions come from their source of truth, mise.toml.
       pins = MisePins.read("mise.toml")
-      want = %w[flutter go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
+      want = %w[github:NEXL-LTS/agent-apropos flutter go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
       if want.values.any?(&:nil?)
         fail! "couldn't read the pinned versions (#{want.map { |tool, version| "#{tool}='#{version}'" }.join(' ')})"
       end
@@ -155,6 +155,11 @@ module Humhive
       lefthook = output("lefthook", "version", err: %i[child out])
       fail! "lefthook is '#{lefthook}', want #{want['lefthook']} (mise.toml)" unless lefthook == want["lefthook"]
       pass "lefthook #{want['lefthook']}"
+
+      apropos = want["github:NEXL-LTS/agent-apropos"]
+      got = output("agent-apropos", "--version", err: %i[child out])
+      fail! "agent-apropos is '#{got}', want agent-apropos #{apropos} (mise.toml)" unless got == "agent-apropos #{apropos}"
+      pass "agent-apropos #{apropos}"
 
       node = output("node", "--version", err: %i[child out])
       fail! "node is '#{node}', want v#{want['node']}" unless node == "v#{want['node']}"

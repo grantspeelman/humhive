@@ -4,9 +4,10 @@
 module Humhive
   module MisePins
     # A tool's line in the [tools] table: its name, then either its version
-    # (`go = "1.27.4"`, `"npm:playwright" = "1.63.0"`) or an inline table
+    # (`go = "1.27.4"`, `"npm:playwright" = "1.63.0"`,
+    # `"github:NEXL-LTS/agent-apropos" = "0.5.0"`) or an inline table
     # with a version key (`flutter = { version = "3.50.3", os = [...] }`).
-    PIN = /\A\s*"?([\w:.-]+)"?\s*=\s*(?:"([^"]*)"|\{[^}]*?\bversion\s*=\s*"([^"]*)")/
+    PIN = /\A\s*"?([\w:.\/-]+)"?\s*=\s*(?:"([^"]*)"|\{[^}]*?\bversion\s*=\s*"([^"]*)")/
 
     # The versions in the file's [tools] table, by tool name. Other tables
     # and trailing comments are ignored.

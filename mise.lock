@@ -27,6 +27,53 @@ url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/maco
 checksum = "sha256:83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3"
 url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.3-stable.zip"
 
+[[tools."github:NEXL-LTS/agent-apropos"]]
+version = "0.5.0"
+backend = "github:NEXL-LTS/agent-apropos"
+specifiers = ["0.5.0"]
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.linux-arm64"]
+checksum = "sha256:5e085d46e3eaa598e908251abe88a2ff4cc93b837b11cff6a01f55826eed6a14"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-linux-arm64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849267777"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.linux-arm64-musl"]
+checksum = "sha256:5e085d46e3eaa598e908251abe88a2ff4cc93b837b11cff6a01f55826eed6a14"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-linux-arm64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849267777"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.linux-x64"]
+checksum = "sha256:53376c1982f63a6726071c7c29c640dd7c6c0f191561f1cb7aa0bd38c429bb91"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-linux-x86_64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849267738"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.linux-x64-musl"]
+checksum = "sha256:53376c1982f63a6726071c7c29c640dd7c6c0f191561f1cb7aa0bd38c429bb91"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-linux-x86_64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849267738"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.macos-arm64"]
+checksum = "sha256:c6d862989a0dd4adf81a5c7d7e38e13d10c04137ba8c201832d404cc3e736939"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-darwin-arm64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849270232"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.macos-x64"]
+checksum = "sha256:1d78b55ac5fbbf453089aa664bb6fb8912326dd3a6e4751ffa6d073b1c58ee97"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-darwin-x86_64"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849271263"
+
+[tools."github:NEXL-LTS/agent-apropos"."platforms.windows-x64"]
+checksum = "sha256:d94661f8050ee346a4ed067ea070b23e415d912339bfca975192f960d7edbf8b"
+checksum_source = "mise-versions"
+url = "https://github.com/NEXL-LTS/agent-apropos/releases/download/v0.5.0/agent-apropos-windows-x86_64.exe"
+url_api = "https://api.github.com/repos/NEXL-LTS/agent-apropos/releases/assets/849267817"
+
 [[tools.go]]
 version = "1.27.4"
 backend = "core:go"
