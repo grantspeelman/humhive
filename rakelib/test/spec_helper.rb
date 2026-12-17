@@ -1,10 +1,12 @@
-# Loaded by every spec: minitest's spec DSL, and a temporary directory for
-# specs that need files. Each spec loads the classes it covers itself.
+# Loaded by every spec: minitest's spec DSL, a temporary directory for
+# specs that need files, and FakeOpen3 (fake_open3.rb) for the classes'
+# commands. Each spec loads the classes it covers itself.
 
 require "minitest/autorun"
 require "minitest/spec"
 require "fileutils"
 require "tmpdir"
+require_relative "fake_open3"
 
 module SpecHelpers
   # A new empty directory for this spec, removed after it.

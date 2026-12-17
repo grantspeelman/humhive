@@ -49,12 +49,12 @@ module Humhive
     # files are the package's Go files in a build, and tests its test files.
     Package = Data.define(:import_path, :dir, :files, :tests)
 
-    # root is the Go module's directory. run(*command) returns the command's
-    # combined output and whether it succeeded; specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:capture))
+    # root is the Go module's directory. go runs through open3 (Open3, or a
+    # fake in the specs).
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
@@ -172,7 +172,7 @@ module Humhive
 
     # Runs go with args in the module, failing with its output if it fails.
     def go!(*args)
-      output, ok = @run.call("go", *args)
+      output, ok = capture("go", *args)
       fail! "go #{args.join(' ')} failed:\n#{output}" unless ok
       output
     end
@@ -183,7 +183,7 @@ module Humhive
     # resolves the real one, and they'd disagree about where files are.
     def capture(*command)
       root = File.realpath(@root)
-      output, status = Open3.capture2e({ "PWD" => root }, *command, chdir: root)
+      output, status = @open3.capture2e({ "PWD" => root }, *command, chdir: root)
       [output, status.success?]
     end
 

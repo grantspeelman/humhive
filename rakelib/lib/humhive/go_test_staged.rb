@@ -25,28 +25,24 @@
 
 require "open3"
 require_relative "error"
+require_relative "streaming"
 
 module Humhive
   class GoTestStaged
     FEATURES = "features"
     LIST_FORMAT = "{{.Dir}}\t{{len .GoFiles}} {{len .TestGoFiles}} {{len .XTestGoFiles}}"
 
-    # root is the repository root, where the root Go module is. staged
-    # returns the staged paths, relative to root. capture(*command) runs a
-    # command in root and returns its combined output and whether it
-    # succeeded; run(*command) runs one with its output going straight to
-    # the terminal and returns whether it succeeded. Specs pass fakes.
-    def initialize(root:, out: $stdout, staged: method(:git_staged), capture: method(:capture_in_root),
-                   run: method(:system_in_root))
+    # root is the repository root, where the root Go module is. Every
+    # command runs through open3 (Open3, or a fake in the specs), in root;
+    # go test's output goes to out as it arrives.
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @staged = staged
-      @capture = capture
-      @run = run
+      @open3 = open3
     end
 
     def run
-      packages = testable(self.class.candidates(@staged.call))
+      packages = testable(self.class.candidates(git_staged))
       if packages.empty?
         @out.puts "go test: no staged Go packages"
         return
@@ -54,7 +50,7 @@ module Humhive
 
       command = ["go", "test", *packages]
       @out.puts command.join(" ")
-      raise Error, "FAIL: #{command.join(' ')}" unless @run.call(*command)
+      raise Error, "FAIL: #{command.join(' ')}" unless stream_in_root(*command)
     end
 
     # The directories, relative to the root ("." for the root), that the
@@ -88,7 +84,7 @@ module Humhive
       return [] if dirs.empty?
 
       args = dirs.map { |dir| package(dir) }
-      output, ok = @capture.call("go", "list", "-e", "-f", LIST_FORMAT, *args)
+      output, ok = capture_in_root("go", "list", "-e", "-f", LIST_FORMAT, *args)
       raise Error, "FAIL: go list failed:\n#{output}" unless ok
 
       root = File.realpath(@root)
@@ -114,10 +110,10 @@ module Humhive
     end
 
     def capture_in_root(*command)
-      output, status = Open3.capture2e(*command, chdir: @root)
+      output, status = @open3.capture2e(*command, chdir: @root)
       [output, status.success?]
     end
 
-    def system_in_root(*command) = system(*command, chdir: @root)
+    def stream_in_root(*command) = Streaming.run(@open3, @out, *command, chdir: @root)
   end
 end

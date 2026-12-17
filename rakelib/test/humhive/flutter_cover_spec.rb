@@ -3,33 +3,18 @@ require_relative "../../lib/humhive/flutter_cover"
 require "stringio"
 
 describe Humhive::FlutterCover do
-  # A fake `flutter`: on `flutter test`, records the command and the loader
-  # test it was given, then writes the report (unless it's nil) and answers
-  # with the output and success it was set up with.
-  class FakeFlutter
-    attr_reader :commands, :loader
-    attr_accessor :report, :ok
-
-    def initialize(root)
-      @root = root
-      @commands = []
-      @ok = true
-    end
-
-    def call(*command)
-      @commands << command
-      @loader = File.read(File.join(@root, command.last))
-      if report
-        FileUtils.mkdir_p(File.join(@root, "coverage"))
-        File.write(File.join(@root, "coverage/lcov.info"), report)
-      end
-      [ok ? "All tests passed!" : "Some tests failed.", ok]
-    end
-  end
-
-  let(:flutter) { FakeFlutter.new(dir) }
+  let(:open3) { FakeOpen3.new.on("flutter") { |call| flutter_test(call) } }
   let(:out) { StringIO.new }
-  let(:cover) { Humhive::FlutterCover.new(root: dir, out: out, run: flutter) }
+  let(:cover) { Humhive::FlutterCover.new(root: dir, out: out, open3: open3) }
+  # The report a fake `flutter test` writes (none when nil), whether its
+  # tests fail, and the loader test it was given.
+  attr_accessor :report, :failing, :loader
+
+  def flutter_test(call)
+    @loader = File.read(File.join(dir, call.command.last))
+    write("coverage/lcov.info", report) if report
+    failing ? ["Some tests failed.", 1] : "All tests passed!"
+  end
 
   before do
     write("pubspec.yaml", "# The app.\nname: store\ndescription: x\n")
@@ -110,38 +95,40 @@ describe Humhive::FlutterCover do
 
   describe "run" do
     it "passes at 100% of the measured lines, ignoring generated files" do
-      flutter.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 2, 2 => 1) +
+      self.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 2, 2 => 1) +
                        record("lib/graphql/apps.graphql.dart", 1 => 0, 2 => 0)
 
       cover.run
 
       _(out.string).must_include "lines: 3/3 in 2 of 2 files"
       _(out.string).must_include "100% of lines"
-      _(flutter.commands).must_equal [["flutter", "test", "--coverage", "test", Humhive::FlutterCover::LOADER]]
-      _(flutter.loader).must_include "import 'package:store/src/page.dart'"
-      _(flutter.loader).wont_include "apps.graphql.dart"
+      _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
+        [:capture2e, ["flutter", "test", "--coverage", "test", Humhive::FlutterCover::LOADER], { chdir: dir }]
+      ]
+      _(loader).must_include "import 'package:store/src/page.dart'"
+      _(loader).wont_include "apps.graphql.dart"
       _(File.exist?(File.join(dir, Humhive::FlutterCover::LOADER_DIR))).must_equal false
     end
 
     it "measures a part file, but loads only its library" do
       write("lib/src/piece.dart", "part of 'page.dart';\n")
-      flutter.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 1) +
+      self.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 1) +
                        record("lib/src/piece.dart", 3 => 0)
 
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "lib/src/piece.dart: 3"
-      _(flutter.loader).wont_include "piece.dart"
+      _(loader).wont_include "piece.dart"
     end
 
     it "fails when a measured file is missing from the report" do
-      flutter.report = record("lib/main.dart", 1 => 1)
+      self.report = record("lib/main.dart", 1 => 1)
 
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "lib/src/page.dart: not in the coverage report"
     end
 
     it "fails when the report has no lines for the measured files" do
-      flutter.report = record("lib/graphql/apps.graphql.dart", 1 => 1)
+      self.report = record("lib/graphql/apps.graphql.dart", 1 => 1)
 
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "no lines for the measured files"
@@ -153,11 +140,11 @@ describe Humhive::FlutterCover do
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "coverage:ignore isn't allowed"
       _(error.message).must_include "lib/src/page.dart"
-      _(flutter.commands).must_be_empty
+      _(open3.calls).must_be_empty
     end
 
     it "fails below 100%, naming the uncovered lines" do
-      flutter.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 0, 2 => 0, 3 => 1)
+      self.report = record("lib/main.dart", 1 => 1) + record("lib/src/page.dart", 1 => 0, 2 => 0, 3 => 1)
 
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "line coverage is 2/4"
@@ -165,11 +152,10 @@ describe Humhive::FlutterCover do
     end
 
     it "fails when the tests fail, and still removes the loader" do
-      flutter.ok = false
+      self.failing = true
 
       error = _ { cover.run }.must_raise Humhive::Error
-      _(error.message).must_include "flutter test failed"
-      _(error.message).must_include "Some tests failed."
+      _(error.message).must_equal "FAIL: flutter test failed:\nSome tests failed."
       _(File.exist?(File.join(dir, Humhive::FlutterCover::LOADER_DIR))).must_equal false
     end
 
@@ -193,12 +179,5 @@ describe Humhive::FlutterCover do
       error = _ { cover.run }.must_raise Humhive::Error
       _(error.message).must_include "has no name"
     end
-  end
-
-  it "runs real commands in the project directory" do
-    output, ok = Humhive::FlutterCover.new(root: dir).send(:capture, "pwd")
-
-    _(ok).must_equal true
-    _(File.realpath(output.chomp)).must_equal File.realpath(dir)
   end
 end
