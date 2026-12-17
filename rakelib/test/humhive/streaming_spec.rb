@@ -51,6 +51,10 @@ describe Humhive::Streaming do
     _(recording.writes.first).must_match(/\Aab?\z/)
   end
 
+  it "answers false for a real command a signal killed" do
+    _(Humhive::Streaming.run(Open3, out, "sh", "-c", "kill -9 $$")).must_equal false
+  end
+
   it "gives a real command an empty stdin" do
     _(Humhive::Streaming.run(Open3, out, "sh", "-c", "cat; echo done")).must_equal true
     _(out.string).must_equal "done\n"

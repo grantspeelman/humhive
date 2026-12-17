@@ -153,6 +153,7 @@ jobs:
               - "rakelib/lib/humhive/e2e.rb"
               - "rakelib/lib/humhive/page_build.rb"
               - "rakelib/lib/humhive/mise_pins.rb"
+              - "rakelib/lib/humhive/streaming.rb"
               - "rakelib/lib/humhive/error.rb"
               - "mise.toml"
               - "mise.lock"

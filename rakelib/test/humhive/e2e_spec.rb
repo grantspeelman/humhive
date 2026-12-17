@@ -128,4 +128,42 @@ describe Humhive::E2e do
     error = _ { e2e.run }.must_raise Humhive::Error
     _(error.message).must_equal "FAIL: npx playwright test --trace off failed"
   end
+
+  describe "on a terminal" do
+    # An out that says it's a terminal of size (rows, cols), or one whose
+    # size can't be read when size is nil.
+    class TerminalOut < StringIO
+      def initialize(size) = super().tap { @size = size }
+      def tty? = true
+      def winsize = @size || raise(Errno::ENOTTY)
+    end
+
+    # Playwright's environment from a run with out, with
+    # PLAYWRIGHT_FORCE_TTY set to set in ENV (unset when nil) meanwhile.
+    def playwright_env(out, set: nil)
+      saved = ENV.fetch("PLAYWRIGHT_FORCE_TTY", nil)
+      ENV["PLAYWRIGHT_FORCE_TTY"] = set
+      installed("1.63.0")
+      Humhive::E2e.new(root: dir, out: out, open3: open3).run
+      open3.calls.last.env
+    ensure
+      ENV["PLAYWRIGHT_FORCE_TTY"] = saved
+    end
+
+    it "tells Playwright it has a terminal, of the terminal's size" do
+      _(playwright_env(TerminalOut.new([24, 80]))["PLAYWRIGHT_FORCE_TTY"]).must_equal "80x24"
+    end
+
+    it "tells Playwright it has a terminal when its size can't be read" do
+      _(playwright_env(TerminalOut.new(nil))["PLAYWRIGHT_FORCE_TTY"]).must_equal "1"
+    end
+
+    it "doesn't when out isn't a terminal" do
+      _(playwright_env(StringIO.new)).wont_include "PLAYWRIGHT_FORCE_TTY"
+    end
+
+    it "leaves a PLAYWRIGHT_FORCE_TTY already set alone" do
+      _(playwright_env(TerminalOut.new([24, 80]), set: "0")).wont_include "PLAYWRIGHT_FORCE_TTY"
+    end
+  end
 end

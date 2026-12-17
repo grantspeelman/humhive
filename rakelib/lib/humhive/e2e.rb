@@ -20,6 +20,7 @@
 # `npx playwright install --with-deps chromium webkit`, and the sandbox has
 # Chromium already.
 
+require "io/console"
 require "json"
 require "open3"
 require "tmpdir"
@@ -50,7 +51,7 @@ module Humhive
       @out.puts "e2e: building #{BINARY} with -tags e2e"
       command!({}, "go", "build", "-tags", "e2e", "-o", BINARY, "./cmd/humhive", chdir: @root)
       Dir.mktmpdir("humhive-e2e") do |home|
-        env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }
+        env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }.merge(force_tty)
         projects = @projects.flat_map { |project| ["--project", project] }
         command!(env, "npx", "playwright", "test", "--trace", "off", *projects, chdir: path("e2e"), capture: false)
       end
@@ -80,6 +81,21 @@ module Humhive
     end
 
     def path(*parts) = File.join(@root, *parts)
+
+    # Playwright's output reaches out through a pipe, so on a terminal it's
+    # told it has one (PLAYWRIGHT_FORCE_TTY, with the terminal's size, or "1"
+    # when that can't be read), to keep its colours and live progress. A
+    # PLAYWRIGHT_FORCE_TTY already set is left alone.
+    def force_tty
+      return {} if ENV.key?("PLAYWRIGHT_FORCE_TTY") || !(@out.respond_to?(:tty?) && @out.tty?)
+
+      rows, cols = begin
+        @out.winsize
+      rescue StandardError
+        nil
+      end
+      { "PLAYWRIGHT_FORCE_TTY" => cols.to_i.positive? && rows.to_i.positive? ? "#{cols}x#{rows}" : "1" }
+    end
 
     def command!(env, *command, chdir:, capture: true)
       output, ok = execute(env, *command, chdir: chdir, capture: capture)
