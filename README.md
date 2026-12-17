@@ -107,6 +107,11 @@ page built in. A plain `go build` works without Flutter, but its binary has no s
 The pre-commit hook formats the staged Go files with `gofmt -w` (and stages the result), then runs
 `go vet` in each Go module with staged files (`lefthook.yml` has an entry per module), so it needs
 mise's Go on PATH.
+It then runs `go test` on the packages with staged Go files (only those; `features/` when a feature
+file is staged), through `rake go:test_staged`, and `flutter test` when files in `frontend/` other
+than Markdown are staged (not on Linux arm64), so it needs mise's Ruby and Flutter on PATH too.
+It tests the working tree, so changes you haven't staged in other files count; to test exactly
+what you commit, stash them first (`git stash -k`).
 
 If gofmt changes lines you also changed but didn't stage, lefthook stops with "conflict while
 merging unstaged changes" and doesn't commit; nothing is lost. Run `gofmt -w <file>`, stage it
