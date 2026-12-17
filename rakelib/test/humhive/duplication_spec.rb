@@ -9,10 +9,10 @@ describe Humhive::Duplication do
   # answers diff and ls-files untracked (NUL-separated); each git command
   # also writes git_stderr to stderr. jscpd writes report (a list of clones,
   # each [[path, first, last], [path, first, last]]) as its JSON report,
-  # unless jscpd_fails. Fails the git subcommands in fail.
+  # unless jscpd_fails. Fails the git subcommands in failing.
   class FakeTools
     attr_reader :open3
-    attr_accessor :commits, :merge_base, :diff, :untracked, :report, :jscpd_fails, :no_report, :git_stderr, :fail
+    attr_accessor :commits, :merge_base, :diff, :untracked, :report, :jscpd_fails, :no_report, :git_stderr, :failing
 
     def initialize
       @open3 = FakeOpen3.new.on("git") { |call| git(call.command) }.on("jscpd") { |call| jscpd(call.command) }
@@ -22,13 +22,13 @@ describe Humhive::Duplication do
       @untracked = []
       @report = []
       @git_stderr = ""
-      @fail = []
+      @failing = []
     end
 
     def commands = open3.commands
 
     def git(command)
-      return ["#{command[1]} out\n", 128, "#{command[1]} broke\n"] if fail.include?(command[1])
+      return ["#{command[1]} out\n", 128, "#{command[1]} broke\n"] if failing.include?(command[1])
 
       if command[1] == "rev-parse"
         sha = commits[command.last.delete_suffix("^{commit}")]
@@ -287,7 +287,7 @@ describe Humhive::Duplication do
     end
 
     it "fails when a git command fails, with its stdout and stderr" do
-      tools.fail << "ls-files"
+      tools.failing << "ls-files"
 
       error = _ { check.run }.must_raise Humhive::Error
       _(error.message).must_equal "FAIL: git ls-files --others --exclude-standard -z failed:\nls-files out\nls-files broke\n"
