@@ -197,7 +197,7 @@ Approve them, or
 git push, `gh` and commit attribution won't work.
 
 `setup.sh` runs alongside the agent, so dependencies may still be installing
-for the first minute. Its log:
+for the first few minutes. Its log:
 `sbx exec humhive cat /var/log/sbx-kit-startup.log`. Check the environment:
 
 ```console
