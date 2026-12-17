@@ -587,14 +587,14 @@ a pin means changing the version and every checksum next to it together.
 |---|---|---|
 | mise | 2026.12.2 | the release's `SHASUMS256.txt` (amd64 and arm64) |
 | Chromium for Playwright | Chrome for Testing 153.0.8010.12, its `chrome-headless-shell`, plus ffmpeg 1011 | `playwright/browsers-<arch>.sha256`: hashes of the zips as downloaded from `cdn.playwright.dev` on 2026-12-10, checked by `install-browsers.sh` when the image is built and again at sandbox start before the installer unpacks them |
-| agent-apropos 0.5.0, Flutter 3.50.3 (amd64 only), Go 1.27.4, lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for agent-apropos, Flutter (from Flutter's `releases_linux.json`, `releases_macos.json` and `releases_windows.json`), Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's cover every platform: the digests GitHub lists for the `jdx/ruby` release assets for the precompiled builds, and ruby-lang.org's digest of the source tarball for macos-x64 and musl); for Playwright, a digest of `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
+| agent-apropos 0.5.0, Flutter 3.50.3 (amd64 only), Go 1.27.4, jscpd 5.4.3 (for `rake duplication`), lefthook 2.2.4, Node 26.13.1 (LTS line), Playwright 1.63.0 (what the spike results were recorded with), Ruby 4.0.10 (precompiled, for the Rake tasks) | from `mise.toml` | `mise.lock` at the repo root: SHA-256 for agent-apropos, Flutter (from Flutter's `releases_linux.json`, `releases_macos.json` and `releases_windows.json`), Go, lefthook, Node and Ruby (Node's match nodejs.org's `SHASUMS256.txt`; Ruby's cover every platform: the digests GitHub lists for the `jdx/ruby` release assets for the precompiled builds, and ruby-lang.org's digest of the source tarball for macos-x64 and musl); for jscpd and Playwright, a digest of `.mise/locks/npm-jscpd/<version>/` and `.mise/locks/npm-playwright/<version>/`, whose `aube-lock.yaml` holds the sha512 integrity of every npm tarball |
 
-- **agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
+- **agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby** are not in the overlay. `setup.sh`
   runs `mise install --locked` on every start (skipped when `mise.toml`,
   `mise.lock` and `.mise/locks/` are unchanged), so `mise.toml` stays the one
   place their versions live. `mise.lock` pins each download's SHA-256 (Go's
   from Go's own release listing; agent-apropos's, lefthook's and Ruby's from their GitHub
-  releases; Node's from nodejs.org) and a digest of the Playwright sidecar in `.mise/locks/`,
+  releases; Node's from nodejs.org) and a digest of the jscpd and Playwright sidecars in `.mise/locks/`,
   which mise checks before installing (an edited `aube-lock.yaml` fails
   `mise install --locked` with "digest mismatch"; the sidecar's `package.json`
   is regenerated and isn't integrity-checked). After changing `mise.toml`, run `mise lock` and commit
@@ -602,7 +602,8 @@ a pin means changing the version and every checksum next to it together.
   `node`, `npm`, `npx`, `playwright`, `ruby` and `rake` are links in
   `/usr/local/bin` that
   run the tool through `mise exec` for the current directory, so they work in
-  any shell and from git hooks, but only inside the repo. The links look up
+  any shell and from git hooks, but only inside the repo. jscpd has no link:
+  `rake duplication` finds it on the PATH that `mise exec` gives the `rake` link. The links look up
   the real binary (`mise which`), fall back to `mise install --locked --yes`
   if it's missing, and run it by absolute path, so a program that execs `go`
   itself works and nothing can loop back into the link. If the tool can't be

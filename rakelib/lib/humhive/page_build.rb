@@ -51,18 +51,18 @@ module Humhive
     FULL_VARIANT = /canvasKitVariant:\s*["']full["']/
     FONT_FALLBACK = /fontFallbackBaseUrl:\s*["']/
 
-    # root is the repository. run(*command, chdir:) returns the command's
-    # combined output and whether it succeeded; specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:capture))
+    # root is the repository. flutter runs through open3 (Open3, or a fake
+    # in the specs).
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
       frontend = File.join(@root, "frontend")
       @out.puts "page: #{FLUTTER.join(' ')} (in frontend/)"
-      output, ok = @run.call(*FLUTTER, chdir: frontend)
+      output, ok = capture(*FLUTTER, chdir: frontend)
       fail! "flutter build web failed:\n#{output}" unless ok
 
       build = File.join(frontend, OUTPUT)
@@ -129,7 +129,7 @@ module Humhive
     end
 
     def capture(*command, chdir:)
-      output, status = Open3.capture2e(*command, chdir: chdir)
+      output, status = @open3.capture2e(*command, chdir: chdir)
       [output, status.success?]
     end
 

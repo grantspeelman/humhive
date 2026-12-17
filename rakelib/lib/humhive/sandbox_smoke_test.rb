@@ -143,7 +143,7 @@ module Humhive
       section "project"
       # Expected versions come from their source of truth, mise.toml.
       pins = MisePins.read("mise.toml")
-      want = %w[github:NEXL-LTS/agent-apropos flutter go lefthook node npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
+      want = %w[github:NEXL-LTS/agent-apropos flutter go lefthook node npm:jscpd npm:playwright ruby].to_h { |tool| [tool, pins[tool]] }
       if want.values.any?(&:nil?)
         fail! "couldn't read the pinned versions (#{want.map { |tool, version| "#{tool}='#{version}'" }.join(' ')})"
       end
@@ -164,6 +164,12 @@ module Humhive
       node = output("node", "--version", err: %i[child out])
       fail! "node is '#{node}', want v#{want['node']}" unless node == "v#{want['node']}"
       pass "node #{want['node']}"
+
+      # jscpd, for rake duplication, which finds it on the PATH mise exec
+      # gives the rake link (there's no link of its own).
+      jscpd = output("jscpd", "--version", err: %i[child out])
+      fail! "jscpd is '#{jscpd}', want jscpd #{want['npm:jscpd']} (mise.toml)" unless jscpd == "jscpd #{want['npm:jscpd']}"
+      pass "jscpd #{want['npm:jscpd']}"
 
       # The Ruby running this task (and every Rake task), and the one on PATH.
       fail! "rake runs on ruby #{RUBY_VERSION}, want #{want['ruby']} (mise.toml)" unless RUBY_VERSION == want["ruby"]

@@ -3,35 +3,36 @@ require_relative "../../lib/humhive/go_cover"
 require "stringio"
 
 describe Humhive::GoCover do
-  # A fake `go`: answers go list with the listing (tagged_listing with
-  # -tags=e2e, the same by default), go test by writing the profile
-  # (tagged_profile with -tags=e2e), and go tool gobco with the gobco output
-  # for the package's directory (tagged_gobco with -tags=e2e, else the
-  # same). Records every command.
+  # A fake `go`, for FakeOpen3 to answer with: go list with the listing
+  # (tagged_listing with -tags=e2e, the same by default), go test by
+  # writing the profile (tagged_profile with -tags=e2e), and go tool gobco
+  # with the gobco output for the package's directory (tagged_gobco with
+  # -tags=e2e, else the same). Fails the subcommands in fail.
   class FakeGo
-    attr_reader :commands
+    attr_reader :open3
     attr_accessor :listing, :tagged_listing, :profile, :tagged_profile, :gobco, :tagged_gobco, :fail
 
     def initialize
-      @commands = []
+      @open3 = FakeOpen3.new.on("go") { |call| answer(call.command) }
       @gobco = Hash.new("ok\n\nBranch coverage: 0/0\n")
       @tagged_gobco = {}
       @tagged_profile = "mode: set\n"
       @fail = []
     end
 
-    def call(*command)
-      @commands << command
-      return ["#{command[1]} broke", false] if @fail.include?(command[1])
+    def commands = open3.commands
+
+    def answer(command)
+      return ["#{command[1]} broke", 1] if @fail.include?(command[1])
 
       tagged = command.include?("-tags=e2e")
       case command[1]
-      when "list" then [tagged ? (tagged_listing || listing) : listing, true]
+      when "list" then tagged ? (tagged_listing || listing) : listing
       when "test"
         path = command.find { |arg| arg.start_with?("-coverprofile=") }.delete_prefix("-coverprofile=")
         File.write(path, tagged ? tagged_profile : profile)
-        ["ok", true]
-      when "tool" then [(tagged && tagged_gobco[command.last]) || gobco[command.last], true]
+        "ok"
+      when "tool" then (tagged && tagged_gobco[command.last]) || gobco[command.last]
       end
     end
 
@@ -46,7 +47,7 @@ describe Humhive::GoCover do
 
   let(:go) { FakeGo.new }
   let(:out) { StringIO.new }
-  let(:cover) { Humhive::GoCover.new(root: dir, out: out, run: go) }
+  let(:cover) { Humhive::GoCover.new(root: dir, out: out, open3: go.open3) }
 
   # Makes a package directory with the files, and returns its listing line
   # (with its test files, which aren't written).
@@ -216,7 +217,7 @@ describe Humhive::GoCover do
       go.fail << "test"
 
       error = _ { cover.run }.must_raise Humhive::Error
-      _(error.message).must_include "test broke"
+      _(error.message).must_match(/\AFAIL: go test -coverpkg=\S+ -coverprofile=\S+ \.\/\.\.\. failed:\ntest broke\z/)
     end
 
     it "fails when there's nothing to measure" do
@@ -245,7 +246,7 @@ describe Humhive::GoCover do
       go.listing = "example.com/m/core\t#{File.join(dir, 'real', 'mod', 'core')}\ta.go\t\n"
       go.profile = "mode: set\nexample.com/m/core/a.go:1.1,2.2 1 1\n"
 
-      Humhive::GoCover.new(root: File.join(dir, "link", "mod"), out: out, run: go).run
+      Humhive::GoCover.new(root: File.join(dir, "link", "mod"), out: out, open3: go.open3).run
 
       _(go.gobco_commands.last).must_equal %w[go tool gobco -branch -stats STATS ./core]
     end
@@ -256,26 +257,28 @@ describe Humhive::GoCover do
       go.listing = "example.com/m/a\t#{File.join(dir, 'elsewhere')}\ta.go\t\n"
       go.profile = "mode: set\nexample.com/m/a/a.go:1.1,2.2 1 1\n"
 
-      error = _ { Humhive::GoCover.new(root: File.join(dir, "mod"), out: out, run: go).run }.must_raise Humhive::Error
+      error = _ { Humhive::GoCover.new(root: File.join(dir, "mod"), out: out, open3: go.open3).run }.must_raise Humhive::Error
       _(error.message).must_include "isn't inside the module"
     end
   end
 
-  it "runs real commands in the module directory" do
-    output, ok = Humhive::GoCover.new(root: dir).send(:capture, "pwd")
+  it "runs every command in the module's directory, with PWD to match" do
+    go.listing = ""
+    _ { cover.run }.must_raise Humhive::Error
 
-    _(ok).must_equal true
-    _(File.realpath(output.chomp)).must_equal File.realpath(dir)
+    real = File.realpath(dir)
+    _(go.open3.calls.map { |c| [c.method, c.env, c.options] }).must_equal [[:capture2e, { "PWD" => real }, { chdir: real }]]
   end
 
-  it "runs real commands in the physical directory, with PWD to match, when given a symlink" do
+  it "runs in the physical directory, with PWD to match, when given a symlink" do
     FileUtils.mkdir_p(File.join(dir, "real"))
     File.symlink(File.join(dir, "real"), File.join(dir, "link"))
     real = File.realpath(File.join(dir, "real"))
+    go.listing = ""
 
-    output, ok = Humhive::GoCover.new(root: File.join(dir, "link")).send(:capture, "sh", "-c", 'echo "$PWD"; pwd -P')
+    _ { Humhive::GoCover.new(root: File.join(dir, "link"), out: out, open3: go.open3).run }.must_raise Humhive::Error
 
-    _(ok).must_equal true
-    _(output.lines(chomp: true)).must_equal [real, real]
+    call = go.open3.calls.first
+    _([call.env, call.options]).must_equal [{ "PWD" => real }, { chdir: real }]
   end
 end

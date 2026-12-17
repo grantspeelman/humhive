@@ -3,8 +3,8 @@ require_relative "../../lib/humhive/page_build"
 require "stringio"
 
 describe Humhive::PageBuild do
-  # A fake `flutter build web`: writes the files into frontend/build/web, or
-  # fails. Records every command and where it ran.
+  # What a fake `flutter build web` writes into frontend/build/web, or
+  # whether it fails.
   class FakePageFlutter
     # What Flutter makes of frontend/web/flutter_bootstrap.js.
     BOOTSTRAP = <<~JS
@@ -19,12 +19,10 @@ describe Humhive::PageBuild do
       });
     JS
 
-    attr_reader :commands
     attr_accessor :files, :fail
 
     def initialize(root)
       @root = root
-      @commands = []
       @files = {
         "index.html" => "<html>",
         "flutter_bootstrap.js" => BOOTSTRAP,
@@ -43,9 +41,9 @@ describe Humhive::PageBuild do
       }
     end
 
-    def call(*command, chdir:)
-      @commands << [command, chdir]
-      return ["compile error", false] if fail
+    # The build, as FakeOpen3 answers it.
+    def call(_call)
+      return ["compile error", 1] if fail
 
       build = File.join(@root, "frontend", "build", "web")
       FileUtils.rm_rf(build)
@@ -53,13 +51,14 @@ describe Humhive::PageBuild do
         FileUtils.mkdir_p(File.dirname(File.join(build, path)))
         File.write(File.join(build, path), content)
       end
-      ["built", true]
+      "built"
     end
   end
 
   let(:flutter) { FakePageFlutter.new(dir) }
   let(:out) { StringIO.new }
-  let(:build) { Humhive::PageBuild.new(root: dir, out: out, run: flutter) }
+  let(:open3) { FakeOpen3.new.on("flutter", &flutter.method(:call)) }
+  let(:build) { Humhive::PageBuild.new(root: dir, out: out, open3: open3) }
   let(:dist) { File.join(dir, "internal/storepage/dist") }
 
   def dist_files = Dir.glob("**/*", File::FNM_DOTMATCH, base: dist).select { |p| File.file?(File.join(dist, p)) }.sort
@@ -74,8 +73,10 @@ describe Humhive::PageBuild do
 
     build.run
 
-    _(flutter.commands).must_equal [[%w[flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
-                                        --suppress-analytics], File.join(dir, "frontend")]]
+    _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
+      [:capture2e, %w[flutter build web --release --no-web-resources-cdn --no-wasm-dry-run --suppress-analytics],
+       { chdir: File.join(dir, "frontend") }]
+    ]
     _(dist_files).must_equal %w[canvaskit/canvaskit.js canvaskit/canvaskit.wasm flutter_bootstrap.js index.html
                                 main.dart.js placeholder.txt]
     _(File.read(File.join(dist, "placeholder.txt"))).must_equal "placeholder"
@@ -96,7 +97,7 @@ describe Humhive::PageBuild do
     write("internal/storepage/dist/main.dart.js", "previous")
 
     error = _ { build.run }.must_raise Humhive::Error
-    _(error.message).must_include "compile error"
+    _(error.message).must_equal "FAIL: flutter build web failed:\ncompile error"
     _(File.read(File.join(dist, "main.dart.js"))).must_equal "previous"
   end
 
@@ -185,12 +186,5 @@ describe Humhive::PageBuild do
   it "fails for a build without flutter_bootstrap.js" do
     flutter.files.delete("flutter_bootstrap.js")
     fails_with "no flutter_bootstrap.js"
-  end
-
-  it "runs real commands in the given directory" do
-    output, ok = Humhive::PageBuild.new(root: dir).send(:capture, "pwd", chdir: dir)
-
-    _(ok).must_equal true
-    _(File.realpath(output.chomp)).must_equal File.realpath(dir)
   end
 end

@@ -20,11 +20,13 @@
 # `npx playwright install --with-deps chromium webkit`, and the sandbox has
 # Chromium already.
 
+require "io/console"
 require "json"
 require "open3"
 require "tmpdir"
 require_relative "error"
 require_relative "mise_pins"
+require_relative "streaming"
 
 module Humhive
   class E2e
@@ -32,15 +34,14 @@ module Humhive
     BINARY = "bin/humhive-e2e"
     INDEX = "internal/storepage/dist/index.html"
 
-    # root is the repository. run(env, *command, chdir:, capture:) runs a
-    # command and returns [output, success]; with capture: false the output
-    # goes to the terminal and is "". Specs pass a fake.
-    # projects are the Playwright projects to run (all when empty).
-    def initialize(root:, projects: [], out: $stdout, run: method(:execute))
+    # root is the repository. projects are the Playwright projects to run
+    # (all when empty). Every command runs through open3 (Open3, or a fake
+    # in the specs); Playwright's output goes to out as it arrives.
+    def initialize(root:, projects: [], out: $stdout, open3: Open3)
       @root = root
       @projects = projects
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
@@ -50,7 +51,7 @@ module Humhive
       @out.puts "e2e: building #{BINARY} with -tags e2e"
       command!({}, "go", "build", "-tags", "e2e", "-o", BINARY, "./cmd/humhive", chdir: @root)
       Dir.mktmpdir("humhive-e2e") do |home|
-        env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }
+        env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }.merge(force_tty)
         projects = @projects.flat_map { |project| ["--project", project] }
         command!(env, "npx", "playwright", "test", "--trace", "off", *projects, chdir: path("e2e"), capture: false)
       end
@@ -81,17 +82,34 @@ module Humhive
 
     def path(*parts) = File.join(@root, *parts)
 
+    # Playwright's output reaches out through a pipe, so on a terminal it's
+    # told it has one (PLAYWRIGHT_FORCE_TTY, with the terminal's size, or "1"
+    # when that can't be read), to keep its colours and live progress. A
+    # PLAYWRIGHT_FORCE_TTY already set is left alone.
+    def force_tty
+      return {} if ENV.key?("PLAYWRIGHT_FORCE_TTY") || !(@out.respond_to?(:tty?) && @out.tty?)
+
+      rows, cols = begin
+        @out.winsize
+      rescue StandardError
+        nil
+      end
+      { "PLAYWRIGHT_FORCE_TTY" => cols.to_i.positive? && rows.to_i.positive? ? "#{cols}x#{rows}" : "1" }
+    end
+
     def command!(env, *command, chdir:, capture: true)
-      output, ok = @run.call(env, *command, chdir: chdir, capture: capture)
+      output, ok = execute(env, *command, chdir: chdir, capture: capture)
       fail! "#{command.join(' ')} failed#{":\n#{output}" unless output.empty?}" unless ok
     end
 
+    # The command's combined output and whether it succeeded; with capture:
+    # false the output goes to out as it arrives, and is "".
     def execute(env, *command, chdir:, capture:)
       if capture
-        output, status = Open3.capture2e(env, *command, chdir: chdir)
+        output, status = @open3.capture2e(env, *command, chdir: chdir)
         [output, status.success?]
       else
-        ["", system(env, *command, chdir: chdir) == true]
+        ["", Streaming.run(@open3, @out, env, *command, chdir: chdir)]
       end
     end
 

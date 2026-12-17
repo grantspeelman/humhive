@@ -19,7 +19,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: humhive dev environment
 description: >-
-  Toolchain (agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby through mise, plus Chromium baked into the image),
+  Toolchain (agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby through mise, plus Chromium baked into the image),
   network allowlist, git over HTTPS and dependency install for
   grantspeelman/humhive, for any agent workload.
 
@@ -122,7 +122,7 @@ capabilities:
         # output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
           env: [WORKSPACE_DIR]
-          description: Install agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby through mise, the Go modules, the Dart packages, and Chromium from the image
+          description: Install agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby through mise, the Go modules, the Dart packages, and Chromium from the image
 
   # Notes for whichever agent runs, added to its AGENTS.md / CLAUDE.md index.
   # Only @1: the spec library refuses a kit selecting both @1 and @2.
@@ -141,7 +141,7 @@ capabilities:
         - git reaches GitHub over HTTPS only. SSH remotes are rewritten to HTTPS
           and there is no SSH agent. Authentication is proxy-managed: never
           print, copy or ask for a token, and don't run `gh auth login`.
-        - agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby (versions in `mise.toml`) are installed through mise
+        - agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby (versions in `mise.toml`) are installed through mise
           by `/usr/local/libexec/sbx-humhive/setup.sh` on every start, with the
           Go modules and the store page's Dart packages (`frontend/`). Flutter
           is amd64 only: on an arm64 sandbox there is no `flutter` or `dart`. It runs

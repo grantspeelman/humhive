@@ -41,12 +41,12 @@ module Humhive
     LOADER = "#{LOADER_DIR}/load_all_test.dart"
     REPORT = "coverage/lcov.info"
 
-    # root is the Flutter project's directory. run(*command) returns the
-    # command's combined output and whether it succeeded; specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:capture))
+    # root is the Flutter project's directory. flutter runs through open3
+    # (Open3, or a fake in the specs).
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @run = run
+      @open3 = open3
     end
 
     def run
@@ -141,7 +141,7 @@ module Humhive
       FileUtils.mkdir_p(File.dirname(loader))
       File.write(loader, self.class.loader_source(package_name, libraries))
       begin
-        output, ok = @run.call("flutter", "test", "--coverage", "test", LOADER)
+        output, ok = capture("flutter", "test", "--coverage", "test", LOADER)
       ensure
         FileUtils.rm_rf(File.join(@root, LOADER_DIR))
       end
@@ -180,7 +180,7 @@ module Humhive
 
     # Runs in the project's directory.
     def capture(*command)
-      output, status = Open3.capture2e(*command, chdir: @root)
+      output, status = @open3.capture2e(*command, chdir: @root)
       [output, status.success?]
     end
 

@@ -51,3 +51,35 @@ pre-commit:
         - "*.go"
         - "**/*.go"
       run: go vet ./... && go vet -tags e2e ./...
+
+    # Runs go test on the root module's packages that have staged Go files
+    # (only those, not the packages that import them, and without -tags
+    # e2e), and on features/ (the godog scenarios) when a feature file there
+    # is staged. Mapping the staged files to packages is in
+    # `rake go:test_staged` (rakelib/lib/humhive/go_test_staged.rb), which
+    # asks git for them, deleted and renamed files included. After go vet,
+    # so it only runs on code that vets. It tests the working tree, so
+    # changes you haven't staged in other files count; to test exactly what
+    # you commit, stash them first (`git stash -k`).
+    go-test:
+      priority: 3
+      glob:
+        - "*.go"
+        - "**/*.go"
+        - "features/*.feature"
+        - "features/**/*.feature"
+      run: rake go:test_staged
+
+    # Runs the store page's Flutter tests when a file in frontend/ is staged,
+    # other than Markdown. Skipped on Linux arm64, like dart-format above.
+    flutter-test:
+      priority: 3
+      root: frontend/
+      glob:
+        - "frontend/*"
+        - "frontend/**/*"
+      exclude:
+        - "**/*.md"
+      skip:
+        - run: '[ "$(uname -sm)" = "Linux aarch64" ]'
+      run: flutter test

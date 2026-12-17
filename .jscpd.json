@@ -1,0 +1,25 @@
+{
+  "ignore": [
+    "**/*.md",
+    "**/*.lock",
+    "**/go.sum",
+    "**/package-lock.json",
+    "**/.mise/locks/**",
+    "**/internal/gql/generated/**",
+    "**/*.graphql.dart",
+    "**/*.g.dart",
+    "**/testdata/**",
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/.dart_tool/**",
+    "**/build/**",
+    "**/bin/**",
+    "**/coverage/**",
+    "**/internal/storepage/dist/**",
+    "**/test-results/**",
+    "**/playwright-report/**",
+    "**/.cache/**",
+    "**/.git/**"
+  ],
+  "gitignore": true
+}
