@@ -9,6 +9,40 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agent-apropos hook pre --tool claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agent-apropos hook post --tool claude",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agent-apropos hook post --tool claude",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "extraKnownMarketplaces": {
@@ -17,9 +51,16 @@
         "source": "github",
         "repo": "grantspeelman/skills"
       }
+    },
+    "agent-apropos": {
+      "source": {
+        "source": "github",
+        "repo": "NEXL-LTS/agent-apropos"
+      }
     }
   },
   "enabledPlugins": {
-    "gps-skills@gps-skills": true
+    "gps-skills@gps-skills": true,
+    "agent-apropos@agent-apropos": true
   }
 }

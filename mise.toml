@@ -2,6 +2,9 @@
 # Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
 # The sandbox kit (.sandbox/) installs them with `mise install --locked`.
 [tools]
+# agent-apropos puts the conventions in docs/conventions/ into the agent's
+# context when it edits matching files (hooks in .claude/settings.json).
+"github:NEXL-LTS/agent-apropos" = "0.5.0"
 # Flutter builds the store page (frontend/) for the web, and brings Dart.
 # Flutter publishes no Linux arm64 SDK, so `os` leaves linux-arm64 out
 # (mise skips the tool there instead of failing); mise.lock has its SHA-256,

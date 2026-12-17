@@ -1,6 +1,6 @@
 #!/bin/bash
-# Installs the toolchain pinned in mise.toml and the gps-skills plugin for Claude
-# Code cloud sessions.
+# Installs the toolchain pinned in mise.toml and the gps-skills and agent-apropos
+# plugins for Claude Code cloud sessions.
 set -euo pipefail
 
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
@@ -34,20 +34,30 @@ fail() {
 }
 
 # Cloud sessions don't install the plugins that settings.json enables, so install
-# gps-skills here. User scope keeps the committed project settings unchanged, and
-# --marketplace adds the marketplace first when it is missing.
+# gps-skills and agent-apropos (skills for writing conventions) here. User scope
+# keeps the committed project settings unchanged, and --marketplace adds the
+# marketplace first when it is missing.
 claude plugin install gps-skills --marketplace grantspeelman/skills --scope user ||
   fail "gps-skills plugin install failed"
+claude plugin install agent-apropos --marketplace NEXL-LTS/agent-apropos --scope user ||
+  fail "agent-apropos plugin install failed"
 
 # mise install runs every time. It is quick and needs no network when the tools
-# are already installed; on a fresh clone it downloads Flutter (about 1 GB, a
-# few minutes to unpack), Go, lefthook, Node, Playwright and Ruby (for the
-# Rake tasks), which takes longer.
+# are already installed; on a fresh clone it downloads agent-apropos, Flutter
+# (about 1 GB, a few minutes to unpack), Go, lefthook, Node, Playwright and
+# Ruby (for the Rake tasks), which takes longer.
 mise trust --quiet mise.toml || fail "mise trust failed"
 mise install || fail "mise install failed; run 'mise install' to see why"
 
+# Hooks inherit Claude's own PATH, not CLAUDE_ENV_FILE's, so link the binary
+# into ~/.local/bin (on that PATH), for the convention hooks in settings.json.
+aa=$(mise which agent-apropos) && mkdir -p "$HOME/.local/bin" &&
+  ln -sf "$aa" "$HOME/.local/bin/agent-apropos" ||
+  fail "agent-apropos link failed; the convention hooks won't run"
+
 # Each session starts from a fresh clone, so the git hooks are installed every time.
 # `mise which` works even when another tool failed to install, unlike `mise exec`.
-lefthook=$(mise which lefthook) && "$lefthook" install || fail "lefthook install failed; git hooks are not set up"
+lefthook=$(mise which lefthook) && "$lefthook" install ||
+  fail "lefthook install failed; git hooks are not set up"
 
 exit "$status"

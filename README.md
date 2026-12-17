@@ -86,7 +86,7 @@ link, a QR code and the store page's address.
 
 ## Developer setup
 
-The toolchain (Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
+The toolchain (agent-apropos, Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
 installed, run this once in the repo to install the tools and the git hooks:
 
 ```bash
@@ -94,7 +94,7 @@ mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
-The first run downloads Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
+The first run downloads agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
 runs their specs (`rakelib/test/`). They need mise's Ruby on PATH: activate mise in your shell
@@ -112,6 +112,23 @@ If gofmt changes lines you also changed but didn't stage, lefthook stops with "c
 merging unstaged changes" and doesn't commit; nothing is lost. Run `gofmt -w <file>`, stage it
 (`git add <file>`, or `git add -p <file>` for part of it) and commit again. If gofmt's realignment
 spans staged and unstaged lines, `git add -p` may need the hunk edited by hand (`e`).
+
+Coding conventions for agents live in `docs/conventions/`, one concern per Markdown file. Hooks in
+`.claude/settings.json` run [agent-apropos](https://github.com/NEXL-LTS/agent-apropos), which puts a
+convention into Claude Code's context when it writes a file the convention's frontmatter matches
+(`paths:` globs, `contents:` regexes, or both). `docs/conventions/README.md` describes the
+frontmatter. To add a convention, write the file, then run:
+
+```bash
+agent-apropos generate   # rebuild the trigger index and any skill wrappers
+agent-apropos lint       # check the frontmatter; every `paths` glob must match a tracked file
+agent-apropos match <file>   # list the conventions a write to <file> would bring in
+```
+
+The hooks call `agent-apropos` by name, so locally start Claude Code from a shell with mise activated,
+or put the binary on PATH; `agent-apropos doctor` checks the hook wiring. CI runs
+`agent-apropos generate --check` and `agent-apropos lint --strict` on every change
+(`.github/workflows/conventions.yml`).
 
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.

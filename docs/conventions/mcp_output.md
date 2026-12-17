@@ -1,3 +1,7 @@
+---
+paths: ["internal/mcpserver/**"]
+---
+
 # MCP tool output
 
 An MCP tool's result can carry the same answer in two forms, text `content` and `structuredContent`. This is how Humhive's tools choose between them.

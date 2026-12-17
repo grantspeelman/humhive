@@ -16,6 +16,12 @@ describe Humhive::MisePins do
     )
   end
 
+  it "reads a backend tool whose name has a slash" do
+    path = write("mise.toml", %([tools]\n"github:NEXL-LTS/agent-apropos" = "0.5.0"\n))
+
+    _(Humhive::MisePins.read(path)).must_equal("github:NEXL-LTS/agent-apropos" => "0.5.0")
+  end
+
   it "ignores other tables" do
     path = write("mise.toml", <<~TOML)
       [settings]

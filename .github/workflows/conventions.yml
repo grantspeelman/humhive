@@ -1,0 +1,40 @@
+# Checks the agent conventions in docs/conventions/ with agent-apropos: the
+# generated skill wrappers are up to date, and every convention's frontmatter
+# is valid, including that each `paths` glob still matches a tracked file.
+# Called by ci.yml on every run, whatever files changed, because renaming or
+# deleting any file a glob points at can break it.
+name: conventions
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  conventions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # mise only reads a config it has been told to trust.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # agent-apropos at the version in mise.toml. With mise.lock present the
+      # action installs with --locked, so the download is checked against it.
+      - name: Install agent-apropos with mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.2
+          # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
+          sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
+          install_args: github:NEXL-LTS/agent-apropos
+          cache: false
+
+      - name: Conventions
+        run: |
+          agent-apropos generate --check
+          agent-apropos lint --strict
