@@ -1,6 +1,6 @@
 # Architecture
 
-How Humhive is built and where it runs, in a chosen few [arc42](https://arc42.org) sections: the Today part is what the running skeleton does, and the Target part is the design the store is heading for, with its context and container diagram, deployment and runtime views. Risks lists the hard parts and how to prove them.
+How Humhive is built and where it runs. Today is what the running skeleton does; Target is the design the store is heading for. The sections follow some of [arc42](https://arc42.org)'s: Context and containers is its context and building-block view, drawn as a C4-style context and container diagram; Deploy paths and Making the network parts simple are its deployment view; The original target is its runtime view; and Risks and technical debts is its risks section, with the hard parts and how to prove them.
 
 ## Today
 
@@ -182,7 +182,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 - **Sleep:** an offer to keep the laptop awake while plugged in. On both platforms, apps saved to the phone still open while the host sleeps.
 - **Everything else**, including the phone, packaging and addresses, is identical, because the store and its built-in Tailscale are the same program on both.
 
-## Risks
+## Risks and technical debts
 
 ### The hard parts, and how to prove them
 
@@ -193,4 +193,4 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ## Not written yet
 
-The other arc42 sections (quality goals, constraints, cross-cutting concepts, glossary) are not written yet. The code's structure is under [Code design](../BRAINSTORM.md#code-design), the security design under [Security model](../BRAINSTORM.md#security-model), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
+The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](../BRAINSTORM.md#code-design), the security design under [Security model](../BRAINSTORM.md#security-model), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
