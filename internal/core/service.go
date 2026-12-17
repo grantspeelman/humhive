@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Service is what the store does, for every client (GraphQL today).
@@ -29,7 +33,7 @@ func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 		return App{}, ErrNoTitle
 	}
 	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now()}
-	base := slugify(name)
+	base := addressSlug(name)
 	for n := 1; ; n++ {
 		app.Slug = candidate(base, n)
 		err := s.store.Add(ctx, app)
@@ -135,4 +139,33 @@ func (s *Service) Link(slug string) string {
 		return ""
 	}
 	return "https://" + domain + "/apps/" + slug + "/"
+}
+
+// addressSlug is a copy of slugify, here only to prove the duplication gate
+// fails. Do not merge.
+func addressSlug(name string) string {
+	var b strings.Builder
+	gap := false
+	for _, r := range latin.Replace(norm.NFKD.String(strings.ToLower(name))) {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+			// An accent, split off its letter by NFKD.
+		case 'a' <= r && r <= 'z', '0' <= r && r <= '9':
+			if gap && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			gap = false
+			b.WriteRune(r)
+		default:
+			gap = true
+		}
+	}
+	slug := b.String()
+	if len(slug) > maxSlugLen {
+		slug = strings.TrimRight(slug[:maxSlugLen], "-")
+	}
+	if slug == "" {
+		return fallbackSlug
+	}
+	return slug
 }
