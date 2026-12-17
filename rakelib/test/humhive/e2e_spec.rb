@@ -290,6 +290,24 @@ describe Humhive::E2e do
       _(Humhive::E2e.project_names(config)).must_equal %w[chromium webkit mobile]
     end
 
+    it "doesn't count brackets or braces in strings" do
+      config = <<~TS
+        projects: [
+          { name: 'chromium', testIgnore: 'x]' },
+          { testMatch: "a{b", name: 'webkit' },
+          { name: 'firefox', grep: `}]` },
+        ],
+      TS
+
+      _(Humhive::E2e.project_names(config)).must_equal %w[chromium webkit firefox]
+    end
+
+    it "reads a backtick-quoted name and a quoted name key" do
+      config = "projects: [{ name: `chromium` }, { 'name': 'webkit' }, { \"name\": \"firefox\" }, { testName: 'no' }]"
+
+      _(Humhive::E2e.project_names(config)).must_equal %w[chromium webkit firefox]
+    end
+
     it "finds none without a projects array" do
       _(Humhive::E2e.project_names("export default defineConfig({ webServer: [{ name: 'store' }] });")).must_equal []
     end

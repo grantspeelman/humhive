@@ -115,21 +115,30 @@ module Humhive
             .reject { |dir| dir.start_with?("<") || File.basename(dir).start_with?("ffmpeg-") }
     end
 
-    # The names of the projects in a Playwright config's `projects: [...]`,
-    # one per entry that has a `name:`, wherever it is in the entry.
-    # Comments are left out, and so are names elsewhere, like webServer's.
-    def self.project_names(config)
-      code = config.gsub(%r{('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)|/\*.*?\*/|//[^\n]*}m) { Regexp.last_match(1).to_s }
-      start = code =~ /\bprojects:\s*\[/
-      return [] unless start
+    # A JavaScript string literal, quoted with ', " or `.
+    STRING = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/m
 
-      top_level_entries(code[Regexp.last_match.end(0)..]).filter_map do |entry|
-        entry[/\bname:\s*['"]([^'"]+)['"]/, 1]
+    # The names of the projects in a Playwright config's `projects: [...]`,
+    # one per entry that has a `name:` (its key and value quoted any way),
+    # wherever it is in the entry. Comments are left out, and so are names
+    # elsewhere, like webServer's. Its limit: it doesn't know regex
+    # literals, so one with a quote or // in it (like /it's/ or /a\//)
+    # can throw off where it thinks strings and comments are.
+    def self.project_names(config)
+      code = config.gsub(%r{(#{STRING})|/\*.*?\*/|//[^\n]*}m) { Regexp.last_match(1).to_s }
+      # code with each string's contents blanked out, so the brackets and
+      # braces in strings aren't counted.
+      masked = code.gsub(STRING) { |string| string[0] + (" " * (string.size - 2)) + string[-1] }
+      return [] unless masked =~ /\bprojects:\s*\[/
+
+      from = Regexp.last_match.end(0)
+      top_level_entries(masked[from..]).filter_map do |range|
+        code[from..][range][/(?<![\w$'"`])['"`]?name['"`]?\s*:\s*(['"`])([^'"`]+)\1/, 2]
       end
     end
 
-    # The {...} entries at the top level of an array's contents, up to the
-    # ] that closes it.
+    # The ranges of the {...} entries at the top level of an array's
+    # contents, up to the ] that closes it.
     def self.top_level_entries(code)
       entries = []
       depth = 0
@@ -143,7 +152,7 @@ module Humhive
           return entries if depth.zero?
 
           depth -= 1
-          entries << code[entry_start..index] if char == "}" && depth.zero?
+          entries << (entry_start..index) if char == "}" && depth.zero?
         end
       end
       entries
