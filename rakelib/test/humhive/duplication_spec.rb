@@ -4,42 +4,49 @@ require "json"
 require "stringio"
 
 describe Humhive::Duplication do
-  # A fake git and jscpd. git rev-parse resolves the names in commits,
-  # merge-base answers merge_base, diff answers diff and ls-files untracked
-  # (NUL-separated). jscpd writes report (a list of clones, each
-  # [[path, first, last], [path, first, last]]) as its JSON report, unless
-  # jscpd_fails. Records every command.
+  # A fake git and jscpd, for FakeOpen3 to answer with. git rev-parse
+  # resolves the names in commits, merge-base answers merge_base, diff
+  # answers diff and ls-files untracked (NUL-separated); each git command
+  # also writes git_stderr to stderr. jscpd writes report (a list of clones,
+  # each [[path, first, last], [path, first, last]]) as its JSON report,
+  # unless jscpd_fails. Fails the git subcommands in failing.
   class FakeTools
-    attr_reader :commands
-    attr_accessor :commits, :merge_base, :diff, :untracked, :report, :jscpd_fails, :no_report
+    attr_reader :open3
+    attr_accessor :commits, :merge_base, :diff, :untracked, :report, :jscpd_fails, :no_report, :git_stderr, :failing
 
     def initialize
-      @commands = []
+      @open3 = FakeOpen3.new.on("git") { |call| git(call.command) }.on("jscpd") { |call| jscpd(call.command) }
       @commits = { "origin/main" => "a" * 40, "HEAD" => "c" * 40 }
       @merge_base = "b" * 40
       @diff = ""
       @untracked = []
       @report = []
+      @git_stderr = ""
+      @failing = []
     end
 
-    def call(*command)
-      @commands << command
-      return jscpd(command) if command.first == "jscpd"
+    def commands = open3.commands
 
-      case command[1]
-      when "rev-parse"
+    def git(command)
+      return ["#{command[1]} out\n", 128, "#{command[1]} broke\n"] if failing.include?(command[1])
+
+      if command[1] == "rev-parse"
         sha = commits[command.last.delete_suffix("^{commit}")]
-        sha ? ["#{sha}\n", true] : ["", false]
-      when "merge-base" then ["#{merge_base}\n", true]
-      when "diff" then [diff, true]
-      when "ls-files" then [untracked.map { |path| "#{path}\0" }.join, true]
-      when "hash-object" then ["4b825dc642cb6eb9a060e54bf8d69288fbee4904\n", true]
+        return sha ? ["#{sha}\n", 0, git_stderr] : ["", 1, git_stderr]
       end
+
+      output = case command[1]
+               when "merge-base" then "#{merge_base}\n"
+               when "diff" then diff
+               when "ls-files" then untracked.map { |path| "#{path}\0" }.join
+               when "hash-object" then "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n"
+               end
+      [output, 0, git_stderr]
     end
 
     def jscpd(command)
-      return ["jscpd: boom", false] if jscpd_fails
-      return ["nothing written", true] if no_report
+      return ["jscpd: starting\n", 1, "jscpd: boom\n"] if jscpd_fails
+      return "nothing written" if no_report
 
       duplicates = report.map do |(first, second)|
         { "format" => "go", "lines" => first[2] - first[1] + 1, "tokens" => 99,
@@ -48,7 +55,7 @@ describe Humhive::Duplication do
       end
       output = command[command.index("--output") + 1]
       File.write(File.join(output, "jscpd-report.json"), JSON.generate("duplicates" => duplicates, "statistics" => {}))
-      ["", true]
+      ""
     end
 
     def git_commands = commands.select { |c| c.first == "git" }
@@ -57,7 +64,7 @@ describe Humhive::Duplication do
   let(:tools) { FakeTools.new }
   let(:out) { StringIO.new }
 
-  def check(base: nil) = Humhive::Duplication.new(root: dir, base: base, out: out, run: tools)
+  def check(base: nil) = Humhive::Duplication.new(root: dir, base: base, out: out, open3: tools.open3)
 
   # A diff that edits internal/core/service.go lines 140-165.
   def service_diff
@@ -259,12 +266,47 @@ describe Humhive::Duplication do
       _(tools.git_commands).must_include %w[git ls-files --others --exclude-standard -z]
     end
 
-    it "fails when jscpd fails, with its output" do
+    it "runs every command in the repository, with no input" do
+      check.run
+
+      _(tools.open3.calls.map { |c| [c.method, c.env, c.options] }.uniq).must_equal [
+        [:capture3, nil, { chdir: dir, stdin_data: "" }]
+      ]
+    end
+
+    it "keeps git's stderr out of the output it reads" do
+      tools.diff = service_diff
+      tools.untracked = ["internal/core/copy.go"]
+      tools.git_stderr = "warning: noise\n+++ b/stray.go\n@@ -1 +1 @@\n"
+      duplication = check
+
+      base, = duplication.resolve_base
+      _(base).must_equal "b" * 40
+      _(duplication.changed_lines(base)).must_equal("internal/core/service.go" => [140..165],
+                                                    "internal/core/copy.go" => [1..])
+    end
+
+    it "fails when a git command fails, with its stdout and stderr" do
+      tools.failing << "ls-files"
+
+      error = _ { check.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: git ls-files --others --exclude-standard -z failed:\nls-files out\nls-files broke\n"
+    end
+
+    it "fails when jscpd fails, with its stdout and stderr" do
       tools.jscpd_fails = true
 
       error = _ { check.run }.must_raise Humhive::Error
       _(error.message).must_include "jscpd failed"
-      _(error.message).must_include "jscpd: boom"
+      _(error.message).must_include "jscpd: starting\njscpd: boom\n"
+    end
+
+    it "fails when jscpd can't start, saying why" do
+      tools.open3.on("jscpd") { raise Errno::ENOENT, "jscpd" }
+
+      error = _ { check.run }.must_raise Humhive::Error
+      _(error.message).must_include "jscpd failed (is mise's jscpd installed? `mise install`):\n" \
+                                    "No such file or directory - jscpd"
     end
 
     it "fails when jscpd writes no report" do
