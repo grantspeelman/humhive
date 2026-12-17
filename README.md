@@ -104,6 +104,11 @@ and stops with a message saying so.
 To build humhive, run `rake build`: it builds the Flutter store page and then `bin/humhive` with the
 page built in. A plain `go build` works without Flutter, but its binary has no store page.
 
+`rake e2e` runs the Playwright tests in Chromium and WebKit, and stops early if their browsers aren't installed.
+Install them once with `cd e2e && npm ci && npx playwright install chromium webkit` (on Linux, then
+`npx playwright install-deps chromium webkit` for their system libraries). On a machine without
+WebKit, `rake "e2e[chromium]"` runs the tests in Chromium only.
+
 CI fails a change that adds or extends copied code. To check yours first, run `rake duplication`:
 [jscpd](https://github.com/kucherenko/jscpd) scans the whole tree (settings in `.jscpd.json`) and
 it fails for a clone on a line you added or edited since `origin/main`, uncommitted ones included.

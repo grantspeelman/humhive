@@ -9,16 +9,19 @@
 #      mise.toml pins Playwright at, so both use the same browsers;
 #   2. installs e2e's packages from its package-lock.json (npm ci) when the
 #      pinned version isn't installed;
-#   3. builds bin/humhive-e2e;
-#   4. runs `npx playwright test --trace off` in e2e/, with the binary and a
+#   3. checks the browsers the run needs are installed, and stops with the
+#      command that installs them if not (see check_browsers);
+#   4. builds bin/humhive-e2e;
+#   5. runs `npx playwright test --trace off` in e2e/, with the binary and a
 #      new, empty home directory for its data, removed after. Playwright
 #      starts the binary itself (e2e/playwright.config.ts).
 # The tests run in every project in the config, Chromium (the laptop) and
 # WebKit (the iPhone's Safari), unless projects names some: `rake
 # "e2e[chromium]"` runs Chromium only, for a machine without WebKit (like
-# the sandbox). The browsers aren't installed here: CI installs both with
-# `npx playwright install --with-deps chromium webkit`, and the sandbox has
-# Chromium already.
+# the sandbox). The browsers aren't installed here, only checked: CI
+# installs both with `npx playwright install --with-deps chromium webkit`
+# before rake e2e, the sandbox has Chromium already, and a developer
+# installs them once (README.md, "Developer setup").
 
 require "io/console"
 require "json"
@@ -33,6 +36,13 @@ module Humhive
     PACKAGE = "@playwright/test"
     BINARY = "bin/humhive-e2e"
     INDEX = "internal/storepage/dist/index.html"
+    CONFIG = "e2e/playwright.config.ts"
+    # The project names that are Playwright browsers. Each project in the
+    # config is named after the browser it runs in.
+    BROWSERS = %w[chromium firefox webkit].freeze
+    # The file Playwright writes in a browser's directory once it has
+    # installed it all.
+    MARKER = "INSTALLATION_COMPLETE"
 
     # root is the repository. projects are the Playwright projects to run
     # (all when empty). Every command runs through open3 (Open3, or a fake
@@ -48,6 +58,7 @@ module Humhive
       want = pinned_playwright
       fail! "the store page isn't built (no #{INDEX}); run rake page:build first" unless File.file?(path(INDEX))
       install(want)
+      check_browsers
       @out.puts "e2e: building #{BINARY} with -tags e2e"
       command!({}, "go", "build", "-tags", "e2e", "-o", BINARY, "./cmd/humhive", chdir: @root)
       Dir.mktmpdir("humhive-e2e") do |home|
@@ -70,7 +81,56 @@ module Humhive
       package
     end
 
+    # Stops with the command to run when a browser the run needs isn't
+    # installed. Those are the browsers of the projects given, or of every
+    # project in e2e/playwright.config.ts when none are. For each, `npx
+    # playwright install --dry-run <browser>` lists where Playwright keeps
+    # what it installs for it (under PLAYWRIGHT_BROWSERS_PATH when that's
+    # set), such as Chromium, its headless shell and ffmpeg, and each must
+    # hold Playwright's INSTALLATION_COMPLETE marker. A project that isn't
+    # named after a browser isn't checked (it's said so), and is left to
+    # Playwright.
+    def check_browsers
+      browsers, others = run_projects.partition { |project| BROWSERS.include?(project) }
+      others.each do |project|
+        @out.puts "e2e: project #{project} isn't named after a browser, so its browser isn't checked"
+      end
+      missing = browsers.reject { |browser| installed?(browser) }
+      return if missing.empty?
+
+      list = missing.join(" ")
+      fail! "Playwright's #{missing.join(' and ')} #{missing.one? ? "isn't" : "aren't"} installed; " \
+            "run `cd e2e && npx playwright install #{list}` (on Linux, then `npx playwright install-deps #{list}` " \
+            "for the system libraries #{missing.one? ? 'it needs' : 'they need'})"
+    end
+
+    # The directories in the output of `npx playwright install --dry-run`,
+    # from its "Install location:" lines, but for "<system>" (a browser
+    # installed system-wide, like Chrome's channels).
+    def self.install_locations(output)
+      output.scan(/^[ \t]*Install location:[ \t]*(\S.*?)[ \t]*\r?$/).flatten.reject { |dir| dir.start_with?("<") }
+    end
+
     private
+
+    def run_projects
+      return @projects unless @projects.empty?
+
+      config = path(CONFIG)
+      fail! "no #{CONFIG} to read the projects from" unless File.file?(config)
+      projects = File.read(config).scan(/\{\s*name:\s*['"]([^'"]+)['"]/).flatten
+      fail! "found no projects in #{CONFIG}" if projects.empty?
+      projects
+    end
+
+    def installed?(browser)
+      command = ["npx", "playwright", "install", "--dry-run", browser]
+      output, ok = execute({}, *command, chdir: path("e2e"), capture: true)
+      fail! "checking Playwright's #{browser} is installed: #{command.join(' ')} failed:\n#{output}" unless ok
+      dirs = self.class.install_locations(output)
+      fail! "found no install location for #{browser} in the output of #{command.join(' ')}:\n#{output}" if dirs.empty?
+      dirs.all? { |dir| File.file?(File.join(dir, MARKER)) }
+    end
 
     def install(want)
       installed = path("e2e/node_modules", PACKAGE, "package.json")

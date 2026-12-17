@@ -18,12 +18,39 @@ describe Humhive::E2e do
         home_existed << File.directory?(call.env["HUMHIVE_E2E_HOME"])
         "  ok 1 [chromium] apps.spec.ts\n"
       end
+      .on("npx", "playwright", "install", "--dry-run") { |call| dry_run(call.command.last) }
   end
   let(:e2e) { Humhive::E2e.new(root: dir, out: out, open3: open3) }
 
   def pin(mise: "1.63.0", package: "1.63.0")
     write("mise.toml", %([tools]\ngo = "1.27.4"\n"npm:playwright" = "#{mise}"\n))
     write("e2e/package.json", JSON.generate("devDependencies" => { "@playwright/test" => package }))
+  end
+
+  # Where the dry run says each browser's parts go, under dir/browsers.
+  def locations(browser)
+    parts = { "chromium" => %w[chromium-1243 ffmpeg-1011 chromium_headless_shell-1243],
+              "webkit" => %w[webkit-2359 ffmpeg-1011] }.fetch(browser)
+    parts.map { |part| File.join(dir, "browsers", part) }
+  end
+
+  # Output like Playwright 1.63's `npx playwright install --dry-run browser`.
+  def dry_run(browser)
+    locations(browser).map do |location|
+      "Some Browser 1.0 (playwright #{File.basename(location)})\n" \
+        "  Install location:    #{location}\n" \
+        "  Download url:        https://cdn.playwright.dev/builds/#{File.basename(location)}.zip\n\n"
+    end.join
+  end
+
+  # Installs just browsers' parts as Playwright does, but for the ones in
+  # except.
+  def browsers_installed(*browsers, except: [])
+    FileUtils.rm_rf(File.join(dir, "browsers"))
+    browsers.flat_map { |browser| locations(browser) }.each do |location|
+      FileUtils.mkdir_p(location)
+      File.write(File.join(location, "INSTALLATION_COMPLETE"), "") unless except.include?(File.basename(location))
+    end
   end
 
   def installed(version)
@@ -33,17 +60,28 @@ describe Humhive::E2e do
   before do
     pin
     write("internal/storepage/dist/index.html", "<html>")
+    write("e2e/playwright.config.ts", <<~TS)
+      export default defineConfig({
+        projects: [
+          { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+          { name: 'webkit', use: { ...devices['iPhone 15'] }, testIgnore: 'login.spec.ts' },
+        ],
+      });
+    TS
+    browsers_installed("chromium", "webkit")
   end
 
-  it "installs the packages, builds the e2e binary and runs Playwright with it and a fresh home" do
+  it "installs the packages, checks the browsers, builds the e2e binary and runs Playwright with it and a fresh home" do
     e2e.run
 
     _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
       [:capture2e, %w[npm ci --ignore-scripts --no-audit --no-fund], { chdir: File.join(dir, "e2e") }],
+      [:capture2e, %w[npx playwright install --dry-run chromium], { chdir: File.join(dir, "e2e") }],
+      [:capture2e, %w[npx playwright install --dry-run webkit], { chdir: File.join(dir, "e2e") }],
       [:capture2e, %w[go build -tags e2e -o bin/humhive-e2e ./cmd/humhive], { chdir: dir }],
       [:popen2e, %w[npx playwright test --trace off], { chdir: File.join(dir, "e2e") }]
     ]
-    _(open3.calls.first(2).map(&:env)).must_equal [{}, {}]
+    _(open3.calls.first(4).map(&:env)).must_equal [{}, {}, {}, {}]
     playwright = open3.calls.last
     _(playwright.env["HUMHIVE_E2E_BIN"]).must_equal File.join(dir, "bin/humhive-e2e")
     _(home_existed).must_equal [true]
@@ -68,7 +106,7 @@ describe Humhive::E2e do
 
     e2e.run
 
-    _(open3.commands.map(&:first)).must_equal %w[go npx]
+    _(open3.commands.map(&:first)).must_equal %w[npx npx go npx]
   end
 
   it "reinstalls another version" do
@@ -112,7 +150,7 @@ describe Humhive::E2e do
 
   it "fails when Playwright fails" do
     installed("1.63.0")
-    open3.on("npx", output: "  1 failed\n", status: 1)
+    open3.on("npx", "playwright", "test", output: "  1 failed\n", status: 1)
 
     error = _ { e2e.run }.must_raise Humhive::Error
     # Its output went to out as it ran, so the message doesn't repeat it.
@@ -123,10 +161,117 @@ describe Humhive::E2e do
 
   it "fails when Playwright can't be started" do
     installed("1.63.0")
-    open3.on("npx") { raise Errno::ENOENT, "npx" }
+    open3.on("npx", "playwright", "test") { raise Errno::ENOENT, "npx" }
 
     error = _ { e2e.run }.must_raise Humhive::Error
     _(error.message).must_equal "FAIL: npx playwright test --trace off failed"
+  end
+
+  describe "checking the browsers" do
+    before { installed("1.63.0") }
+
+    it "stops before building when one is missing, naming it and the command that installs it" do
+      browsers_installed("chromium", "webkit", except: %w[webkit-2359])
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: Playwright's webkit isn't installed; run `cd e2e && npx playwright install " \
+                                  "webkit` (on Linux, then `npx playwright install-deps webkit` for the system " \
+                                  "libraries it needs)"
+      _(open3.commands.map(&:first)).must_equal %w[npx npx]
+    end
+
+    it "counts a browser as missing when any part the dry run lists is, like the headless shell" do
+      browsers_installed("chromium", "webkit", except: %w[chromium_headless_shell-1243])
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_include "Playwright's chromium isn't installed"
+    end
+
+    it "counts a directory without Playwright's marker as missing, and names every missing browser" do
+      FileUtils.rm_r(File.join(dir, "browsers"))
+      FileUtils.mkdir_p(locations("chromium") + locations("webkit"))
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_include "Playwright's chromium and webkit aren't installed; " \
+                                    "run `cd e2e && npx playwright install chromium webkit`"
+      _(error.message).must_include "`npx playwright install-deps chromium webkit` for the system libraries they need"
+    end
+
+    it "checks only the projects it's given" do
+      browsers_installed("chromium", "webkit", except: %w[webkit-2359])
+
+      Humhive::E2e.new(root: dir, projects: %w[chromium], out: out, open3: open3).run
+
+      _(open3.commands.first).must_equal %w[npx playwright install --dry-run chromium]
+      _(open3.commands.map(&:first)).must_equal %w[npx go npx]
+    end
+
+    it "says it doesn't check a project that isn't named after a browser" do
+      Humhive::E2e.new(root: dir, projects: %w[iphone], out: out, open3: open3).run
+
+      _(open3.commands.map(&:first)).must_equal %w[go npx]
+      _(out.string).must_include "e2e: project iphone isn't named after a browser, so its browser isn't checked\n"
+    end
+
+    it "fails clearly when the dry run fails, with its output" do
+      open3.on("npx", "playwright", "install", output: "Error: Invalid installation targets", status: 1)
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: checking Playwright's chromium is installed: npx playwright install " \
+                                  "--dry-run chromium failed:\nError: Invalid installation targets"
+    end
+
+    it "fails clearly when the dry run lists no install location" do
+      open3.on("npx", "playwright", "install", output: "something else\n")
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_include "found no install location for chromium in the output of " \
+                                    "npx playwright install --dry-run chromium:\nsomething else"
+    end
+
+    it "fails when the config has no projects to check" do
+      write("e2e/playwright.config.ts", "export default defineConfig({});\n")
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: found no projects in e2e/playwright.config.ts"
+    end
+
+    it "reads the projects from the repository's real config" do
+      write("e2e/playwright.config.ts", File.read(File.expand_path("../../../e2e/playwright.config.ts", __dir__)))
+
+      e2e.run
+
+      _(open3.commands.first(2)).must_equal [%w[npx playwright install --dry-run chromium],
+                                             %w[npx playwright install --dry-run webkit]]
+    end
+  end
+
+  describe ".install_locations" do
+    it "reads the directories from Playwright 1.63's dry run, skipping <system> ones" do
+      output = <<~OUT
+        Chrome for Testing 153.0.8010.12 (playwright chromium v1243)
+          Install location:    /opt/pw-browsers/chromium-1243
+          Download url:        https://cdn.playwright.dev/builds/cft/153.0.8010.12/linux64/chrome-linux64.zip
+
+        FFmpeg (playwright ffmpeg v1011)
+          Install location:    /opt/pw-browsers/ffmpeg-1011
+          Download url:        https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip
+          Download fallback 1: https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip
+
+        Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243)
+          Install location:    /home/a user/.cache/ms-playwright/chromium_headless_shell-1243\r
+          Download url:        https://cdn.playwright.dev/builds/cft/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip
+
+        Google Chrome (playwright chrome)
+          Install location:    <system>
+      OUT
+
+      _(Humhive::E2e.install_locations(output)).must_equal [
+        "/opt/pw-browsers/chromium-1243",
+        "/opt/pw-browsers/ffmpeg-1011",
+        "/home/a user/.cache/ms-playwright/chromium_headless_shell-1243"
+      ]
+    end
   end
 
   describe "on a terminal" do
