@@ -116,11 +116,14 @@ capabilities:
           user: "0"
           description: Install system libraries for Node and Chromium
       startup:
-        # Every start, alongside the agent (it doesn't wait for this), as
-        # the agent user. The script is idempotent and keyed on lockfile
-        # hashes, so a start with nothing changed costs a few seconds. Its
-        # output is in /var/log/sbx-kit-startup.log.
+        # Every start, as the agent user. background: true makes sbx start
+        # the agent (and, we expect, sbx exec after a stop) without waiting
+        # for it; without it, a fresh sandbox's first install outlasts sbx's
+        # start timeout and fails with a 504. The script is idempotent and
+        # keyed on lockfile hashes, so a start with nothing changed costs a
+        # few seconds. Its output is in /var/log/sbx-kit-startup.log.
         - command: /usr/local/libexec/sbx-humhive/setup.sh
+          background: true
           env: [WORKSPACE_DIR]
           description: Install agent-apropos, Flutter, Go, jscpd, lefthook, Node, Playwright and Ruby through mise, the Go modules, the Dart packages, and Chromium from the image
 

@@ -182,6 +182,17 @@ have checked out, so commit anything you want it to see first. The first
 create takes a while (agent image pull, kit build); later starts take
 seconds. Built-in agents start with their own permission-skipping defaults.
 
+**Locked keyring over SSH (Linux):** sbx reads its Docker login from the
+desktop keyring. If the keyring is locked and you're not at the desktop, sbx
+hangs or fails with `failed to get property
+org.freedesktop.Secret.Service.Collections: context deadline exceeded`.
+`start.sh` checks for this first and prints how to unlock it;
+`SBX_KEYRING_CHECK=no` skips the check.
+
+If `start.sh` seems stuck, `--verbose` shows each sbx command, its debug log
+and how long it has waited. The debug log may hold private details, so check
+it before sharing.
+
 On the first create, sbx asks you to approve the kits' requests: the
 `github` credential (for `api.github.com` and `github.com`) and sharing your
 git identity (see below; whether sbx asks for that one isn't confirmed).
@@ -189,7 +200,7 @@ Approve them, or
 git push, `gh` and commit attribution won't work.
 
 `setup.sh` runs alongside the agent, so dependencies may still be installing
-for the first minute. Its log:
+for the first few minutes. Its log:
 `sbx exec humhive cat /var/log/sbx-kit-startup.log`. Check the environment:
 
 ```console
