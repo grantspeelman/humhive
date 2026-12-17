@@ -14,6 +14,10 @@
 # was created. --reset recreates the sandbox, saving the agent's unpushed
 # branches as local branches first.
 #
+# On Linux it first checks the desktop keyring sbx keeps its Docker login
+# in, and stops with the fix if it's locked over SSH or doesn't answer,
+# rather than letting sbx wait on a prompt nobody can see.
+#
 # Runs on the host. It never changes host-wide sbx settings or policy.
 #
 # Environment:
@@ -61,7 +65,7 @@ agent_args=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --reset) reset=yes; shift ;;
-        -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --) shift; agent_args=("$@"); break ;;
         -*) die "unknown option $1 (try --help)" ;;
         *)
@@ -207,6 +211,7 @@ n="$(git stash list | wc -l | tr -d " ")"
 
 save_work() {
     local remote="sandbox-$name" ref branch keep report lost
+    say "starting $name to save its work (if its setup hasn't finished, this can take several minutes with no output)"
     sbx exec "$name" true >/dev/null || die "couldn't start $name to save its work; not removing it"
     if ! report="$(sbx exec "$name" sh -c "$inspect_sandbox" 2>/dev/null)"; then
         report="LOST: couldn't check $name for unsaved work"
@@ -234,6 +239,53 @@ save_work() {
         confirm "Remove $name anyway?" || die "not removing $name"
     fi
 }
+
+# sbx keeps its Docker login in the desktop keyring (the freedesktop Secret
+# Service) on Linux. With the keyring locked, sbx waits on an unlock prompt
+# that never shows over SSH, and start.sh would sit silent. Check first, with
+# a timeout; anything else (no keyring, another credential store) is left to
+# sbx.
+keyring_locked() {
+    local obj out rc
+    for obj in aliases/default collection/login; do
+        rc=0
+        out="$(timeout 5 busctl --user call org.freedesktop.secrets \
+            "/org/freedesktop/secrets/$obj" org.freedesktop.DBus.Properties \
+            Get ss org.freedesktop.Secret.Collection Locked 2>/dev/null)" || rc=$?
+        [ "$rc" -eq 124 ] && { echo timeout; return; }
+        [ "$rc" -eq 0 ] || continue
+        case "$out" in
+            "v b true") echo locked ;;
+            *) echo unlocked ;;
+        esac
+        return
+    done
+    echo unknown
+}
+
+check_keyring() {
+    [ "$(uname -s)" = Linux ] || return 0
+    command -v busctl >/dev/null 2>&1 || return 0
+    command -v timeout >/dev/null 2>&1 || return 0
+    case "$(keyring_locked)" in
+        timeout)
+            die "the desktop keyring (Secret Service on D-Bus) didn't answer within 5 seconds,
+  so sbx would hang waiting for its Docker login. Restart it with
+    gnome-keyring-daemon --replace --components=secrets
+  or log in to the desktop, then run start.sh again." ;;
+        locked)
+            if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
+                die "the desktop keyring is locked, and sbx keeps its Docker login there.
+  Over SSH, sbx would wait on an unlock prompt nobody can see. Unlock it with
+  your login password (read without echo, and kept out of history):
+    read -rs KP && printf '%s' \"\$KP\" | gnome-keyring-daemon --replace --unlock --components=secrets && unset KP
+  then run start.sh again."
+            fi
+            say "the desktop keyring is locked; the desktop will ask you to unlock it" ;;
+    esac
+}
+
+check_keyring
 
 if [ "$reset" = no ] && exists && [ -f "$hash_file" ] && [ "$(kit_hash)" != "$(cat "$hash_file")" ]; then
     say "the kits under .sandbox/ changed since $name was created; it still runs the old ones"

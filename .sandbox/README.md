@@ -180,6 +180,25 @@ have checked out, so commit anything you want it to see first. The first
 create takes a while (agent image pull, kit build); later starts take
 seconds. Built-in agents start with their own permission-skipping defaults.
 
+On Linux, sbx keeps its Docker login in the desktop keyring (GNOME Keyring,
+through the Secret Service on D-Bus). If you're on the host over SSH and the
+login keyring is locked, sbx waits on an unlock prompt only the desktop can
+show: `sbx` commands fail with `docker login service unavailable: ... failed
+to get property org.freedesktop.Secret.Service.Collections: context deadline
+exceeded`, or just sit silent. start.sh checks for this before it runs sbx
+and stops with the fix. To check by hand (`v b true` means locked):
+
+```console
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.DBus.Properties Get ss org.freedesktop.Secret.Collection Locked
+```
+
+To unlock it over SSH, run this and type your login password (it isn't
+shown, and stays out of history):
+
+```console
+read -rs KP && printf '%s' "$KP" | gnome-keyring-daemon --replace --unlock --components=secrets && unset KP
+```
+
 On the first create, sbx asks you to approve the kits' requests: the
 `github` credential (for `api.github.com` and `github.com`) and sharing your
 git identity (see below; whether sbx asks for that one isn't confirmed).
