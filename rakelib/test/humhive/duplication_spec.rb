@@ -105,7 +105,7 @@ describe Humhive::Duplication do
         -
       DIFF
 
-      _(Humhive::Duplication.changed_lines(diff)).must_equal("a.go" => [3..3, 11..13], "new.go" => [1..2])
+      _(Humhive::Duplication.changed_lines(diff)).must_equal("a.go" => [3..3, 11..13, 21..22], "new.go" => [1..2])
     end
 
     it "doesn't take an added line that looks like a header for one" do
@@ -121,8 +121,9 @@ describe Humhive::Duplication do
       _(Humhive::Duplication.changed_lines(diff)).must_equal("a.txt" => [2..3])
     end
 
-    it "reads a renamed file under its new name, and a quoted path" do
-      diff = <<~'DIFF'
+    # git ends a path with a space with a tab, quoted or not (<TAB> here).
+    it "reads a renamed file under its new name, a quoted path and one with a space" do
+      diff = <<~'DIFF'.gsub("<TAB>", "\t")
         diff --git a/old.go b/new.go
         similarity index 90%
         rename from old.go
@@ -132,13 +133,33 @@ describe Humhive::Duplication do
         @@ -5 +5 @@
         +x
         diff --git "a/caf\303\251 \"x\".go" "b/caf\303\251 \"x\".go"
-        --- "a/caf\303\251 \"x\".go"
-        +++ "b/caf\303\251 \"x\".go"
+        --- "a/caf\303\251 \"x\".go"<TAB>
+        +++ "b/caf\303\251 \"x\".go"<TAB>
         @@ -1 +1 @@
         +y
+        diff --git a/x y.go b/x y.go
+        --- a/x y.go<TAB>
+        +++ b/x y.go<TAB>
+        @@ -2 +2 @@
+        +z
       DIFF
 
-      _(Humhive::Duplication.changed_lines(diff)).must_equal("new.go" => [5..5], "café \"x\".go" => [1..1])
+      _(Humhive::Duplication.changed_lines(diff)).must_equal("new.go" => [5..5], "café \"x\".go" => [1..1],
+                                                             "x y.go" => [2..2])
+    end
+
+    it "counts the two lines that meet where lines were only deleted" do
+      diff = <<~DIFF
+        diff --git a/a.go b/a.go
+        --- a/a.go
+        +++ b/a.go
+        @@ -1 +0,0 @@
+        -top
+        @@ -8 +7,0 @@
+        -the one line that differed
+      DIFF
+
+      _(Humhive::Duplication.changed_lines(diff)).must_equal("a.go" => [1..1, 7..8])
     end
 
     it "reads lines that aren't UTF-8" do
@@ -234,7 +255,7 @@ describe Humhive::Duplication do
       check.run
 
       _(tools.git_commands).must_include ["git", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-                                          "--find-renames", "b" * 40, "--"]
+                                          "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "b" * 40, "--"]
       _(tools.git_commands).must_include %w[git ls-files --others --exclude-standard -z]
     end
 
@@ -317,6 +338,8 @@ describe Humhive::Duplication do
       write("new.txt", "n\n")
       write(".gitignore", "ignored.txt\n")
       write("ignored.txt", "i\n")
+      # A setting that changes the b/ prefix of a plain git diff (to w/ here).
+      git("config", "diff.mnemonicPrefix", "true")
       duplication = Humhive::Duplication.new(root: dir, out: out)
 
       base, = duplication.resolve_base

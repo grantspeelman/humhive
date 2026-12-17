@@ -6,10 +6,11 @@
 # in any other (like secret-scan.yml).
 #
 # The change is given by its base commit (DUP_BASE), diffed against the
-# checkout: a pull request's base commit (the checkout is GitHub's merge
-# commit, so that's the PR as it would merge), a push's `before` (all zeros
-# when the push created the branch, which the task takes as the pushed
-# commit's parent), and a merge queue's base_sha. The task diffs from the
+# checkout: for a pull request HEAD^1, the first parent of GitHub's merge
+# commit that is checked out (so that's exactly the PR as it would merge;
+# the event's base.sha can be older if the base branch moved), a push's
+# `before` (all zeros when the push created the branch, which the task takes
+# as the pushed commit's parent), and a merge queue's base_sha. The task diffs from the
 # merge-base of the base and HEAD.
 name: duplication
 
@@ -28,7 +29,7 @@ jobs:
       # mise only reads a config it has been told to trust.
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
       DUP_BASE: >-
-        ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
+        ${{ github.event_name == 'pull_request' && 'HEAD^1'
         || github.event_name == 'merge_group' && github.event.merge_group.base_sha
         || github.event.before }}
     steps:

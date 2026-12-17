@@ -4,7 +4,6 @@
     "**/*.lock",
     "**/go.sum",
     "**/package-lock.json",
-    "**/aube-lock.yaml",
     "**/.mise/locks/**",
     "**/internal/gql/generated/**",
     "**/*.graphql.dart",

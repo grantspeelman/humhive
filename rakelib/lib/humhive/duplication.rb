@@ -11,12 +11,13 @@
 # merge-base of HEAD and the commit given (the task's argument or DUP_BASE),
 # or of HEAD and origin/main (else main) when none is given, so locally it's
 # what your branch changes. ci.yml's duplication job (duplication.yml) gives
-# the base for each event: a pull request's base commit (the checkout is the
-# merge commit, so the change is the PR as merged), a push's `before` and a
-# merge queue's base_sha. A base of all zeros, which GitHub sends for a push
+# the base for each event: for a pull request HEAD^1, the first parent of
+# GitHub's merge commit that is checked out (so the change is exactly the PR
+# as it would merge), a push's `before` and a merge queue's base_sha. A base of all zeros, which GitHub sends for a push
 # that creates the branch, stands for HEAD's parent, or for nothing (every
-# line counts as changed) when HEAD has none. Lines the change only deletes
-# count as nothing.
+# line counts as changed) when HEAD has none. Where the change only deletes
+# lines, the two lines that now meet count as changed, as the deletion can
+# join two blocks into one copy.
 #
 # What jscpd scans and leaves out is in .jscpd.json at the repository root,
 # so a hand run (`jscpd .`) sees the same: generated code (gqlgen's
@@ -96,7 +97,7 @@ module Humhive
     # each file, an endless range for a whole untracked file.
     def changed_lines(base)
       changes = self.class.changed_lines(git!("diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-                                              "--find-renames", base, "--"))
+                                              "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", base, "--"))
       untracked = git!("ls-files", "--others", "--exclude-standard", "-z").dup.force_encoding(Encoding::UTF_8)
       untracked.split("\0").reject(&:empty?).each do |path|
         changes[path] = [1..]
@@ -116,8 +117,9 @@ module Humhive
     end
 
     # The added or edited lines in `git diff --unified=0` output, by the
-    # file's path after the change. A hunk's "+start,count" gives them;
-    # count 0 (lines only deleted) adds none.
+    # file's path after the change. A hunk's "+start,count" gives them; for
+    # count 0 (lines only deleted after line start) it's the two lines that
+    # now meet there, start and start+1 (just line 1 at the top of the file).
     # The diff is read as bytes, as edited lines needn't be valid UTF-8; the
     # paths are UTF-8, as in jscpd's report.
     def self.changed_lines(diff)
@@ -129,13 +131,18 @@ module Humhive
           header = true
           path = nil
         elsif header && line.start_with?("+++ ")
-          target = line.delete_prefix("+++ ")
+          # git ends the line with a tab when the path has a space.
+          target = line.delete_prefix("+++ ").delete_suffix("\t")
           path = target == "/dev/null" ? nil : unquote(target).force_encoding(Encoding::UTF_8).delete_prefix("b/")
         elsif (hunk = line.match(HUNK))
           header = false
           first = hunk[1].to_i
           count = (hunk[2] || "1").to_i
-          (changes[path] ||= []) << (first..(first + count - 1)) if path && count.positive?
+          next unless path
+
+          # Lines only deleted after line `first`: the lines either side
+          # now meet, which can join two blocks into one copy.
+          (changes[path] ||= []) << (count.positive? ? first..(first + count - 1) : [first, 1].max..(first + 1))
         end
       end
       changes

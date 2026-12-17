@@ -1,7 +1,8 @@
 # The one workflow that runs on pushes to main, on pull requests and in a merge
 # queue. It calls the other workflows (sbx-ci.yml, tooling.yml, go.yml,
 # flutter.yml, e2e.yml, secret-scan.yml, conventions.yml, duplication.yml),
-# which only run when called from here, and ends with the `ci` job, which passes only if every other job did.
+# which only run when called from here, and ends with the `ci` job, which
+# passes only if every other job did.
 # Make `ci` the ruleset's one required status check.
 #
 # It has no path filters, so `ci` always reports: a path-filtered workflow that
@@ -208,8 +209,8 @@ jobs:
       # tooling, go, flutter and e2e may also be skipped (their paths didn't
       # change). changes, secret-scan, conventions and duplication always
       # run, so they must succeed; a failed, cancelled or missing result
-      # anywhere fails the gate. If changes fails, sbx, tooling, go, flutter and e2e are skipped,
-      # but the gate still fails on changes.
+      # anywhere fails the gate. If changes fails, sbx, tooling, go, flutter
+      # and e2e are skipped, but the gate still fails on changes.
       - name: Require every needed job to have succeeded
         run: |
           {
