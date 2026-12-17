@@ -12,10 +12,10 @@
 #
 # The staged files come from git (`git diff --cached --name-only`), with
 # renames split into a deletion and an addition, so a file moved out of a
-# package counts for both packages. Paths go leaves out are skipped: spikes/
-# (its own modules), and directories named testdata or starting with "." or
-# "_". A Go file at the repository root is package ".". The directories left
-# are then asked of `go list -e`, and only those with Go files or test files
+# package counts for both packages. Paths go leaves out are skipped:
+# directories named testdata or starting with "." or "_". A Go file at the
+# repository root is package ".". The directories left are then asked of
+# `go list -e`, and only those with Go files or test files
 # in the plain build are tested: a directory whose last Go file was deleted,
 # or that has only files go ignores (_x.go, .x.go) or only files for another
 # build (//go:build e2e), has nothing to test, and go test would fail on it.
@@ -70,8 +70,6 @@ module Humhive
     # Whether go leaves path out of the root module's packages.
     def self.ignored?(path)
       parts = path.split("/")
-      return true if parts.first == "spikes"
-
       parts[0...-1].any? { |part| part == "testdata" || part.start_with?(".", "_") }
     end
 

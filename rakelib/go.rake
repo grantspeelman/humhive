@@ -1,5 +1,5 @@
-# Checks for the Go module at the repository root (not the spikes, which are
-# their own modules). The checks are in lib/humhive/.
+# Checks for the Go module at the repository root. The checks are in
+# lib/humhive/.
 
 require_relative "lib/humhive/error"
 require_relative "lib/humhive/go_cover"

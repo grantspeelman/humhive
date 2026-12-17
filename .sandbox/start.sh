@@ -31,8 +31,7 @@ repo_id=grantspeelman/humhive
 
 # Ports dev servers listen on inside the sandbox, published to an
 # OS-assigned port on the host's 127.0.0.1 (see .sandbox/README.md).
-# None: no dev servers are opened from the host. The spike server in
-# spikes/packaging is a test rig the Playwright scripts drive inside the sandbox.
+# None: no dev servers are opened from the host.
 publish_ports=()
 
 # Agents whose own kit already declares a github credential (checked

@@ -195,19 +195,12 @@ module Humhive
       end
       pass "go tool gobco and go tool gqlgen run offline"
 
-      # The packaging spike's Go server vets and builds (it has no dependencies).
-      spike = "spikes/packaging"
-      unless system("go", "vet", "./...", chdir: spike) && system("go", "build", "-o", File::NULL, ".", chdir: spike)
-        fail! "spikes/packaging doesn't vet and build"
-      end
-      pass "spikes/packaging vets and builds"
-
       hook = ".git/hooks/pre-commit"
       fail! "lefthook's git hooks aren't installed" unless File.executable?(hook) && File.read(hook).include?("lefthook")
       pass "git hooks installed"
     end
 
-    # Playwright from the overlay, as the spike scripts load it, and its Chromium.
+    # Playwright from the overlay, as `require('playwright')` loads it, and its Chromium.
     def check_playwright(want)
       got, status = Open3.capture2("node", "-p", "require('playwright/package.json').version")
       fail! "require('playwright') doesn't resolve" unless status.success?

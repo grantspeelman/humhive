@@ -86,7 +86,7 @@ As of 16 Dec 2026.
   - Depends on: S2
 - [ ] **Spike S4: per-app names** (timebox: one day)
   - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
-  - Output: a written finding in `docs/spikes/results/` and a decision recorded here; no code kept.
+  - Output: a written finding in [`docs/spike-findings.md`](../docs/spike-findings.md) and a decision recorded here; no code kept.
   - Depends on: none (can run alongside S1–S3)
   - Unblocks: S5
 - [ ] **S5: Each app on its own origin**
