@@ -27,9 +27,10 @@ describe Humhive::E2e do
     write("e2e/package.json", JSON.generate("devDependencies" => { "@playwright/test" => package }))
   end
 
-  # Where the dry run says each browser's parts go, under dir/browsers.
+  # Where the --only-shell dry run says each browser's parts go, under
+  # dir/browsers: for Chromium its headless shell, not the full browser.
   def locations(browser)
-    parts = { "chromium" => %w[chromium-1243 ffmpeg-1011 chromium_headless_shell-1243],
+    parts = { "chromium" => %w[chromium_headless_shell-1243 ffmpeg-1011],
               "webkit" => %w[webkit-2359 ffmpeg-1011] }.fetch(browser)
     parts.map { |part| File.join(dir, "browsers", part) }
   end
@@ -76,8 +77,8 @@ describe Humhive::E2e do
 
     _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
       [:capture2e, %w[npm ci --ignore-scripts --no-audit --no-fund], { chdir: File.join(dir, "e2e") }],
-      [:capture2e, %w[npx playwright install --dry-run chromium], { chdir: File.join(dir, "e2e") }],
-      [:capture2e, %w[npx playwright install --dry-run webkit], { chdir: File.join(dir, "e2e") }],
+      [:capture2e, %w[npx playwright install --dry-run --only-shell chromium], { chdir: File.join(dir, "e2e") }],
+      [:capture2e, %w[npx playwright install --dry-run --only-shell webkit], { chdir: File.join(dir, "e2e") }],
       [:capture2e, %w[go build -tags e2e -o bin/humhive-e2e ./cmd/humhive], { chdir: dir }],
       [:popen2e, %w[npx playwright test --trace off], { chdir: File.join(dir, "e2e") }]
     ]
@@ -187,6 +188,27 @@ describe Humhive::E2e do
       _(error.message).must_include "Playwright's chromium isn't installed"
     end
 
+    it "passes without the full Chromium, which headless runs don't use, and without ffmpeg" do
+      browsers_installed("chromium", "webkit", except: %w[ffmpeg-1011])
+
+      e2e.run
+
+      _(File.exist?(File.join(dir, "browsers/chromium-1243"))).must_equal false
+      _(out.string).must_include "e2e: passed"
+    end
+
+    it "names three or more missing browsers as a list" do
+      write("e2e/playwright.config.ts", "projects: [{ name: 'chromium' }, { name: 'firefox' }, { name: 'webkit' }]")
+      open3.on("npx", "playwright", "install", "--dry-run") do |call|
+        browser = call.command.last
+        "Browser (playwright #{browser})\n  Install location:    #{File.join(dir, 'none', browser)}\n"
+      end
+
+      error = _ { e2e.run }.must_raise Humhive::Error
+      _(error.message).must_include "Playwright's chromium, firefox and webkit aren't installed; " \
+                                    "run `cd e2e && npx playwright install chromium firefox webkit`"
+    end
+
     it "counts a directory without Playwright's marker as missing, and names every missing browser" do
       FileUtils.rm_r(File.join(dir, "browsers"))
       FileUtils.mkdir_p(locations("chromium") + locations("webkit"))
@@ -202,7 +224,7 @@ describe Humhive::E2e do
 
       Humhive::E2e.new(root: dir, projects: %w[chromium], out: out, open3: open3).run
 
-      _(open3.commands.first).must_equal %w[npx playwright install --dry-run chromium]
+      _(open3.commands.first).must_equal %w[npx playwright install --dry-run --only-shell chromium]
       _(open3.commands.map(&:first)).must_equal %w[npx go npx]
     end
 
@@ -218,7 +240,7 @@ describe Humhive::E2e do
 
       error = _ { e2e.run }.must_raise Humhive::Error
       _(error.message).must_equal "FAIL: checking Playwright's chromium is installed: npx playwright install " \
-                                  "--dry-run chromium failed:\nError: Invalid installation targets"
+                                  "--dry-run --only-shell chromium failed:\nError: Invalid installation targets"
     end
 
     it "fails clearly when the dry run lists no install location" do
@@ -226,7 +248,7 @@ describe Humhive::E2e do
 
       error = _ { e2e.run }.must_raise Humhive::Error
       _(error.message).must_include "found no install location for chromium in the output of " \
-                                    "npx playwright install --dry-run chromium:\nsomething else"
+                                    "npx playwright install --dry-run --only-shell chromium:\nsomething else"
     end
 
     it "fails when the config has no projects to check" do
@@ -241,13 +263,40 @@ describe Humhive::E2e do
 
       e2e.run
 
-      _(open3.commands.first(2)).must_equal [%w[npx playwright install --dry-run chromium],
-                                             %w[npx playwright install --dry-run webkit]]
+      _(open3.commands.first(2)).must_equal [%w[npx playwright install --dry-run --only-shell chromium],
+                                             %w[npx playwright install --dry-run --only-shell webkit]]
+    end
+  end
+
+  describe ".project_names" do
+    it "reads only the projects' names, wherever name is, leaving out comments and webServer's names" do
+      config = <<~TS
+        export default defineConfig({
+          use: { baseURL: 'https://example.com/a//b' }, // name: 'nope'
+          projects: [
+            { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+            // { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+            /* { name: 'edge' }, */
+            { use: { ...devices['iPhone 15'] }, testIgnore: ['login.spec.ts'], name: "webkit" },
+            {
+              testMatch: /a\/\/b/,
+              name: 'mobile',
+            },
+          ],
+          webServer: [{ name: 'store', command: 'humhive serve' }],
+        });
+      TS
+
+      _(Humhive::E2e.project_names(config)).must_equal %w[chromium webkit mobile]
+    end
+
+    it "finds none without a projects array" do
+      _(Humhive::E2e.project_names("export default defineConfig({ webServer: [{ name: 'store' }] });")).must_equal []
     end
   end
 
   describe ".install_locations" do
-    it "reads the directories from Playwright 1.63's dry run, skipping <system> ones" do
+    it "reads the directories from Playwright 1.63's dry run, skipping <system> and ffmpeg ones" do
       output = <<~OUT
         Chrome for Testing 153.0.8010.12 (playwright chromium v1243)
           Install location:    /opt/pw-browsers/chromium-1243
@@ -268,7 +317,6 @@ describe Humhive::E2e do
 
       _(Humhive::E2e.install_locations(output)).must_equal [
         "/opt/pw-browsers/chromium-1243",
-        "/opt/pw-browsers/ffmpeg-1011",
         "/home/a user/.cache/ms-playwright/chromium_headless_shell-1243"
       ]
     end

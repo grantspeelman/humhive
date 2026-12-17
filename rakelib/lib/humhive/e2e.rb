@@ -84,12 +84,13 @@ module Humhive
     # Stops with the command to run when a browser the run needs isn't
     # installed. Those are the browsers of the projects given, or of every
     # project in e2e/playwright.config.ts when none are. For each, `npx
-    # playwright install --dry-run <browser>` lists where Playwright keeps
-    # what it installs for it (under PLAYWRIGHT_BROWSERS_PATH when that's
-    # set), such as Chromium, its headless shell and ffmpeg, and each must
-    # hold Playwright's INSTALLATION_COMPLETE marker. A project that isn't
-    # named after a browser isn't checked (it's said so), and is left to
-    # Playwright.
+    # playwright install --dry-run --only-shell <browser>` lists where
+    # Playwright keeps what a headless run of it uses (under
+    # PLAYWRIGHT_BROWSERS_PATH when that's set): for Chromium only its
+    # headless shell, not the full browser, so a Chromium installed with
+    # --only-shell passes. Each must hold Playwright's INSTALLATION_COMPLETE
+    # marker. A project that isn't named after a browser isn't checked (it's
+    # said so), and is left to Playwright.
     def check_browsers
       browsers, others = run_projects.partition { |project| BROWSERS.include?(project) }
       others.each do |project|
@@ -99,17 +100,55 @@ module Humhive
       return if missing.empty?
 
       list = missing.join(" ")
-      fail! "Playwright's #{missing.join(' and ')} #{missing.one? ? "isn't" : "aren't"} installed; " \
+      fail! "Playwright's #{sentence(missing)} #{missing.one? ? "isn't" : "aren't"} installed; " \
             "run `cd e2e && npx playwright install #{list}` (on Linux, then `npx playwright install-deps #{list}` " \
             "for the system libraries #{missing.one? ? 'it needs' : 'they need'})"
     end
 
     # The directories in the output of `npx playwright install --dry-run`,
     # from its "Install location:" lines, but for "<system>" (a browser
-    # installed system-wide, like Chrome's channels).
+    # installed system-wide, like Chrome's channels) and ffmpeg's: Playwright
+    # only needs ffmpeg to record video, and e2e/playwright.config.ts records
+    # none.
     def self.install_locations(output)
-      output.scan(/^[ \t]*Install location:[ \t]*(\S.*?)[ \t]*\r?$/).flatten.reject { |dir| dir.start_with?("<") }
+      output.scan(/^[ \t]*Install location:[ \t]*(\S.*?)[ \t]*\r?$/).flatten
+            .reject { |dir| dir.start_with?("<") || File.basename(dir).start_with?("ffmpeg-") }
     end
+
+    # The names of the projects in a Playwright config's `projects: [...]`,
+    # one per entry that has a `name:`, wherever it is in the entry.
+    # Comments are left out, and so are names elsewhere, like webServer's.
+    def self.project_names(config)
+      code = config.gsub(%r{('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)|/\*.*?\*/|//[^\n]*}m) { Regexp.last_match(1).to_s }
+      start = code =~ /\bprojects:\s*\[/
+      return [] unless start
+
+      top_level_entries(code[Regexp.last_match.end(0)..]).filter_map do |entry|
+        entry[/\bname:\s*['"]([^'"]+)['"]/, 1]
+      end
+    end
+
+    # The {...} entries at the top level of an array's contents, up to the
+    # ] that closes it.
+    def self.top_level_entries(code)
+      entries = []
+      depth = 0
+      entry_start = nil
+      code.each_char.with_index do |char, index|
+        case char
+        when "{", "["
+          entry_start = index if char == "{" && depth.zero?
+          depth += 1
+        when "}", "]"
+          return entries if depth.zero?
+
+          depth -= 1
+          entries << code[entry_start..index] if char == "}" && depth.zero?
+        end
+      end
+      entries
+    end
+    private_class_method :top_level_entries
 
     private
 
@@ -118,19 +157,22 @@ module Humhive
 
       config = path(CONFIG)
       fail! "no #{CONFIG} to read the projects from" unless File.file?(config)
-      projects = File.read(config).scan(/\{\s*name:\s*['"]([^'"]+)['"]/).flatten
+      projects = self.class.project_names(File.read(config))
       fail! "found no projects in #{CONFIG}" if projects.empty?
       projects
     end
 
     def installed?(browser)
-      command = ["npx", "playwright", "install", "--dry-run", browser]
+      command = ["npx", "playwright", "install", "--dry-run", "--only-shell", browser]
       output, ok = execute({}, *command, chdir: path("e2e"), capture: true)
       fail! "checking Playwright's #{browser} is installed: #{command.join(' ')} failed:\n#{output}" unless ok
       dirs = self.class.install_locations(output)
       fail! "found no install location for #{browser} in the output of #{command.join(' ')}:\n#{output}" if dirs.empty?
       dirs.all? { |dir| File.file?(File.join(dir, MARKER)) }
     end
+
+    # "a", "a and b", "a, b and c".
+    def sentence(words) = words.size > 1 ? "#{words[0...-1].join(', ')} and #{words.last}" : words.first
 
     def install(want)
       installed = path("e2e/node_modules", PACKAGE, "package.json")
