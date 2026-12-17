@@ -94,12 +94,12 @@ module Humhive
     # true when the line before, in the same quote, was paragraph text.
     Line = Data.define(:number, :text, :prose, :code, :quote, :after_paragraph)
 
-    # root is the repository. run(*command) returns the command's output and
-    # whether it succeeded; specs pass a fake.
-    def initialize(root:, out: $stdout, run: method(:capture))
+    # root is the repository. git runs through open3 (Open3, or a fake in
+    # the specs).
+    def initialize(root:, out: $stdout, open3: Open3)
       @root = root
       @out = out
-      @run = run
+      @open3 = open3
       @anchors = {}
     end
 
@@ -247,7 +247,14 @@ module Humhive
     # Heading text outside code spans, without its markup.
     def self.plain(text)
       text = text.gsub(HEADING_LINK) { Regexp.last_match(1).empty? ? Regexp.last_match(2) : "" }
-                 .gsub(/<[^>]*>/, "")
+      # HTML tags, stripped until none is left, so <scr<b>ipt> can't leave
+      # a tag behind.
+      loop do
+        stripped = text.gsub(/<[^>]*>/, "")
+        break if stripped == text
+
+        text = stripped
+      end
       # Emphasis: a run of _ or * opening before a non-space and closing
       # after one with the same run; _ only outside words, so a_b_ stays.
       loop do
@@ -437,8 +444,12 @@ module Humhive
     # The tracked files that exist in the working tree, and every directory
     # holding one ("" for the root).
     def load_tracked
-      output, ok = @run.call("git", "ls-files", "-z")
-      fail! "git ls-files -z failed:\n#{output}" unless ok
+      begin
+        output, errors, status = @open3.capture3("git", "ls-files", "-z", chdir: @root, stdin_data: "")
+      rescue SystemCallError => e
+        fail! "couldn't run git ls-files -z: #{e.message}"
+      end
+      fail! "git ls-files -z failed (exit #{status.exitstatus}):\n#{errors}#{output}" unless status.success?
       @files = output.dup.force_encoding(Encoding::UTF_8).split("\0").reject(&:empty?)
                      .select { |path| File.exist?(File.join(@root, path)) }.to_set
       @dirs = Set[""]
@@ -452,14 +463,6 @@ module Humhive
       File.read(File.join(@root, path), encoding: Encoding::UTF_8).scrub
     rescue SystemCallError
       ""
-    end
-
-    # Runs in the repository with no input; stderr is added when it fails.
-    def capture(*command)
-      stdout, stderr, status = Open3.capture3(*command, chdir: @root, stdin_data: "")
-      status.success? ? [stdout, true] : [stdout + stderr, false]
-    rescue SystemCallError => e
-      [e.message, false]
     end
 
     def fail!(message) = raise(Error, "FAIL: #{message}")

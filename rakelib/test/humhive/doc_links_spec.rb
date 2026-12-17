@@ -3,37 +3,20 @@ require_relative "../../lib/humhive/doc_links"
 require "stringio"
 
 describe Humhive::DocLinks do
-  # A fake git: ls-files answers the files in tracked (NUL-separated), or
-  # fails when ls_files_fails. Records every command.
-  class FakeGit
-    attr_reader :commands
-    attr_accessor :tracked, :ls_files_fails
-
-    def initialize
-      @commands = []
-      @tracked = []
-    end
-
-    def call(*command)
-      @commands << command
-      return ["fatal: not a git repository", false] if ls_files_fails
-
-      [tracked.map { |path| "#{path}\0" }.join, true]
-    end
-  end
-
-  let(:git) { FakeGit.new }
+  # The files the fake git ls-files lists (NUL-separated).
+  let(:tracked) { [] }
+  let(:open3) { FakeOpen3.new.on("git", "ls-files") { [tracked.map { |path| "#{path}\0" }.join, 0] } }
   let(:out) { StringIO.new }
 
   # Writes each file and tracks it.
   def track(files)
     files.each do |path, content|
       write(path, content)
-      git.tracked << path
+      tracked << path
     end
   end
 
-  def check = Humhive::DocLinks.new(root: dir, out: out, run: git)
+  def check = Humhive::DocLinks.new(root: dir, out: out, open3: open3)
 
   # The failure check raises, or nil when it passes.
   def failure
@@ -66,7 +49,8 @@ describe Humhive::DocLinks do
         "A&nbsp;B &ndash; C&hellip; &copy;" => "ab--c-",
         "See [foo](foo_(bar).md) now" => "see-foo-now",
         "foo_bar_" => "foo_bar_",
-        "x² and ½" => "x-and-"
+        "x² and ½" => "x-and-",
+        "a <scr<b>ipt> b" => "a-ipt-b"
       }.each do |heading, want|
         _(Humhive::DocLinks.slug(heading)).must_equal want, heading
       end
@@ -217,7 +201,9 @@ describe Humhive::DocLinks do
 
       _(failure).must_be_nil
       _(out.string).must_equal "docs:links: 4 links checked in 3 Markdown files (0 external, not checked), none broken\n"
-      _(git.commands).must_equal [%w[git ls-files -z]]
+      _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
+        [:capture3, %w[git ls-files -z], { chdir: dir, stdin_data: "" }]
+      ]
     end
 
     it "fails naming the file, line and target of a broken relative link" do
@@ -346,15 +332,21 @@ describe Humhive::DocLinks do
 
     it "takes a tracked file deleted from the working tree as gone" do
       track("a.md" => "[b](b.md)\n")
-      git.tracked << "b.md"
+      tracked << "b.md"
 
       _(failure).must_include "a.md:1: b.md (no such file: b.md)"
     end
 
     it "fails when git ls-files fails" do
-      git.ls_files_fails = true
+      open3.on("git", "ls-files") { ["", 128, "fatal: not a git repository\n"] }
 
-      _(failure).must_include "git ls-files -z failed:\nfatal: not a git repository"
+      _(failure).must_include "git ls-files -z failed (exit 128):\nfatal: not a git repository"
+    end
+
+    it "fails when git can't be run" do
+      open3.on("git") { raise Errno::ENOENT, "git" }
+
+      _(failure).must_include "couldn't run git ls-files -z: No such file or directory - git"
     end
   end
 
