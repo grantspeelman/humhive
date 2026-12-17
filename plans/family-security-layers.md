@@ -1,0 +1,132 @@
+# Family use: the security layers first
+
+**Status:** Agreed · **Last revised:** 16 Dec 2026
+
+## Outcome
+
+The owner can let their family use Humhive: each family member, invited to the owner's tailnet and signed in to Tailscale on their phone as themselves, opens the apps shared with them, and the store keeps each person's apps and data apart. The core security layers are in place before any family member uses it.
+
+**Real problem:** the running skeleton ([first workflow plan](first-workflow-skeleton.md)) treats every caller as the owner, serves every app on one origin and sets no CSP. So any app can read every other app's saved data, any app's script can deploy or remove apps through `/graphql`, and anyone on the tailnet can open and change everything. That's fine for the owner's own trusted apps, not for a household.
+
+**Done when:** a family member, invited to the tailnet and signed in as themselves on their phone, scans the owner's QR code and opens a Family app, and gets "not shared with you" on a Just me app; and the end-to-end tests show a hostile app can't read another app's saved data, can't call the store's API, and can't load from or send to the internet (outside the known WebRTC and host-name gaps in BRAINSTORM's Security model, and top-page navigation and pop-ups until the sandboxed frame arrives).
+
+## Repo context
+
+As of 16 Dec 2026.
+
+- **Stack and layout:** one Go module at the root (`cmd/humhive`, packages under `internal/`: `core`, `gql`, `web`, `sqlite`, `tailnet`, `fake`, `mcpserver`, `storeclient`, `install`, `cli`, `storepage`, `qrcode`, `system`), `schema.graphql` (gqlgen), the Flutter store page in `frontend/`, godog scenarios in `features/`, Playwright tests in `e2e/`. Toolchain pinned in `mise.toml`.
+- **Commands:**
+  - Go tests: `go test ./...`; coverage: `rake go:cover` (100% statements and branches, with and without `-tags e2e`).
+  - Flutter: `rake flutter:cover` (100% of lines), `flutter analyze`.
+  - End-to-end: `rake e2e` (Chromium and WebKit, against the `-tags e2e` build with the local fake tailnet).
+  - Build: `rake build`. Tooling specs: `rake test`.
+  - CI: `.github/workflows/ci.yml`, whose `ci` job is the single required check.
+- **Relevant areas today:**
+  - `internal/tailnet`: the tsnet adapter, one node, apps at `https://humhive.<tailnet>.ts.net/apps/<slug>/`.
+  - `internal/web`: serves apps, manifests, icons and the store page; the `Host` check and the `X-Humhive` header guard on `/graphql`.
+  - `internal/core` and `internal/sqlite`: apps, versions, deploy, update, remove; no owner or sharing yet.
+  - `internal/fake`: the fake tailnet (`fake.LocalTailnet` for e2e) and other fakes.
+  - Callers: `localhost` and tailnet callers are both treated as the owner (D10 of the first plan); WhoIs isn't used yet.
+
+## Requirements and constraints
+
+- Every protection is on by default; a new app is Just me until its owner shares it.
+- The store is the only gate for sharing and ownership (D8): it must check the caller on every request, apps and API alike.
+- No Tailscale API credentials are stored on the laptop, unless Spike S4 picks an option that needs one and the owner agrees to it in the S4 decision.
+- The code bar from the first plan stays: godog scenario for every business behaviour through the GraphQL API, 100% Go statements and branches, 100% Flutter lines, Playwright where it reaches the page (AGENTS.md).
+- Nothing here should make the later layers (sandboxed frame and wrapper, vendoring, upload checks) harder to add.
+
+## Decisions
+
+| # | Decision | Chosen | Over | Who |
+|---|---|---|---|---|
+| D1 | Family's role | Family members open apps and also deploy their own | The owner deploys and they only open; everyone sees every app | User |
+| D2 | How family deploy | Not decided. This plan makes the API ready for identified callers on the tailnet; the deploy path itself is out of scope | Claude Code with `humhive mcp` on their laptops; Claude desktop or claude.ai | User (open question) |
+| D3 | What must be in place before family use | Caller identity (WhoIs), owner-only changes, Just me / Family sharing, per-app origins, CSP with inline-script hashes, the store's cookie rules | Everything in the design (frame and wrapper, vendoring, upload checks too); only identity plus CSP | User |
+| D4 | How family join | Invited to the owner's tailnet, with Tailscale on their phones | Sharing the store machine with their own tailnets; leaving it to the spike | User |
+| D5 | Who may change an app | The person who deployed it owns it; only they can update it, remove it or change its sharing. The admin can do all of that on any app | Anyone can change any app; only the admin changes apps | User |
+| D6 | Where the store runs | Stays on the owner's laptop; family open apps while it's awake. Offline and an always-on host are out of scope | An always-on box; adding offline to this plan | User |
+| D7 | Each app's name now | Each app is served on its future frame name (for example `budget-app`), and links point there. When the wrapper arrives it takes `budget` and links move to it, while saved data stays on `budget-app` | One name now and a data migration later; both names now | User |
+| D8 | Sign-in and enforcement | Each person signs in to Tailscale with their own account; the store identifies them with WhoIs and enforces sharing and ownership itself. Family reach the store's nodes through one fixed grant | Everyone on the owner's account; the store editing Tailscale grants through the API; both | User |
+| D9 | Who the admin is | The tailnet login that joined the store, recorded in SQLite at first join (S1), so the store still knows the admin once its node, or the per-app nodes, are tagged and no longer belong to that login. `localhost` callers count as the admin: a `localhost` caller is a request that arrived on the loopback listener. Callers are identified by the listener they arrived on and WhoIs, never by the `Host` header or the remote address (the e2e fake tailnet also serves on 127.0.0.1, and `allowedHost` accepts `Host: localhost` on the tailnet listener) | n/a | Delegated |
+| D10 | Default sharing | Just me; the owner switches an app to Family | Family by default | Delegated |
+| D11 | How per-app names work | Decided by Spike S4: one tsnet node per app (auth keys from an OAuth client), Tailscale Services, or, as the fallback, one node with a port per app (a different port is a different origin, so `localStorage` and the API stay apart, though host-only cookies, `__Host-` ones included, are shared between ports, so an app could read or overwrite the store's cookies) | n/a | Delegated |
+
+## Assumptions and risks
+
+- **[A1]** Apps already deployed lose their saved data when they move off the shared origin; only the owner's test apps are affected. The old `/apps/<slug>/` links redirect to the new ones. (Affects S5.)
+- **[A2]** Invited users show up in WhoIs as their own login, and the one grant lets them reach every node the store runs. Spike S4 checks this on a real tailnet. (Affects S1, S3, S4, S5.)
+- **[A3]** `localhost` callers (requests that arrived on the loopback listener, as defined in D9) are the admin. Other OS users on the laptop can reach `localhost`; accepted, as in the first plan. (Affects S1.)
+- **Risk:** the store is the only gate (D8), so a bug in a check exposes an app. → Every check has a godog scenario, and the end-to-end suite runs a hostile app and two identities.
+- **Risk:** a Home Screen icon added on the `-app` name opens the app without the wrapper once the wrapper arrives. → For the later frame work to handle (for example a redirect from the frame name when it's opened as the top page).
+- **Risk:** per-app names may need a credential (an OAuth client to mint auth keys) on the laptop. → Spike S4 weighs it; the port-per-app fallback needs none.
+
+## Interfaces
+
+- **GraphQL:** a `me` query (who the caller is, and whether they're the admin); each app gains its owner and its sharing (Just me or Family); a mutation to set an app's sharing; `apps` lists only apps the caller can open; `deployApp` with a slug and `removeApp` fail for anyone but the owner or the admin.
+- **HTTP:** apps are served on their own names (D7, S4); `/graphql` and the store page answer only on the store's own name; an app the caller can't open gets a plain "not shared with you" page.
+- **MCP:** unchanged tools; replies carry the app's new link.
+
+## Slices
+
+- [ ] **S1: Who's calling** (thinnest path that proves the idea)
+  - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
+  - Areas: `internal/tailnet` (WhoIs behind the tailnet port), `internal/fake` (identities, "Given I am signed in as …"), `internal/core`, `internal/sqlite` (admin login, owner column and migration), `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/` (who you're signed in as), `features/`.
+  - Done check: new godog scenarios pass under `go test ./...`, including one where a tailnet caller sending `Host: localhost` is not the admin, and one where the store, restarted after its node is tagged, still knows the admin; `rake go:cover` and `rake flutter:cover` at 100%; on a real tailnet, the store page on the owner's phone shows the owner's name.
+  - Depends on: none · rests on [A2], [A3]
+- [ ] **S2: Owner-only changes**
+  - Aim: updating, removing and redeploying an app by slug work only for its owner or the admin; anyone else is told the app isn't theirs. A new deploy from an identified caller makes them the owner.
+  - Areas: `internal/core`, `internal/gql`, `features/`, `internal/mcpserver` (error wording), `internal/storeclient` and `internal/fake` (`fake.StoreAPI`) for the new "not your app" error.
+  - Done check: godog scenarios for owner, admin and another family member pass; `rake go:cover` at 100%.
+  - Depends on: S1
+- [ ] **S3: Just me / Family**
+  - Aim: each app has a sharing setting, Just me by default. The store refuses to serve a Just me app to anyone but its owner and the admin, with a plain "not shared with you" page; `apps` lists only apps the caller can open; the owner switches sharing with a toggle on the store page.
+  - Areas: `internal/core`, `internal/sqlite`, `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/`, `e2e/`, `internal/fake` (a second identity in the e2e fake tailnet).
+  - Done check: godog scenarios; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test with two identities in `rake e2e` shows the toggle working and the "not shared with you" page.
+  - Depends on: S2
+- [ ] **Spike S4: per-app names** (timebox: one day)
+  - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
+  - Output: a written finding in `docs/spikes/results/` and a decision recorded here; no code kept.
+  - Depends on: none (can run alongside S1–S3)
+  - Unblocks: S5
+- [ ] **S5: Each app on its own origin**
+  - Aim: apps are served on their own `<slug>-app` names (or the S4 fallback), and links and QR codes point there; `/graphql` and the store page answer only on the store's own name; the old `/apps/<slug>/` links redirect.
+  - Areas: `internal/tailnet`, `internal/web` (Host routing), `internal/fake` (`fake.LocalTailnet` gives each app its own origin), `internal/core` (links), `e2e/`.
+  - Done check: godog scenarios (each app has its own private address; old links redirect; the API answers only on the store's name); a Playwright test deploys a hostile app that tries to read another app's `localStorage` and to call `/graphql`, and both fail; `rake go:cover` and `rake e2e` pass.
+  - Depends on: S3, Spike S4 · rests on [A1], [A2]
+- [ ] **S6: CSP with inline-script hashes**
+  - Aim: every app response carries a strict Content-Security-Policy (`connect-src 'self'`, no outside scripts, inline scripts allowed by their hashes per BRAINSTORM's decision) and the other strict headers, checked against a named checklist. Known gaps: WebRTC and host-name lookups, and top-page navigation and pop-ups (until the sandboxed frame arrives).
+  - Areas: `internal/web` (headers, hashing at serve time from the stored HTML), `e2e/`.
+  - Done check: unit tests against the checklist; a Playwright hostile app whose outside fetch, outside script and form post elsewhere are all blocked; a normal sample app still works.
+  - Depends on: S5
+- [ ] **S7: The store's cookie rules**
+  - Aim: the store uses only `__Host-` cookies (if any), and none at all under the port-per-app fallback (where apps share its cookies); keeps no sessions in cookies; and tolerates oversized `Cookie` headers up to a browser's full cookie jar.
+  - Areas: `internal/web`, `e2e/`.
+  - Done check: unit tests; a Playwright test where an app floods the tailnet-wide cookie jar and the store page and other apps still load.
+  - Depends on: S5
+- [ ] **S8: Ready for family**
+  - Aim: docs for inviting family to the tailnet, tagging the store's nodes and the one grant to add to the policy file (family reach only the store's nodes; the store can't start connections to their devices); the README's "What keeps it safe" and BRAINSTORM's Security model say what now holds. BRAINSTORM's "Family and friends" makes inviting to the tailnet the default (D4); its UX principles and threat table stop saying Just me / Family maps to Tailscale grants (the store enforces it, D8); its decisions table rows "Who callers are" and "How apps are reached, for now" are updated. The first plan's "Later slices" security-layers entry and BRAINSTORM's security-layers checklist item link to this plan.
+  - Areas: `README.md`, `BRAINSTORM.md`, `plans/first-workflow-skeleton.md`, this plan.
+  - Done check (by hand): a family member, invited and signed in as themselves on their phone, scans the owner's QR code and opens a Family app, and gets "not shared with you" on a Just me app.
+  - Depends on: S6, S7
+
+## Later slices (agreed out of scope for this plan)
+
+- The sandboxed frame and wrapper (setup b), with the iPhone storage fix and links moving to the wrapper name.
+- The dependency allowlist and vendoring of CDN libraries.
+- The upload checks (WebRTC, resource hints, cookies).
+- A deploy path for family members (D2).
+- Offline (service workers) and an always-on host (D6).
+- Staying on the tailnet after a logout.
+
+## Open questions
+
+| Question | Why it matters | Who can answer | Blocks |
+|---|---|---|---|
+| How will family members deploy (D2)? | Until there's a path, only the admin deploys in practice; S2's ownership rules are ready for it | Owner | Nothing in this plan |
+| Which per-app name approach (D11)? | Shapes S5 and whether a credential lives on the laptop | Spike S4 | S5 |
+
+## Change log
+
+- 16 Dec 2026: Plan agreed.
+- 16 Dec 2026: review fixes (credentials wording, cookies under the port fallback, frame-only gaps, loopback admin, admin recorded at first join, areas and godog checks).
