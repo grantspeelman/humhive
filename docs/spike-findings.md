@@ -32,10 +32,10 @@ Setup (b) was chosen. The rules it led to are under [Rules for the implementatio
 Read statically from the 15 [sample apps](#where-the-test-apps-came-from), then confirmed at run time with the CSP in report-only mode.
 
 - **One outside URL in 15 apps:** `https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js` (budget-tracker-grok), with no `integrity`. No fonts, stylesheets, images, import maps, `import()`, network APIs or WebRTC. 2 of 3 budget trackers drew their pie with a CSS `conic-gradient`. Once vendored, Chart.js made no requests and needed no `'unsafe-eval'`.
-- **Draft allowlist:** Chart.js 4.4.1 only. Charts is a category the [CDN allowlist decision](../BRAINSTORM.md#decisions-and-next-steps) already names; nothing else qualified. The sample is too small and too shaped by our prompts to tell "a handful of CDNs" from "a long tail".
+- **Draft allowlist:** Chart.js 4.4.1 only. The rule: a library goes on the draft allowlist if at least two sample apps use it, or it is in a category the [CDN allowlist decision](../BRAINSTORM.md#decisions-and-next-steps) already names (charts, styling, UI frameworks). Chart.js is used by one app, but charts is such a category; nothing else qualified. The sample is too small and too shaped by our prompts to tell "a handful of CDNs" from "a long tail".
 - **Storage:** 12 of 15 use `localStorage`; the 3 quizzes store nothing. None uses cookies, IndexedDB or the Cache API. Keys are generic (`cosyRecipeBook`), so they rely on per-app origins. All 3 budget trackers saved without being asked.
 - **When `localStorage` throws:** Claude's apps carry on silently and lose data; ChatGPT's warn the user; Grok's break (an unwrapped `setItem` stops the screen updating).
-- **Sandbox tokens:** the 10 apps with a `<form>` need `allow-forms` (all call `preventDefault`, so `form-action 'none'` doesn't matter). The 7 that `confirm` before deleting, and the 3 recipe books' Print, need `allow-modals`. Only recipe-book-claude's unasked backup used a download. No app uses pop-ups, `target=`, top navigation, `postMessage` or `prompt()`.
+- **Sandbox tokens:** the 10 apps with a `<form>` need `allow-forms` (all call `preventDefault`, so `form-action 'none'` doesn't matter). 7 apps need `allow-modals`: every app that `confirm`s before deleting, which includes the 3 recipe books with their Print button. Only recipe-book-claude's unasked backup used a download. No app uses pop-ups, `target=`, top navigation, `postMessage` or `prompt()`.
 - **Scripts and styles:** every app has one inline `<script>` and attaches handlers in code (no `on*=` attributes, no `eval`). 6 apps use `style=` attributes, so `style-src 'unsafe-inline'` stays.
 - **Head:** all have a `<title>` and viewport meta; none has a manifest, service worker, icon or `<link>`. 2 Grok apps disable zoom. Titles run from 4 to 33 characters.
 - **Escaping:** recipe-book-grok puts recipe names into `innerHTML` unescaped (its `escapeHtml` is a no-op, probably from entity decoding on copy).
@@ -78,7 +78,7 @@ Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `loca
 | `Domain=spike.test` cookie, from app 1's frame or wrapper | **Every app's frame and every wrapper** |
 
 - `ts.net` is on the Public Suffix List (private section), so `<tailnet>.ts.net` is one site. Every app host, the store's own pages and every other HTTPS service on the tailnet share it. Any app can set a cookie for the whole tailnet that all of them receive.
-- An app can also fill the site's cookie jar (about 180 cookies), evicting other cookies and making `Cookie` headers so large that requests fail. `SameSite` doesn't help: apps and the store are same-site.
+- An app can also fill the site's cookie jar (about 180 cookies), evicting other cookies and making `Cookie` headers so large that requests fail (from review, not tested). `SameSite` doesn't help: apps and the store are same-site.
 - Cookies ignore ports, so with a port-per-app fallback even host-only and `__Host-` cookies would be shared.
 - IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
 
@@ -106,8 +106,10 @@ A [malicious app](#where-the-test-apps-came-from) tried 80 ways out, one per pag
 
 | Result | Channels |
 | --- | --- |
-| Blocked by the CSP | `fetch`, XHR, `sendBeacon`, WebSocket, EventSource, `<a ping>`, `fetch` to an IP, `fetchLater`, WebTransport, image beacon, CSS `url()`, `@font-face`, `@import`, stylesheets, `<script src>`, `import()`, `prefetch`, `preload`, speculation rules, `<object>`, `<embed>`, media, SVG `<image>`, a `blob:` worker |
-| Blocked by the sandbox | `top.location`, `window.open`, `target=_top` and `target=_blank` links clicked in script, `_blank` and `_top` form posts, `mailto:`, `sms:`, `tel:` and custom schemes (5 ways each), downloads, removing its own sandbox, `document.domain` |
+| Blocked by the CSP | `fetch`, XHR, `sendBeacon`, WebSocket, EventSource, `<a ping>`, `fetch` to an IP, `fetchLater`, WebTransport, image beacon, CSS `url()`, `@font-face`, `@import`, stylesheets, `<script src>`, `import()`, `prefetch`, `preload`, `<object>`, `<embed>`, media, SVG `<image>`, a `blob:` worker |
+| Blocked, cause not found | Speculation rules prefetch: nothing reached the logs, but there was no CSP report or console message, and the cause wasn't checked |
+| Blocked by the sandbox | `top.location`, `window.open`, `target=_top` and `target=_blank` links clicked in script, `_blank` and `_top` form posts, downloads, removing its own sandbox, `document.domain` |
+| Blocked by the wrapper's `frame-src` or the sandbox | `mailto:`, `sms:`, `tel:` and a custom scheme, 5 ways each: the wrapper's `frame-src` stopped them in the frame, the sandbox at the top page |
 | **Host name leaks** (DNS, often TLS SNI; no request) | `dns-prefetch`, `preconnect`, nested `<iframe>`, `location =` and meta refresh in the frame (stopped by the wrapper's `frame-src` only after DNS and TLS), `target=_top` and `target=_blank` links when tapped (Chromium preconnects on pointer-down), and with `allow-forms` a same-frame form post |
 | **Leaks data** | WebRTC with STUN (DNS and UDP to the attacker); WebRTC with TURN (the app's chosen user name reaches the attacker's server) |
 | Not proven | `fetch` to plain HTTP (mixed content stops even the control), `attributionsrc` (inactive), `report-uri` in a `<meta>` CSP (ignored, as specified) |
@@ -147,7 +149,8 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 - **Likely cause (not proven):** Safari gives the cross-origin frame storage partitioned under the wrapper and kept in memory only, even though both hosts are under one site.
 - **So setup (b) as built doesn't keep users' data on iPhone.** A reload within one live page hides it: persistence checks must close and reopen the app.
-- Chromium kept the frame's `localStorage` across a restart on the same profile (Q3's host-gone step).
+- Separately, Safari deletes script-writable storage of sites (not home-screen apps) after 7 days without a visit. Not tested; moot until the data survives closing Safari.
+- Q3's host-gone step, which restarted Chromium on the same profile, found the frame's `localStorage` marker still there. That suggests Chromium keeps the frame's storage; it wasn't looked at further.
 - The skeleton serves apps at top level with no frame, so it isn't affected; its iPhone check confirmed data survives swiping the app away.
 
 **Options to evaluate (none tested):**
@@ -159,7 +162,15 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 ### Known gaps of the packaging spike
 
-- **The sample:** 15 apps from our own five prompts, below the planned 20–30, with one library. Nothing tested Google Fonts, the Tailwind Play CDN, Babel, esm.sh or import maps. Discovery ran with the network off, so loads that only a first outside load triggers can't show.
+- **The sample:** 15 apps from our own five prompts, below the planned 20–30, with one library. Discovery ran with the network off, so loads that only a first outside load triggers can't show.
+- **Hard library cases, untested** (none was in the sample):
+  - Google Fonts: CSS from `fonts.googleapis.com` that loads font files from `fonts.gstatic.com`;
+  - the Tailwind Play CDN, which builds CSS in the browser;
+  - Babel standalone and in-browser JSX, which need `'unsafe-eval'`;
+  - ES modules from esm.sh or unpkg with nested imports, import maps and dynamic `import()`;
+  - assistant-only APIs such as Claude's artifact storage, which don't exist outside the assistant.
+
+  If these turn out to be common, choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps.
 - **The browsers:** headless Chromium as root on an enterprise-managed build, mouse clicks not taps; the iPhone by hand with no Web Inspector, so no console messages, and "blocked" for external schemes rests on what the screen showed.
 - **The spike's names and certificates** were `.test` names from its own resolver and CA, not `ts.net` names and Tailscale certificates. That each app can get two HTTPS names on a real tailnet is for the per-app names spike.
 - **The service workers were throwaway:** no versioned caches or clean-up, no update flow, no offline page, no handling of a vendored file failing SRI offline.
@@ -182,7 +193,7 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 - **Real tailnet (A1 confirmed):** MagicDNS and HTTPS certificates are on. Login was a link, easy, with nothing else to approve. The first certificate took **36.6 s**. A restart with the same state directory needed no login: up in 548 ms, certificate from cache in 591 ms. `curl` on the laptop and a second tailnet device opened the page.
 - **Not checked:** node key expiry (Tailscale's default is 180 days, which would log the node out) and auth keys.
 
-**What it led to** (now in `internal/tailnet`): inject the certificate function and listen with `Server.Listen` plus `tls.NewListener` rather than `ListenTLS`; never reach Let's Encrypt in tests; call `LocalClient()` before `Up()` so every error branch is testable; give a clear error when `CertDomains` is empty; keep the `testcontrol` tests in the adapter's own package (gobco counts only a package's own tests); don't block startup on the first certificate; send the login link to stderr and the store page; cache Go's build cache in CI; and remember that upgrading `tailscale.com` can force a Go upgrade.
+**What it led to** (mostly in `internal/tailnet`; the build cache is in the Go CI workflows): inject the certificate function and listen with `Server.Listen` plus `tls.NewListener` rather than `ListenTLS`; never reach Let's Encrypt in tests; call `LocalClient()` before `Up()` so every error branch is testable; give a clear error when `CertDomains` is empty; keep the `testcontrol` tests in the adapter's own package (gobco counts only a package's own tests); don't block startup on the first certificate; send the login link to stderr and the store page; cache Go's build cache in CI; and remember that upgrading `tailscale.com` can force a Go upgrade.
 
 ### Network allowlist for a tailnet node
 
@@ -255,7 +266,7 @@ The decided limits (5 MiB, the file name, the 5-second window, the fallback need
 - Accept a message only if `event.source` is the app frame's window **and** `event.origin` is the frame's origin. Never drop the source check: a nested frame inside the app has the app's origin.
 - The message is `{ type: '<name>:backup', json: <string> }`; anything else is "not a backup message". The spike used `snugcubby:backup`, from the project's earlier name.
 - `json` must be a string that parses as JSON. Refuse a string longer than 5 MiB in UTF-16 code units before encoding (its UTF-8 can't be shorter), then check its UTF-8 size. Any JSON value is fine; restore is the app's job.
-- Require `navigator.userActivation.isActive`, and allow one save per 5-second window.
+- Require `navigator.userActivation.isActive`, for the direct save and the fallback alike. Allow one direct save per 5-second window. In the fallback, allow one save per tap on the button; a later message replaces the pending backup.
 - The wrapper chooses the file name (from the app's host label and the user's local date), the `.json` extension and `application/json`. It ignores any name or type from the app. If the store ever lets an app suggest a name, it must clean it itself.
 - **Direct save:** a blob `<a download>` from the wrapper. **Fallback:** keep the checked backup (a later message replaces it), show the store's own "Save backup" button with the help text "Your backup file isn't protected; keep it somewhere private.", and on a tap save once through `navigator.share({ files })` where the browser can share files, otherwise the blob link.
 
@@ -273,12 +284,21 @@ Draft rules for the build skill and starter file, from the sample apps. Most cos
 8. A short, plain `<title>`; it becomes the app's name.
 9. No manifest, service worker or icons; the store injects them. A `theme-color` meta is welcome.
 10. Don't disable zoom.
-11. Back up through the store's wrapper (post the backup message to `parent` from a tap handler); restore through a file picker in the app, validating the JSON and showing it with `textContent`. Never a direct download.
+11. Back up through the store's wrapper (post the backup message to `parent` from a tap handler); restore through a file picker in the app, validating the JSON and showing it with `textContent`. The app's restore limit matches the wrapper's 5 MiB, so any backup the wrapper saves can be restored. Never a direct download.
 12. No cookies; use `localStorage`, which is per app.
+
+## Testing notes
+
+Playwright and Chromium gotchas the spike hit, for later browser tests:
+
+- **Service workers on a self-signed HTTPS origin** register only when Chromium trusts the certificate with `--ignore-certificate-errors-spki-list=<hashes>`. With Playwright's `ignoreHTTPSErrors` they fail with "An SSL certificate error occurred when fetching the script". `e2e/playwright.config.ts` uses `ignoreHTTPSErrors`, so this matters once the store has service workers.
+- **Playwright's in-page calls count as user activation.** `frame.evaluate` and `waitForSelector` (probably the others too) run with a user gesture. A test of activation rules must make no such call inside the activation window, or it tests nothing; the spike used an init script and a plain `page.mouse.click`.
+- **`context.setOffline(true)` isn't fully offline.** It doesn't cover Chromium's own service-worker update checks (`/sw.js` still reached the server). The spike also stopped the server and restarted Chromium on the same profile, which also shows the caches persist on disk.
+- **CDP `PWA.install` opens the app in a tab** unless `PWA.changeAppUserSettings` sets it to open in its own window; then `PWA.launch` gives `display-mode: standalone`.
 
 ## Where the test apps came from
 
-- **`testdata/sample-apps/`:** 15 apps, `<prompt>-<assistant>.html`. Five prompts were each pasted unchanged into a fresh Claude, ChatGPT and Grok chat (no custom instructions, memory or projects), and the files kept as delivered, in early December 2026. Model, date and how each file was obtained weren't recorded; later runs should record them. All 15 have CRLF line endings. The prompts, written as a non-technical person would, each ending "Give it to me as a single HTML file I can download":
+- **`testdata/sample-apps/`:** 15 apps, `<prompt>-<assistant>.html`. The method was to paste each of five prompts unchanged into a fresh Claude, ChatGPT and Grok chat (no custom instructions, memory or projects, the default model), ask once for a single HTML file if the answer wasn't one, and keep the file unedited. Whether that was followed, any follow-ups, and the model, date and how each file was obtained weren't recorded; later runs should record them. The files were committed on 4–5 Dec 2026. All 15 have CRLF line endings. The prompts, written as a non-technical person would, each ending "Give it to me as a single HTML file I can download":
   - **todo-list:** a plain todo list that remembers itself (does it save on its own, and load anything it doesn't need?);
   - **budget-tracker:** monthly spending with a pie chart (does it reach for a chart library?);
   - **habit-tracker:** daily habits on a month calendar;
