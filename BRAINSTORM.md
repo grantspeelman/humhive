@@ -2,181 +2,6 @@
 
 Brainstorm notes · 3 Dec 2026, revised 16 Dec 2026 · a first skeleton runs; most of what follows is still the design, not what runs today
 
-## Overview
-
-Humhive is a private, safe home for the apps you build with AI. Ask your assistant to put an app on it, open it on your phone, and only your devices can reach it.
-
-Building your own software is now cheap; a personal tool takes an afternoon with an agent. What still puts people off is hosting it safely. Putting apps on a private network (a Tailscale tailnet) instead of the public internet removes the largest class of risk: drive-by scanning and attacks from strangers.
-
-**Who it's for:** people with little technical skill who already build apps with an AI assistant, such as Claude, ChatGPT or Grok. They already talk to the assistant, so the assistant deploys the app for them. The store checks the app the same way whichever assistant built it. They should never need to know what GitHub, Docker or a terminal is. More technical users get a second tier for apps with a backend. The first build starts narrower: Claude Code on Linux (see [What runs today](#what-runs-today)).
-
-**Design goal:** every protection is on by default and invisible. The user asks their assistant and sees one link, one QR code and, at most, one plain-English question.
-
-**Guiding principle:** when a choice trades our effort against the user's, we take on the work. A harder build is acceptable if it removes a step, a setting or a concept from the user's path.
-
-## What runs today
-
-The first build is a running skeleton, planned and tracked in [the first workflow plan](plans/first-workflow-skeleton.md). In Claude Code on a Linux laptop, a user asks Claude to build an app and put it on their phone. Claude builds it and deploys it through Humhive's local MCP server, and the app opens on the laptop and on the iPhone over the tailnet. Claude can also update it and remove it. It is built on the full code design (see [Code design](docs/code-design.md)), so later slices widen it rather than replace it.
-
-It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see the [threat model](docs/threat-model.md#threats-and-mitigations)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
-
-Where the sections below describe something the skeleton does not do yet, they say so.
-
-## How it works end to end
-
-A user goes from an idea to an app icon on their phone in a few steps, with no accounts beyond Tailscale and their assistant. Steps 1, 2, 4 and 5 run today with Claude Code; the checks in step 3 and the sharing toggle in step 4 come later.
-
-1. **Ask.** In Claude Code, the user asks "build me a todo app and put it on my phone". Humhive's skill and its MCP server's instructions tell Claude the store's rules: one HTML file, `localStorage` for data, a `<title>` (see [Supply chain](docs/threat-model.md#supply-chain)).
-2. **Deploy.** Claude writes the HTML file and calls the `deploy_app` tool with its path. The local MCP server (`humhive mcp`) reads the file and uploads it to the store on the same machine.
-3. **Check.** The store names the app from its `<title>` and makes an icon. Later, it also checks what the app connects to: anything it can fix safely is fixed automatically, and at most one plain-English question is asked, such as keeping a safe copy of a chart library.
-4. **Ready.** Claude replies with the app's private link, a QR code and the store page's address, and the store page lists it with the same. The user sees only Claude's answer, not the tool's output, so `deploy_app` replies with plain text: a note to Claude and a ready-to-paste message for the user, which Claude copies into its answer as it is (D37, D38). Later, the app also gets a "Who can open it? Just me / Family" toggle.
-5. **Install.** On the phone: scan the QR code, then Share → Add to Home Screen. The app opens full screen with its own name and icon, like any other app.
-
-To change an app, the user asks ("change the colour"): Claude redeploys it with its slug, and it updates at the same link. The store keeps the replaced version, ready for a restore that comes later. "Remove it" removes it, after Claude Code asks for permission.
-
-**Later, drag and drop.** For people whose assistant cannot call tools, the original design stays the target. They download the app as an `.html` file, open their Humhive page and drop the file onto "Drop an app here". The brainstorm mocked up its screens (home, checking, ready, replace). Dropping a file whose name matches an existing app asks "Replace Budget?"; the link stays the same and the old version can be restored for 30 days.
-
-## Architecture
-
-One always-on host runs the whole store, and the only way to reach it is over the tailnet. The diagram is the target. The skeleton runs on the same laptop as Claude Code, as one tailnet node, with every app on one origin and no CSP, frame or backend tier yet (see Decisions and next steps).
-
-```
- Apps are reachable only from inside your tailnet
-
- ┌─ Your tailnet: only your devices can connect ───────────────────────────┐
- │                                                                         │
- │  ┌─ Your devices ──┐                ┌─ Store host (always-on) ────────┐ │
- │  │                 │                │                                 │ │
- │  │  Phone          │                │  Humhive page                   │ │
- │  │  opens apps     │                │  upload, naming, icon, checks   │ │
- │  │                 │ tailnet HTTPS  │                                 │ │
- │  │  Laptop         │ ─────────────▶ │  Static apps                    │ │
- │  │  deploys apps   │                │  own hostname each, strict CSP  │ │
- │  │                 │                │                                 │ │
- │  └─────────────────┘                │  Backend apps in Docker sbx     │ │
- │                                     │  microVM each, no outbound net  │ │
- │                                     └────────────────▲────────────────┘ │
- └──────────────────────────────────────────────────────┼──────────────────┘
-          ╳ no inbound ports                            │ host pulls new commits (outbound only)
-  ┌───────────────────────┐                ┌────────────┴────────────┐
-  │ Internet              │                │ Git repo                │
-  │ strangers, scanners   │                │ where agents push apps  │
-  └───────────────────────┘                └─────────────────────────┘
-```
-
-The internet cannot open a connection in; the host only makes outbound connections, such as pulling new commits from a git repo.
-
-- **Two tiers.** Static HTML apps (most AI-built apps) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
-- **Names and access.** Each app gets its own tailnet hostname (for example `budget.your-network.ts.net`) as its own tailnet node, created by the store. Tailscale grants decide who can open each app. For now the store is a single tsnet node and every app is a path on it, `https://humhive.<tailnet>.ts.net/apps/<slug>/`, with a real `ts.net` certificate; per-app names come with the security layers.
-- **No LAN exposure.** sbx publishes ports on the host's loopback only, so `tailscale serve` is the only route to a backend app.
-
-## Deploy paths
-
-Every way into the store is a pull or happens inside the tailnet, so the store never needs a public endpoint. The assistant is the main path: users already build apps with one, so it deploys for them. Only the Claude Code path exists today.
-
-| Path | Who uses it | How it reaches the store | Public exposure |
-| --- | --- | --- | --- |
-| Claude Code through a local MCP server (**exists today**) | Users building apps with Claude Code | Claude Code starts `humhive mcp`, a stdio MCP server on the same machine as the store. Its `deploy_app` tool takes the path of the HTML file Claude wrote, reads it and uploads it to the store on `localhost` | None |
-| Local MCP via the Claude desktop app (later) | Users chatting with Claude | The same `humhive mcp`, started by the desktop app. It will need the HTML inline as well as by path, since the desktop app can't write files out of the box | None, but the laptop must be on |
-| Drag-and-drop page (deferred) | Users whose assistant cannot call tools | Browser on a tailnet device uploads to the Humhive page | None |
-| Git pull (later) | Agents (claude.ai, Claude Code) and technical users | Agent pushes to a repo; the store host watches it and pulls (poller or self-hosted runner, outbound only) | None |
-| Public deploy endpoint | Not planned | An authenticated endpoint exposed with Tailscale Funnel | Yes: deferred |
-
-Whether ChatGPT, Grok, Gemini and claude.ai can call a local tool, or would need a public deploy endpoint, is still to find out.
-
-Whatever the path, the same checks run on the receiving side: naming, the dependency allowlist, the build sandbox and the runtime rules. The store does not trust where code came from; it checks what arrived. In the skeleton, the store only names the app and makes its icon; the other checks come with the security layers.
-
-## UX principles
-
-The UX decides whether anyone uses the store, because the security work is invisible. Each principle below is shown in the mockups.
-
-- **Looks like a phone home screen.** A grid of app icons with names, plus one large drop area. No settings, logs or dashboards on the front page. Today's store page is a plain list of the apps, each with its link and QR code, and has no drop area yet.
-- **Adding an app is one step.** Ask the assistant to put it on the phone (or, later, drop the file); the name comes from its `<title>` and the icon is generated. Editing them comes later.
-- **Feels like a real app.** The store injects a web manifest, so "Add to Home Screen" installs each app with its own icon, full screen.
-- **Mistakes are easy to undo.** Replacing an app keeps its link and keeps the old version for 30 days. Today an update keeps the link and the replaced version; restoring it, and undoing a removal, come later.
-- **Warnings are yes/no questions in plain English.** For example: "This app wants to load a chart tool from the internet. Keep a safe copy?" Problems the user cannot fix come with a suggestion they can paste back into the assistant that built it.
-- **Sharing is one toggle.** "Who can open this? Just me / Family" maps to Tailscale grants behind the scenes.
-- **The phone is the main screen.** Every ready app shows a QR code so the user can open it on their phone straight away.
-
-## Setup and onboarding
-
-Setup is the hardest part of the experience, so the target is one install command plus one QR code.
-
-**Today,** on the Linux laptop that runs Claude Code: build with `rake build`, then run `bin/humhive install` (see the [README](README.md#install)). It copies the binary to `~/.local/bin/humhive`, registers the MCP server with Claude Code for the user, writes the skill and starts `humhive.service`, a systemd user service for the store; running it again upgrades (D35). On first start the store waits for a Tailscale login: the store page at `http://localhost:4747` shows a "Log in to Tailscale" banner with the link, and the link is also in `journalctl --user -u humhive`. The page checks every few seconds, so once the user has logged in the banner goes and the apps get their links without a reload (D39). After that one login the store joins the tailnet itself. The tailnet needs MagicDNS and HTTPS certificates on. The phone joins by hand with the Tailscale app, and so does the laptop, to open apps at their `ts.net` links; the store itself joins on its own. In the tsnet spike, the login was easy and the first certificate took about 37 seconds; a restart needed no new login ([tsnet results](docs/spike-findings.md#tsnet-spike)). The steps below, with the phone QR code and the checklist the store ticks, are still the target.
-
-1. **A host.** Any always-on machine: a mini PC, an old laptop or a small server. It runs Humhive, the static app server and, for backend apps, Docker Sandboxes.
-2. **Tailscale on the host.** The installer joins the host to the user's tailnet and tags it, so it can serve apps but not start connections to other devices.
-3. **The phone joins.** The store shows a "scan this to add your phone" QR code that leads to the Tailscale app and sign-in.
-4. **Done.** Humhive opens at its tailnet address and shows the empty home screen with the drop area.
-
-**Platform notes for Docker Sandboxes:** `sbx` installs on macOS, Windows and Ubuntu. Long-running apps are supported with `sbx run --detach`, and published ports bind to the host's loopback, so `tailscale serve` is the only way in. Building custom sbx templates needs Docker Desktop, which is awkward on a headless Linux host; templates could be built elsewhere and pulled from a registry.
-
-## Making the network parts simple
-
-The goal is that a user meets the word "Tailscale" once, during setup, and never has to think about it again. The store drives every step and checks each one worked.
-
-### Setting up the host
-
-- **One installer per platform.** A Mac app, a Windows app and a Linux script. Each installs everything, then opens a browser for a single sign-in with an account the user already has (Google, Apple, Microsoft).
-- **Decision: Tailscale is built into the store.** With Tailscale's Go library (tsnet), the store joins the tailnet itself, so the host needs no separate Tailscale app and setup is one install plus one sign-in. More work for us, one less thing for the user. This also gives each app its own HTTPS name. TSLink already works this way.
-- **Later: Headscale for people who run it all themselves.** Headscale is an open-source, self-hosted replacement for Tailscale's coordination server. The Tailscale apps and tsnet (through its control URL setting) can point at it, so the store should need little change beyond where devices sign in; it also lowers lock-in to Tailscale's hosted service. The cost falls on those users: they run and maintain the control server, and lose the one sign-in with an account they already have unless they set up their own identity provider (OIDC). Some Tailscale features the plan relies on, such as Tailscale Services, sharing a machine with another tailnet and `ts.net` HTTPS names, may be missing or work differently there; that needs checking. Not in v1: the default stays Tailscale's hosted service.
-- **A setup checklist the store verifies.** "Store is online ✓ · Phone connected ✓ · First app added ✓", each ticked by the store, not by the user.
-
-### Adding a phone or laptop
-
-1. The store shows an "Add your phone" screen with a QR code.
-2. The QR code opens a short page with the Tailscale app link for that phone (App Store or Google Play) and the instruction to sign in with the same account.
-3. The store detects the new device and ticks it off, then shows the next step.
-4. **Make it always connected.** On iPhone, turn on Tailscale's VPN On Demand; it can connect automatically when the phone opens any `*.ts.net` address, so tapping an app icon is enough. On Android, use the system's Always-on VPN setting. The setup page shows the exact taps for each.
-
-A laptop follows the same flow with the desktop Tailscale app.
-
-### Family and friends
-
-| Situation | Tailscale feature | What they see |
-| --- | --- | --- |
-| Family who use your apps | Share the store host with them (a link, single-use or reusable, expires after 30 days if unused) | Only the store, nothing else on your network |
-| A household that shares one network | Invite them to your tailnet | Everything their access rules allow |
-| Your brother runs his own store | He shares his store host with you | His store, alongside your own |
-
-Sharing the host is the default: it is the narrowest access and needs no rules to be written.
-
-### When the store runs on a laptop
-
-Many users will run the store on a laptop that sleeps. The design handles that rather than requiring an always-on machine.
-
-- **Static apps keep working offline.** The store adds a service worker to each app, so once it is on the phone's home screen it opens even while the laptop is asleep. The laptop is only needed to add or update apps. Confirmed in headless desktop Chromium, with the host stopped, for all 15 sample apps ([Q3 results](docs/spike-findings.md#install-and-offline-q3)). On the iPhone, the one app tried opened from the cache in Airplane Mode, but without its data, which the frame loses on every relaunch ([Q3 on the iPhone](docs/spike-findings.md#install-and-offline-q3)); a real asleep host is still to check. The skeleton has no service workers yet, so its apps need the laptop awake. Caveat: the service worker must not wait on the network. Against a host that accepts connections and never answers (a stand-in for an asleep one), plain network first took 90 seconds to open an app. So the service workers are cache first, then refresh (see Decisions). The skeleton cuts `short_name` to 12 characters (D15) and draws a letter icon (D19); a better `short_name` rule and real icons are still open.
-- **Data stays on each device.** An offline app saves to that phone's browser storage, so a budget on the phone and on the laptop are separate copies until a sync design exists. An app can offer a JSON backup, saved through the store's wrapper, and restore it from the file.
-- **Friendly offline screens.** Backend apps need the host awake. If it is not, the cached app shows "Budget's computer is asleep" instead of a browser error. If Tailscale itself is off, it says how to turn it back on. In Q3 (Chromium), a host that accepts connections and never answers (a stand-in for an asleep one) held each request about 30 seconds before it failed, so the screen should not wait for a request to fail. The cached app opens from the cache at once (cache first, then refresh; see Decisions), and the screen is shown when a refresh or backend request gets no answer ([Q3 results](docs/spike-findings.md#install-and-offline-q3)).
-- **Keep awake while plugged in.** The laptop installer offers this as one setting.
-- **Moving to an always-on box later.** A "Move my store" option copies apps to a new host and keeps their links.
-
-### Opening apps from the phone
-
-- **QR code once, home screen icon forever.** After the first scan, the user only taps the icon.
-- **The store is an app too.** The store installs to the home screen as a launcher, so every app is one tap away, plus an "Add to Home Screen" guide with pictures for iPhone and Android.
-- **Links never change.** Each app keeps its `ts.net` name across updates, moves and replacements, so icons keep working. Today an app keeps its `/apps/<slug>/` link across updates. A removed app's slug is free again, so a new app with the same title takes its link, and an old Home Screen icon would open the new app; that is accepted for now.
-
-Sources: [Tailscale VPN On Demand](https://tailscale.com/docs/features/client/ios-vpn-on-demand), [sharing a machine](https://tailscale.com/docs/features/sharing), [inviting vs sharing](https://tailscale.com/docs/reference/inviting-vs-sharing).
-
-## Prior art and building blocks
-
-No existing product combines tailnet-only access, sandboxed runtimes, a supply-chain gate and a non-technical upload flow; the pieces exist separately.
-
-| Project | What it does | What we take from it |
-| --- | --- | --- |
-| [TSLink](https://mcpservers.org/servers/tslink-md) | Private per-app addresses on a tailnet, a portal, CLI and MCP for agents | Closest match; access layer only, no install or isolation |
-| [Ambit](https://www.skills.sh/toxicpine/ambit-skills/ambit-mcp) | Agent deploys to private networks on Fly.io | The "private by construction" rule: no option to go public |
-| [Tailscale Services](https://tailscale.com/blog/services-ga) | Stable name and virtual IP per service, generally available since Feb 2026 | One name per app, independent of the host |
-| [TSDProxy](https://almeidapaulopt.github.io/tsdproxy/docs/faq/) | Puts labelled Docker containers on a tailnet | A lighter option for plain containers |
-| [Headscale](https://github.com/juanfont/headscale) | Open-source, self-hosted Tailscale coordination server | A later option for users who run everything themselves |
-| [Tailscale skill](https://tailscale.com/docs/features/tailscale-skill) | Reference material for coding agents (alpha) | Useful context for the deploy skill; gives no access itself |
-| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security/isolation/) | MicroVM per sandbox, deny-by-default egress, private Docker engine | Runtime for backend apps |
-| Umbrel, Runtipi, CasaOS, Cosmos | Home-server app stores for existing open-source apps | The home-screen and app-store feel |
-| Coolify, Dokploy | Self-hosted Heroku-style PaaS | Deploy ergonomics; not built for agents or isolation |
-
-Related write-up: [self-hosting agent-built apps on a Mac mini](https://metedata.substack.com/p/016-my-personal-software-journey).
-
 ## First workflow: ask the assistant, open the app on a phone
 
 The first build is a running skeleton: one loop from installing the store to opening an app on a phone, with the assistant doing the deploying. It runs with Claude Code on Linux (Omarchy) first; other assistants and platforms come later. The full plan, with its decisions and slices, is [the first workflow plan](plans/first-workflow-skeleton.md).
@@ -221,62 +46,6 @@ The store page lists the apps throughout.
 
 The whole loop runs. On a clean Linux user account, `humhive install`, the Tailscale login and a fresh Claude Code session ran every step above, on the laptop and the iPhone. A Playwright test runs the loop through the store's API and page in CI (deploy, see it on the store page, open it, update it, remove it), in Chromium and WebKit, and a Go test drives the MCP server over stdio. Each slice was also checked by hand; see the plan's slice results.
 
-### The original target: drop an HTML file
-
-The brainstorm's first workflow was a loop of seven steps, built around the drop page. It is still the target for drag and drop, which is deferred with the tray app (see Decisions and next steps). The skeleton already covers parts of it: installing as a systemd user service (step 1), signing in once with tsnet (step 2), and opening the app on the phone from a QR code (step 7, online only). Dropping (step 4), checking and packaging (step 5) and per-app addresses (step 6) come later. Three shared steps carry most of the risk, so each gets a spike before it is built (steps 2 and 6 share one).
-
-```
- Sign-in, packaging and per-app addresses are the hard parts      [!] = hard part, spike first
-
- SHARED STEPS                                  LINUX (OMARCHY)            WINDOWS
- ┌──────────────────────────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
- │ 1. Install the store                 │     │ Install script or    │   │ [!] Signed installer so  │
- │ One app with Tailscale built in      │     │ AUR package; runs as │   │ SmartScreen doesn't warn;│
- │ (tsnet). No separate Tailscale.      │     │ a systemd user svc   │   │ runs as a tray app       │
- └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
- ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
- │ 2. Sign in once                  [!] │     │ Opens the default    │   │ Opens the default        │
- │ Browser sign-in, then check MagicDNS │     │ browser via xdg-open │   │ browser                  │
- │ and HTTPS certificates are on        │     │                      │   │                          │
- └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
- ┌──────────────────▼───────────────────┐
- │ 3. Add your phone                    │       same on both               same on both
- │ QR code, Tailscale app, same sign-in,│
- │ then VPN On Demand / Always-on VPN   │
- └──────────────────┬───────────────────┘
- ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
- │ 4. Drop an app                       │     │ Store page in the    │   │ Also drag onto the tray  │
- │ Drag the .html from Downloads onto   │     │ browser              │   │ icon, or right-click a   │
- │ the store page                       │     │                      │   │ file › Add to Humhive    │
- └──────────────────┬───────────────────┘     └──────────────────────┘   └──────────────────────────┘
- ┌──────────────────▼───────────────────┐
- │ 5. Check and package             [!] │       same on both               same on both
- │ Name, icon, vendor CDN libs with SRI,│
- │ inject CSP, manifest, service worker,│
- │ wrap the app in a sandboxed frame    │
- └──────────────────┬───────────────────┘
- ┌──────────────────▼───────────────────┐
- │ 6. Give it an address            [!] │       same on both               same on both
- │ Two HTTPS names per app (wrapper and │
- │ frame); authorising them needs no    │
- │ new sign-in                          │
- └──────────────────┬───────────────────┘
- ┌──────────────────▼───────────────────┐     ┌──────────────────────┐   ┌──────────────────────────┐
- │ 7. Open it on the phone              │     │ Laptop asleep: saved │   │ Offers keep-awake while  │
- │ Scan the QR code, Add to Home Screen;│     │ apps still open      │   │ plugged in               │
- │ the app keeps working offline        │     │                      │   │                          │
- └──────────────────────────────────────┘     └──────────────────────┘   └──────────────────────────┘
-```
-
-Most of the work is the same on both platforms; Windows adds work in installation, not in how apps are handled.
-
-### The hard parts, and how to prove them
-
-1. **Authorising each app's names (step 6).** Still open: the skeleton sidesteps it with one node and every app on one origin. Every new tailnet node or service needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage, though not cookies, which ignore ports, so even host-only cookies would be shared ([Q2 results](docs/spike-findings.md#storage-isolation)).
-2. **HTTPS certificates (step 2).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting. Both are on for the first user's tailnet; the tsnet spike confirmed it and found a real login easy ([tsnet results](docs/spike-findings.md#tsnet-spike)). Today, if certificates are off, `humhive serve` stops with a message saying what to do; the button comes later.
-3. **Packaging arbitrary AI-built HTML (step 5).** A single-file app needs inline scripts, so the CSP has to allow them (decided after Q2: by a hash of each inline script, not `'unsafe-inline'`). Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's frame origin (see the [rules from the packaging spike](docs/spike-findings.md#rules-for-the-implementation)). Test this against a set of real apps from claude.ai, ChatGPT and Grok, including whether offline caching and the manifest survive the wrapper. The packaging spike has run, in desktop Chromium ([Q2](docs/spike-findings.md#do-the-apps-still-work-q2), [Q3](docs/spike-findings.md#install-and-offline-q3), [Q4](docs/spike-findings.md#data-leaks-q4), [backup](docs/spike-findings.md#backup-save)) and on the iPhone (below); the decisions it led to are under Decisions and next steps.
-4. **Windows installer trust (step 1, Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
-
 ### What the iPhone showed
 
 The packaging spike was repeated by hand in Safari on an iPhone 14 (iOS 27.2.1), over Tailscale, on 12 and 13 Dec 2026, with the [iPhone guide](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/iphone.md). It ran the spike's own server with setup (b), not the skeleton.
@@ -289,13 +58,6 @@ The packaging spike was repeated by hand in Safari on an iPhone 14 (iOS 27.2.1),
 
 The skeleton serves apps at top level, with no wrapper or frame, so it does not hit the storage finding. Its own iPhone checks passed. The iPhone opened an app over the tailnet from its QR code, and Add to Home Screen proposed the app's name and showed its generated icon. A todo was still there after the home-screen app was swiped away and reopened. The camera opened apps from the store page's QR codes, and the store page loaded in Safari.
 
-### What differs on Windows
-
-- **Install:** a signed installer and a tray app that starts with Windows, instead of a script and a systemd user service.
-- **Adding apps:** the same store page, plus dropping a file on the tray icon or right-click › Add to Humhive, since that is how Windows users expect to send a file somewhere.
-- **Sleep:** an offer to keep the laptop awake while plugged in. On both platforms, apps saved to the phone still open while the host sleeps.
-- **Everything else**, including the phone, packaging and addresses, is identical, because the store and its built-in Tailscale are the same program on both.
-
 ## Decisions and next steps
 
 The questions below are settled. The first rows are the design the store is heading for. The rows from "First platform and assistant" on are the first build's decisions, mostly D1 to D15 of [the first workflow plan](plans/first-workflow-skeleton.md), with a few later ones (D35 to D39) from building the install; the plan has the full list. Where they differ, the first build's rows say what runs now and the design rows say where it is going.
@@ -305,7 +67,7 @@ The questions below are settled. The first rows are the design the store is head
 | Who owns a store | One store per household; other households run their own and share apps across |
 | v1 scope | Static HTML apps only; backend apps in Docker sbx come in a later version |
 | Tailscale on the host | Built into the store (tsnet); no separate Tailscale app |
-| App addresses | Two HTTPS names per app (wrapper and `-app` frame, for example `budget` and `budget-app`, for setup (b)); how, for example two tailnet nodes or Tailscale Services, is for step 6 |
+| App addresses | Two HTTPS names per app (wrapper and `-app` frame, for example `budget` and `budget-app`, for setup (b)); how, for example two tailnet nodes or Tailscale Services, is for [step 6](docs/architecture.md#the-original-target-drop-an-html-file) |
 | CDN allowlist | Measure what real apps from claude.ai, ChatGPT and Grok load first, then allow from charts (Chart.js, D3), styling (Tailwind) and UI frameworks (React, Alpine.js) |
 | App data | Browser storage only in v1: each device keeps its own copy, no sync. Backups are a JSON export saved through the store's wrapper, restored from a file (saving works from an iPhone home-screen app too, [backup on the iPhone](docs/spike-findings.md#backup-save); wrapper rules in the [spike findings](docs/spike-findings.md#backup-bridge)). In desktop Chromium the wrapper's direct save and its fallback button both work, every rule held and restore from a file picker in the app worked (9 Dec 2026, [backup results](docs/spike-findings.md#backup-save)); the rules are under Backup and restore. On iPhone, data saved in the app frame is lost when Safari or the home-screen app closes ([storage finding](docs/spike-findings.md#storage-on-iphone)), which must be solved before the frame returns |
 | Backup and restore | Decided 9 Dec 2026 after the [backup spike](docs/spike-findings.md#backup-save): the app hands a JSON string of at most 5 MiB (UTF-8) to the wrapper after a tap; the wrapper names the file `<app>-backup-<the user's local date>.json` with type `application/json`. "One save per tap" is approximated as one save per 5 seconds while the tap's activation lasts (Chromium: about 5 s), so a second tap within 5 s is refused, and an app can turn any tap into a saved file. The fallback (the wrapper's own "Save backup" button) also needs the tap, and ties each save to a tap on the store's button. Restore is in the app, through its own file picker; the app validates the JSON and uses `textContent` (build-skill rule 11). On the iPhone both saves and restore work, in a tab and a home-screen app, and the fallback uses the share sheet ([backup on the iPhone](docs/spike-findings.md#backup-save)) |
@@ -334,19 +96,19 @@ The questions below are settled. The first rows are the design the store is head
 
 **Leaning towards: Go + Flutter as the approved stack for backend apps** (the later-version tier). It is the same stack the store itself is built in, so its templates, testing levels and coverage rules can be reused for the apps users build.
 
-- [x] Spike packaging (step 5): real apps from claude.ai, ChatGPT and Grok under the CSP and sandboxed frame, in desktop Chromium ([Q2](docs/spike-findings.md#do-the-apps-still-work-q2), [Q3](docs/spike-findings.md#install-and-offline-q3), [Q4](docs/spike-findings.md#data-leaks-q4), [backup](docs/spike-findings.md#backup-save)) and on the iPhone ([Q2](docs/spike-findings.md#do-the-apps-still-work-q2), [Q3](docs/spike-findings.md#install-and-offline-q3), [Q4](docs/spike-findings.md#data-leaks-q4), [backup](docs/spike-findings.md#backup-save), [storage](docs/spike-findings.md#storage-on-iphone)), with the CDN libraries they load ([static findings](docs/spike-findings.md#sample-apps-and-libraries-q1))
+- [x] Spike packaging ([step 5](docs/architecture.md#the-original-target-drop-an-html-file)): real apps from claude.ai, ChatGPT and Grok under the CSP and sandboxed frame, in desktop Chromium ([Q2](docs/spike-findings.md#do-the-apps-still-work-q2), [Q3](docs/spike-findings.md#install-and-offline-q3), [Q4](docs/spike-findings.md#data-leaks-q4), [backup](docs/spike-findings.md#backup-save)) and on the iPhone ([Q2](docs/spike-findings.md#do-the-apps-still-work-q2), [Q3](docs/spike-findings.md#install-and-offline-q3), [Q4](docs/spike-findings.md#data-leaks-q4), [backup](docs/spike-findings.md#backup-save), [storage](docs/spike-findings.md#storage-on-iphone)), with the CDN libraries they load ([static findings](docs/spike-findings.md#sample-apps-and-libraries-q1))
 - [x] Build the first workflow as a running skeleton: the assistant deploys, the app opens on the laptop and the iPhone, update and remove, with `humhive install` and a Playwright test of the whole loop ([plan](plans/first-workflow-skeleton.md))
 - [ ] Write the full build skill and starter HTML file from the packaging spike's findings ([draft rules](docs/spike-findings.md#build-skill-rules); approved library list, CSP, sandbox limits, no cookies); the first build installs a minimal skill
 - [ ] Decide whether the upload check also flags any outside URL in a static app's file, as the [Q4 results](docs/spike-findings.md#data-leaks-q4) suggest; the library allowlist covers CDN scripts only
 - [ ] Mock up the "this app was blocked" screen and its paste-back-to-the-assistant suggestion
-- [ ] Prototype the QR phone onboarding and the setup checklist the store ticks, and how a user adds the build skill to claude.ai, and the step 2 check that MagicDNS and HTTPS certificates are on, with a button that opens the admin setting (the first build has `humhive install` and the Tailscale login link)
+- [ ] Prototype the QR phone onboarding and the setup checklist the store ticks, and how a user adds the build skill to claude.ai, and the [step 2](docs/architecture.md#the-original-target-drop-an-html-file) check that MagicDNS and HTTPS certificates are on, with a button that opens the admin setting (the first build has `humhive install` and the Tailscale login link)
 - [ ] Test phone setup with a non-technical user (iPhone and Android) and time it
 
 The first workflow plan's [later slices](plans/first-workflow-skeleton.md#later-slices-agreed-out-of-scope-for-this-plan), which take in what was the drop page:
 
 - [ ] More assistants and platforms: Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint
 - [ ] iPhone storage: make the app frame's data last on iPhone once the wrapper and frame return; the candidates are the wrapper keeping the data, the Storage Access API, and different names for the wrapper and the frame ([storage finding](docs/spike-findings.md#storage-on-iphone))
-- [ ] The security layers: each app on its own origins (the per-app address spike, step 6: prove each app can get two HTTPS names on a real tailnet, wrapper and `-app` frame, for example as two tailnet nodes or with Tailscale Services; a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app, where even host-only cookies are shared between ports); the CSP with inline-script hashes; the sandboxed frame and wrapper (setup b); the dependency allowlist and vendoring; the upload checks (WebRTC, resource hints, cookies); the store's cookie rules (`__Host-` cookies only, no cookie-based sessions, oversized `Cookie` headers tolerated, tested up to the browser's full jar size); and sharing (Just me or Family), with tailnet callers identified by Tailscale WhoIs
+- [ ] The security layers: each app on its own origins (the per-app address spike, [step 6](docs/architecture.md#the-original-target-drop-an-html-file): prove each app can get two HTTPS names on a real tailnet, wrapper and `-app` frame, for example as two tailnet nodes or with Tailscale Services; a one-click approve link vs an OAuth client minting keys for tagged nodes vs the fallback of one node with a port per app, where even host-only cookies are shared between ports); the CSP with inline-script hashes; the sandboxed frame and wrapper (setup b); the dependency allowlist and vendoring; the upload checks (WebRTC, resource hints, cookies); the store's cookie rules (`__Host-` cookies only, no cookie-based sessions, oversized `Cookie` headers tolerated, tested up to the browser's full jar size); and sharing (Just me or Family), with tailnet callers identified by Tailscale WhoIs
 - [ ] Staying on the tailnet after a logout: the store only watches the Tailscale login while it first joins; it should notice when the node needs a login again (the machine deleted in the admin console, or its key expired), drop its `ts.net` links, show a new login link on the store page and rejoin
 - [ ] Offline: both service workers, cache first and then refresh, with precache lists generated at upload; test an app opens at once against a host that never answers; a way to retire a deleted app's caches and worker (for example 410 → delete caches and unregister, since stale-while-revalidate serves documents from the cache whatever the host answers; the 410 arrives with the background refresh, so the app still shows on that open and is gone from the next)
 - [ ] Smaller page downloads: serve the store page's files pre-compressed

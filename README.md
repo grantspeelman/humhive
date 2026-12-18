@@ -8,6 +8,7 @@
 
 **A private, safe home for the apps you build with AI.**
 Ask your AI to put an app on it, open it on your phone, and only your devices can reach it.
+More in [the vision](docs/vision.md).
 
 ```
    ┌──────────────────────────────────────────┐

@@ -280,7 +280,7 @@ As when the plan was agreed (13 Dec 2026).
   - the Storage Access API;
   - different names for the wrapper and the frame.
 - **Security layers:**
-  - each app on its own origins (step 6: per-app names, and how they're authorised);
+  - each app on its own origins ([step 6](../docs/architecture.md#the-original-target-drop-an-html-file): per-app names, and how they're authorised);
   - the CSP with inline-script hashes;
   - the sandboxed frame and wrapper (setup b);
   - the dependency allowlist and vendoring;

@@ -1,0 +1,26 @@
+# User experience
+
+## UX principles
+
+The UX decides whether anyone uses the store, because the security work is invisible. Each principle below is shown in the mockups.
+
+- **Looks like a phone home screen.** A grid of app icons with names, plus one large drop area. No settings, logs or dashboards on the front page. Today's store page is a plain list of the apps, each with its link and QR code, and has no drop area yet.
+- **Adding an app is one step.** Ask the assistant to put it on the phone (or, later, drop the file); the name comes from its `<title>` and the icon is generated. Editing them comes later.
+- **Feels like a real app.** The store injects a web manifest, so "Add to Home Screen" installs each app with its own icon, full screen.
+- **Mistakes are easy to undo.** Replacing an app keeps its link and keeps the old version for 30 days. Today an update keeps the link and the replaced version; restoring it, and undoing a removal, come later.
+- **Warnings are yes/no questions in plain English.** For example: "This app wants to load a chart tool from the internet. Keep a safe copy?" Problems the user cannot fix come with a suggestion they can paste back into the assistant that built it.
+- **Sharing is one toggle.** "Who can open this? Just me / Family" maps to Tailscale grants behind the scenes.
+- **The phone is the main screen.** Every ready app shows a QR code so the user can open it on their phone straight away.
+
+## Setup and onboarding
+
+Setup is the hardest part of the experience, so the target is one install command plus one QR code.
+
+**Today,** on the Linux laptop that runs Claude Code: build with `rake build`, then run `bin/humhive install` (see the [README](../README.md#install)). It copies the binary to `~/.local/bin/humhive`, registers the MCP server with Claude Code for the user, writes the skill and starts `humhive.service`, a systemd user service for the store; running it again upgrades (D35). On first start the store waits for a Tailscale login: the store page at `http://localhost:4747` shows a "Log in to Tailscale" banner with the link, and the link is also in `journalctl --user -u humhive`. The page checks every few seconds, so once the user has logged in the banner goes and the apps get their links without a reload (D39). After that one login the store joins the tailnet itself. The tailnet needs MagicDNS and HTTPS certificates on. The phone joins by hand with the Tailscale app, and so does the laptop, to open apps at their `ts.net` links; the store itself joins on its own. In the tsnet spike, the login was easy and the first certificate took about 37 seconds; a restart needed no new login ([tsnet results](spike-findings.md#tsnet-spike)). The steps below, with the phone QR code and the checklist the store ticks, are still the target.
+
+1. **A host.** Any always-on machine: a mini PC, an old laptop or a small server. It runs Humhive, the static app server and, for backend apps, Docker Sandboxes.
+2. **Tailscale on the host.** The installer joins the host to the user's tailnet and tags it, so it can serve apps but not start connections to other devices.
+3. **The phone joins.** The store shows a "scan this to add your phone" QR code that leads to the Tailscale app and sign-in.
+4. **Done.** Humhive opens at its tailnet address and shows the empty home screen with the drop area.
+
+**Platform notes for Docker Sandboxes:** `sbx` installs on macOS, Windows and Ubuntu. Long-running apps are supported with `sbx run --detach`, and published ports bind to the host's loopback, so `tailscale serve` is the only way in. Building custom sbx templates needs Docker Desktop, which is awkward on a headless Linux host; templates could be built elsewhere and pulled from a registry.
