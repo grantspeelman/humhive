@@ -8,7 +8,7 @@ How Humhive is built and where it runs. Today is what the running skeleton does;
 
 The first build is a running skeleton, planned and tracked in [the first workflow plan](../plans/first-workflow-skeleton.md). In Claude Code on a Linux laptop, a user asks Claude to build an app and put it on their phone. Claude builds it and deploys it through Humhive's local MCP server, and the app opens on the laptop and on the iPhone over the tailnet. Claude can also update it and remove it. It is built on the full code design (see [Code design](code-design.md)), so later slices widen it rather than replace it.
 
-It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see [Security model](threat-model.md#threats-and-mitigations)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
+It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see the [threat model](threat-model.md#threats-and-mitigations)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
 
 Where the sections below describe something the skeleton does not do yet, they say so.
 
@@ -193,4 +193,4 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ## Not written yet
 
-The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under [Security model](threat-model.md), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
+The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under the [threat model](threat-model.md), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
