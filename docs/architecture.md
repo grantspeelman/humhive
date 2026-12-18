@@ -8,7 +8,7 @@ How Humhive is built and where it runs. Today is what the running skeleton does;
 
 The first build is a running skeleton, planned and tracked in [the first workflow plan](../plans/first-workflow-skeleton.md). In Claude Code on a Linux laptop, a user asks Claude to build an app and put it on their phone. Claude builds it and deploys it through Humhive's local MCP server, and the app opens on the laptop and on the iPhone over the tailnet. Claude can also update it and remove it. It is built on the full code design (see [Code design](code-design.md)), so later slices widen it rather than replace it.
 
-It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see [Security model](../BRAINSTORM.md#security-model)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
+It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see [Security model](threat-model.md#threats-and-mitigations)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
 
 Where the sections below describe something the skeleton does not do yet, they say so.
 
@@ -16,7 +16,7 @@ Where the sections below describe something the skeleton does not do yet, they s
 
 A user goes from an idea to an app icon on their phone in a few steps, with no accounts beyond Tailscale and their assistant. Steps 1, 2, 4 and 5 run today with Claude Code; the checks in step 3 and the sharing toggle in step 4 come later.
 
-1. **Ask.** In Claude Code, the user asks "build me a todo app and put it on my phone". Humhive's skill and its MCP server's instructions tell Claude the store's rules: one HTML file, `localStorage` for data, a `<title>` (see [Supply chain](../BRAINSTORM.md#supply-chain)).
+1. **Ask.** In Claude Code, the user asks "build me a todo app and put it on my phone". Humhive's skill and its MCP server's instructions tell Claude the store's rules: one HTML file, `localStorage` for data, a `<title>` (see [Supply chain](threat-model.md#supply-chain)).
 2. **Deploy.** Claude writes the HTML file and calls the `deploy_app` tool with its path. The local MCP server (`humhive mcp`) reads the file and uploads it to the store on the same machine.
 3. **Check.** The store names the app from its `<title>` and makes an icon. Later, it also checks what the app connects to: anything it can fix safely is fixed automatically, and at most one plain-English question is asked, such as keeping a safe copy of a chart library.
 4. **Ready.** Claude replies with the app's private link, a QR code and the store page's address, and the store page lists it with the same. The user sees only Claude's answer, not the tool's output, so `deploy_app` replies with plain text: a note to Claude and a ready-to-paste message for the user, which Claude copies into its answer as it is (D37, D38). Later, the app also gets a "Who can open it? Just me / Family" toggle.
@@ -193,4 +193,4 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ## Not written yet
 
-The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under [Security model](../BRAINSTORM.md#security-model), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
+The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under [Security model](threat-model.md), and the decisions under [Decisions and next steps](../BRAINSTORM.md#decisions-and-next-steps).
