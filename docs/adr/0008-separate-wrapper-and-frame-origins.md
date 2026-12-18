@@ -1,4 +1,4 @@
-# 10. Separate wrapper and frame origins per app (setup b)
+# 8. Separate wrapper and frame origins per app (setup b)
 
 Date: 9 Dec 2026
 
