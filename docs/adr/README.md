@@ -61,24 +61,24 @@ ADRs not yet written have no link. Their text is still in their source until it 
 
 | # | Title | Date | Status | Source |
 | --- | --- | --- | --- | --- |
-| 0001 | Tailscale built into the store with tsnet | 3 Dec 2026 | To be written | BRAINSTORM row "Tailscale on the host" |
-| 0002 | Each app has its own HTTPS names | 3 Dec 2026 | To be written | BRAINSTORM row "App addresses" (how: 0026) |
-| 0003 | App data stays in browser storage | 3 Dec 2026 | To be written | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
-| 0004 | No public deploy endpoint | 3 Dec 2026 | To be written | BRAINSTORM row "Deploy paths" |
-| 0005 | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (GraphQL server and typed client rows) |
-| 0006 | SQLite through modernc.org/sqlite | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (Database row) |
-| 0007 | Flag the leaks the CSP and sandbox can't block | 9 Dec 2026 | To be written | BRAINSTORM row "Leaks the CSP and sandbox cannot block" |
+| [0001](0001-tailscale-built-into-the-store-with-tsnet.md) | Tailscale built into the store with tsnet | 3 Dec 2026 | Accepted | BRAINSTORM row "Tailscale on the host" |
+| [0002](0002-each-app-has-its-own-https-names.md) | Each app has its own HTTPS names | 3 Dec 2026 | Accepted | BRAINSTORM row "App addresses" (how: 0026) |
+| [0003](0003-app-data-stays-in-browser-storage.md) | App data stays in browser storage | 3 Dec 2026 | Accepted | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
+| [0004](0004-no-public-deploy-endpoint.md) | No public deploy endpoint | 3 Dec 2026 | Accepted | BRAINSTORM row "Deploy paths" |
+| [0005](0005-one-graphql-schema-is-the-api-contract.md) | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | Accepted | BRAINSTORM "Libraries" section (GraphQL server and typed client rows); first plan D7 (its GraphQL part) |
+| [0006](0006-sqlite-through-modernc-sqlite.md) | SQLite through modernc.org/sqlite | 3 Dec 2026 | Accepted | BRAINSTORM "Libraries" section (Database row) |
+| [0007](0007-flag-the-leaks-the-csp-and-sandbox-cant-block.md) | Flag the leaks the CSP and sandbox can't block | 9 Dec 2026 | Accepted | BRAINSTORM row "Leaks the CSP and sandbox cannot block" |
 | [0008](0008-separate-wrapper-and-frame-origins.md) | Separate wrapper and frame origins per app (setup b) | 9 Dec 2026 | Accepted | BRAINSTORM rows "App frame setup" + "App frame sandbox tokens" |
-| 0009 | Hash-based script-src for inline scripts | 9 Dec 2026 | To be written | BRAINSTORM row "Inline scripts in apps" |
-| 0010 | Accept tailnet-wide cookies, with mitigations | 9 Dec 2026 | To be written | BRAINSTORM row "Cookies" |
-| 0011 | Offline: cache first, then refresh | 9 Dec 2026 | To be written | BRAINSTORM row "Offline caching" |
-| 0012 | One binary: the store and a local MCP server, on the Claude Code machine, for now | 13 Dec 2026 | To be written (for now) | First plan D2 + D11; BRAINSTORM rows "Where the store runs", "How the assistant deploys" (its D11 part) |
+| [0009](0009-hash-based-script-src-for-inline-scripts.md) | Hash-based script-src for inline scripts | 9 Dec 2026 | Accepted | BRAINSTORM row "Inline scripts in apps" |
+| [0010](0010-accept-tailnet-wide-cookies-with-mitigations.md) | Accept tailnet-wide cookies, with mitigations | 9 Dec 2026 | Accepted | BRAINSTORM row "Cookies" |
+| [0011](0011-offline-cache-first-then-refresh.md) | Offline: cache first, then refresh | 9 Dec 2026 | Accepted | BRAINSTORM row "Offline caching" |
+| [0012](0012-one-binary-store-and-local-mcp-server-for-now.md) | One binary: the store and a local MCP server, on the Claude Code machine, for now | 13 Dec 2026 | Accepted (for now) | First plan D2 + D11; BRAINSTORM rows "Where the store runs", "How the assistant deploys" (its D11 part) |
 | [0013](0013-one-tsnet-node-and-one-origin-for-now.md) | Apps are reached through one tsnet node and one origin, for now | 13 Dec 2026 | Accepted (for now: 0024 will supersede it, 0026 says how) | First plan D3 + D13; BRAINSTORM row "How apps are reached, for now" |
-| 0014 | Claude learns the rules from the MCP server and one skill | 13 Dec 2026 | To be written | First plan D5 + D36; BRAINSTORM rows "How the assistant deploys" (its D5 part), "The skill" |
-| 0015 | `humhive install` sets up a systemd user service | 13 Dec 2026 | To be written | First plan D6 + D35; BRAINSTORM row "Install" (its D6 and D35 parts) |
-| 0016 | Ports and adapters with fakes, and the testing bar | 13 Dec 2026 | To be written | First plan D7 (D14 stays; the GraphQL part is in 0005); BRAINSTORM row "Code bar" |
-| 0017 | The store page is a Flutter web build embedded in the store | 13 Dec 2026 | To be written | First plan D8 + D27; BRAINSTORM rows "Frontend", "Install" (its D27 part) |
-| 0018 | `localhost` and tailnet callers are the owner, for now | 13 Dec 2026 | To be written (for now: 0025 will supersede it) | First plan D10; BRAINSTORM row "Who callers are" |
+| [0014](0014-claude-learns-the-rules-from-the-mcp-server-and-one-skill.md) | Claude learns the rules from the MCP server and one skill | 13 Dec 2026 | Accepted | First plan D5 + D36; BRAINSTORM rows "How the assistant deploys" (its D5 part), "The skill" |
+| [0015](0015-humhive-install-sets-up-a-systemd-user-service.md) | `humhive install` sets up a systemd user service | 13 Dec 2026 | Accepted | First plan D6 + D35; BRAINSTORM row "Install" (its D6 and D35 parts) |
+| [0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md) | Ports and adapters with fakes, and the testing bar | 13 Dec 2026 | Accepted | First plan D7 (D14 stays; the GraphQL part is in 0005); BRAINSTORM row "Code bar" |
+| [0017](0017-the-store-page-is-a-flutter-web-build.md) | The store page is a Flutter web build embedded in the store | 13 Dec 2026 | Accepted | First plan D8 + D27; BRAINSTORM rows "Frontend", "Install" (its D27 part) |
+| [0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) | `localhost` and tailnet callers are the owner, for now | 13 Dec 2026 | Accepted (for now: 0025 will supersede it) | First plan D10; BRAINSTORM row "Who callers are" |
 | 0019 | The store sends no logs to Tailscale | 13 Dec 2026 | To be written | First plan D26 |
 | 0020 | The store page loads code and fonts only from the store | 15 Dec 2026 | To be written | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |

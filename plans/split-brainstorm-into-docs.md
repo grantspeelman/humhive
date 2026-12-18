@@ -1,6 +1,6 @@
 # Split BRAINSTORM.md into standard project docs
 
-**Status:** Agreed · **Last revised:** 17 Dec 2026
+**Status:** Agreed · **Last revised:** 18 Dec 2026
 
 ## Outcome
 
@@ -116,7 +116,7 @@ Not moved: the file's title "Humhive — how it works" and its byline (line 3: "
   - Areas: `docs/adr/`, `docs/conventions/adr.md`, `AGENTS.md`, `BRAINSTORM.md` (three rows), `plans/first-workflow-skeleton.md` (one row), the code file whose comment changes, and a pinned tool's config if one is agreed.
   - Done check: `rake docs:links` passes; `agent-apropos generate --check` and `agent-apropos lint --strict` pass; `go test ./...` passes if a Go comment changed; the PR names the ADR tools and templates checked and which, if any, was used; the user has agreed the list in review.
   - Depends on: S1 · rests on [A1], [A2]
-- [ ] **S3: The rest of the decisions table**
+- [x] **S3: The rest of the decisions table**
   - Aim: the remaining architecture rows of BRAINSTORM's table become the ADRs S2's list gives them. Scope-only rows (for example "When the first build is done", "First build") move to the first plan. The table and its opening paragraph are removed from BRAINSTORM and replaced by a link to the ADR index. Mentions of "the decisions in BRAINSTORM.md" elsewhere link to the ADR or the index, including the six `#decisions-and-next-steps` links in `docs/spike-findings.md` (each to the ADR for the row it names, or the index). The "step 6" in the "App addresses" and "App frame setup" rows (lines 432 and 438) links to the architecture doc's target section if S8 has merged; otherwise S8 links it in the ADR, by the rule under Requirements.
   - Areas: `docs/adr/`, `BRAINSTORM.md`, `plans/first-workflow-skeleton.md`, `docs/spike-findings.md` (lines 3, 35, 85, 123, 205 and 264).
   - Done check: `rake docs:links` passes; `grep -c '^| Question | Decision |' BRAINSTORM.md` prints 0; `git grep -n 'BRAINSTORM.md#decisions-and-next-steps' -- ':!plans/split-brainstorm-into-docs.md'` finds nothing; the PR lists every one of the 29 former rows with its new home.
@@ -170,3 +170,4 @@ S6, S7 and S8 only need S1, so they can run alongside S2–S4.
 - 17 Dec 2026: S2 done: `docs/adr/` with its index, template and convention, the proposed list of 33 ADRs, and ADRs 0010, 0016 and 0027. Their BRAINSTORM rows, the first plan's D38 row and the comment in `internal/mcpserver/server.go` now point at them. No ADR tool added; adr-tools is suggested in the PR as optional.
 - 18 Dec 2026: S2 review: the ADR list cut to 28 against the user's ADR guidelines, recorded in `docs/adr/README.md`; A1 now points at them. ADR 0016 became 0015 and 0027 became 0023.
 - 18 Dec 2026: S2 review: 0001 (One store per household, to the vision) and 0004 (CDN allowlist, to the roadmap) dropped; the list renumbered to 26, so the written ADRs are 0008, 0013 and 0021.
+- 18 Dec 2026: S3 done: 16 ADRs written (0001–0007, 0009–0012, 0014–0018), and the index links them. The decisions table and its opening paragraph are gone from BRAINSTORM, replaced by a link to the ADR index. The six scope rows moved to the first plan, which already said them, as a short section pointing to its D-numbers. "Who owns a store", "v1 scope", the "Backup and restore" limits and "CDN allowlist" stay in BRAINSTORM, in a labelled list under Decisions and next steps, because the vision and architecture docs (#45) and the roadmap (S9) haven't merged; whichever slice creates each home moves its item. The spike findings' six `#decisions-and-next-steps` links point at the ADRs or the index (the CDN allowlist and backup limits at BRAINSTORM.md until their homes exist), and the first plan's "Later slices" cite ADRs 0004 and 0011.

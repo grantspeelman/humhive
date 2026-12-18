@@ -1,6 +1,6 @@
 # Spike findings
 
-What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) and the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)). The decisions they led to are in [BRAINSTORM.md](../BRAINSTORM.md#decisions-and-next-steps); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
+What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) and the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
 
 ## Summary
 
@@ -32,7 +32,7 @@ Setup (b) was chosen. The rules it led to are under [Rules for the implementatio
 Read statically from the 15 [sample apps](#where-the-test-apps-came-from), then confirmed at run time with the CSP in report-only mode.
 
 - **One outside URL in 15 apps:** `https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js` (budget-tracker-grok), with no `integrity`. No fonts, stylesheets, images, import maps, `import()`, network APIs or WebRTC. 2 of 3 budget trackers drew their pie with a CSS `conic-gradient`. Once vendored, Chart.js made no requests and needed no `'unsafe-eval'`.
-- **Draft allowlist:** Chart.js 4.4.1 only. The rule: a library goes on the draft allowlist if at least two sample apps use it, or it is in a category the [CDN allowlist decision](../BRAINSTORM.md#decisions-and-next-steps) already names (charts, styling, UI frameworks). Chart.js is used by one app, but charts is such a category; nothing else qualified. The sample is too small and too shaped by our prompts to tell "a handful of CDNs" from "a long tail".
+- **Draft allowlist:** Chart.js 4.4.1 only. The rule: a library goes on the draft allowlist if at least two sample apps use it, or it is in a category the CDN allowlist decision (in [BRAINSTORM.md](../BRAINSTORM.md), headed for the roadmap) already names (charts, styling, UI frameworks). Chart.js is used by one app, but charts is such a category; nothing else qualified. The sample is too small and too shaped by our prompts to tell "a handful of CDNs" from "a long tail".
 - **Storage:** 12 of 15 use `localStorage`; the 3 quizzes store nothing. None uses cookies, IndexedDB or the Cache API. Keys are generic (`cosyRecipeBook`), so they rely on per-app origins. All 3 budget trackers saved without being asked.
 - **When `localStorage` throws:** Claude's apps carry on silently and lose data; ChatGPT's warn the user; Grok's break (an unwrapped `setItem` stops the screen updating).
 - **Sandbox tokens:** the 10 apps with a `<form>` need `allow-forms` (all call `preventDefault`, so `form-action 'none'` doesn't matter). 7 apps need `allow-modals`: every app that `confirm`s before deleting, which includes the 3 recipe books with their Print button. Only recipe-book-claude's unasked backup used a download. No app uses pop-ups, `target=`, top navigation, `postMessage` or `prompt()`.
@@ -82,7 +82,7 @@ Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `loca
 - Cookies ignore ports, so with a port-per-app fallback even host-only and `__Host-` cookies would be shared.
 - IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
 
-The decision (accepted, with mitigations) and the remaining risks are in the [threat table](../BRAINSTORM.md#security-model) and the Cookies row of [Decisions](../BRAINSTORM.md#decisions-and-next-steps).
+The decision (accepted, with mitigations) and the remaining risks are in the [threat table](../BRAINSTORM.md#security-model) and [ADR 0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md).
 
 ### Install and offline (Q3)
 
@@ -120,7 +120,7 @@ A [malicious app](#where-the-test-apps-came-from) tried 80 ways out, one per pag
 - **iPhone (25 of the 80, by hand):** the same two ways out, WebRTC (the TURN user name arrived 8 times) and host names, but by fewer routes: `dns-prefetch`, `preconnect` and the two tapped links. Blocked frame navigations and the form post made no lookup in Safari. Everything else on the short list was blocked, and the backup bridge refused floods, late messages and other windows. The other 55 channels are untested on the iPhone, not blocked.
 - **Not tried:** a WebRTC data channel to a peer built into the app, permission prompts, clipboard, Web Share, Push, timing or cache side channels, the app registering its own service worker. On a real phone, the attacker's own DNS server.
 
-The decisions (upload check for WebRTC and resource hints, the reworded promise, both tokens allowed, network-level controls later) are in the Security model's [threat table](../BRAINSTORM.md#security-model) and [Decisions](../BRAINSTORM.md#decisions-and-next-steps). Still open there: whether the upload check also flags any outside URL in the file.
+The decisions (upload check for WebRTC and resource hints, the reworded promise, both tokens allowed, network-level controls later) are in the Security model's [threat table](../BRAINSTORM.md#security-model) and ADRs [0007](adr/0007-flag-the-leaks-the-csp-and-sandbox-cant-block.md) and [0008](adr/0008-separate-wrapper-and-frame-origins.md) (the tokens). Still open there: whether the upload check also flags any outside URL in the file.
 
 ### Backup save
 
@@ -202,7 +202,7 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 ## Rules for the implementation
 
-Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in [BRAINSTORM.md](../BRAINSTORM.md). The decisions behind them (setup (b), the tokens, hash-based `script-src`, cookies, cache first then refresh, backup and restore) are in [Decisions](../BRAINSTORM.md#decisions-and-next-steps). The spike served these headers word for word; `'self'` means the app's own origin.
+Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in [BRAINSTORM.md](../BRAINSTORM.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md)), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin.
 
 ### App document headers
 
@@ -261,7 +261,7 @@ The wrapper's `frame-src` is what stops the frame navigating itself elsewhere (t
 
 ### Backup bridge
 
-The decided limits (5 MiB, the file name, the 5-second window, the fallback needs a tap, restore in the app) are in BRAINSTORM's [Backup and restore](../BRAINSTORM.md#decisions-and-next-steps) row. How the wrapper applies them:
+The decided limits (5 MiB, the file name, the 5-second window, the fallback needs a tap, restore in the app) are in the Backup and restore item of [BRAINSTORM.md](../BRAINSTORM.md), under Decisions and next steps, until the architecture doc takes them; the decision itself is [ADR 0003](adr/0003-app-data-stays-in-browser-storage.md). How the wrapper applies them:
 
 - Accept a message only if `event.source` is the app frame's window **and** `event.origin` is the frame's origin. Never drop the source check: a nested frame inside the app has the app's origin.
 - The message is `{ type: '<name>:backup', json: <string> }`; anything else is "not a backup message". The spike used `snugcubby:backup`, from the project's earlier name.
