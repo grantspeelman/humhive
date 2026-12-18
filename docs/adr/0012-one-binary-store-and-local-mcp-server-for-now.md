@@ -6,7 +6,7 @@ Date: 13 Dec 2026
 
 Accepted
 
-This is a "for now" decision. No ADR is planned yet to supersede it; the always-on host in the design (BRAINSTORM.md, Architecture) is the target.
+This is a "for now" decision. No ADR is planned yet to supersede it; the always-on host in the design (BRAINSTORM.md, Architecture, now in [Architecture](../architecture.md#target)) is the target.
 
 ## Context
 

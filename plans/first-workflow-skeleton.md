@@ -291,7 +291,7 @@ These were the first build's scope rows in BRAINSTORM's decisions table, moved h
   - the Storage Access API;
   - different names for the wrapper and the frame.
 - **Security layers:**
-  - each app on its own origins (step 6: per-app names, and how they're authorised);
+  - each app on its own origins ([step 6](../docs/architecture.md#the-original-target-drop-an-html-file): per-app names, and how they're authorised);
   - the CSP with inline-script hashes;
   - the sandboxed frame and wrapper (setup b);
   - the dependency allowlist and vendoring;

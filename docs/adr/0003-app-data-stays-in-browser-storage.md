@@ -14,7 +14,7 @@ Static apps save their data in the browser. Many users will run the store on a l
 
 Browser storage only in v1: each device keeps its own copy, no sync. Backups are a JSON export saved through the store's wrapper, restored from a file.
 
-Decided 9 Dec 2026 after the [backup spike](../spike-findings.md#backup-save): the app hands a JSON string to the wrapper after a tap, and the wrapper names the file and saves it. The fallback (the wrapper's own "Save backup" button) also needs the tap. Restore is in the app, through its own file picker; the app validates the JSON and uses `textContent` ([build-skill rule 11](../spike-findings.md#build-skill-rules)). The wrapper's rules are in the [spike findings](../spike-findings.md#backup-bridge); the limits go to the architecture doc and sit until then in BRAINSTORM.md's "Decisions and next steps".
+Decided 9 Dec 2026 after the [backup spike](../spike-findings.md#backup-save): the app hands a JSON string to the wrapper after a tap, and the wrapper names the file and saves it. The fallback (the wrapper's own "Save backup" button) also needs the tap. Restore is in the app, through its own file picker; the app validates the JSON and uses `textContent` ([build-skill rule 11](../spike-findings.md#build-skill-rules)). The wrapper's rules are in the [spike findings](../spike-findings.md#backup-bridge); the limits are in the architecture doc's [Backup and restore](../architecture.md#backup-and-restore).
 
 **Chosen over:** syncing data between devices (deferred until a sync design exists); `allow-downloads` on the app frame.
 
@@ -30,4 +30,4 @@ On iPhone, data saved in the app frame is lost when Safari or the home-screen ap
 
 ## Source
 
-BRAINSTORM.md, decisions table, rows "App data" and "Backup and restore" (its architectural point; its limits and file naming go to the architecture doc).
+BRAINSTORM.md, decisions table, rows "App data" and "Backup and restore" (its architectural point; its limits and file naming go to the [architecture doc](../architecture.md#backup-and-restore)).

@@ -60,7 +60,7 @@ Tagging each threat with a STRIDE category is not written yet.
 | --- | --- |
 | Strangers on the internet find and attack an app | Apps are only reachable on the tailnet; no public ports |
 | A static app sends what you type to an outside server | Mostly stopped: a strict Content-Security-Policy on every app (`connect-src 'self'`, no external scripts) and the sandboxed frame block every request, load, pop-up and top-page navigation tested in Chromium (three channels could not be observed), and every one on the short list tested in iPhone Safari ([Q4 on the iPhone](spike-findings.md#data-leaks-q4)). Not fully preventable: a deliberately malicious app could still leak data through WebRTC or host-name lookups, in small pieces (each piece up to about 250 characters), but as many as it likes, which nothing the store can set on the page blocks. The upload check flags apps that use WebRTC or resource hints; it catches apps that do this openly, not deliberately hidden code (host names built at run time), and not the other host-name routes (frame navigations, meta refresh, form posts, tapped links), which use no resource hint ([Q4 results](spike-findings.md#data-leaks-q4)) |
-| One app reads another app's saved data | Each app on its own hostnames (a wrapper origin and a separate frame origin; step 6 to prove), so the browser isolates its storage (`localStorage` and the like). Not fully for cookies: `ts.net` is on the Public Suffix List, so every host on a tailnet is one site. An app cannot read another app's host-only cookies, but it can set cookies for the whole tailnet (`Domain=`) that every other app can read and that the store and other tailnet services receive, and it can fill the cookie jar. Accepted (decided 9 Dec 2026), with mitigations: the store's cookies must be `__Host-` cookies, so apps cannot read or overwrite them, and a same-named cookie an app sets with `Domain=` cannot shadow them (cookie tossing), as it can a plain host-only cookie; neither stops eviction; the store does not depend on cookies for sign-in or sessions, so evicting them doesn't sign anyone out; it tolerates oversized `Cookie` headers rather than failing; the build skill tells apps not to use cookies and to use `localStorage`; the upload check flags `document.cookie` and `cookieStore` use (advisory only). Still accepted risk: apps exchanging data through tailnet-wide cookies, an app planting tailnet-wide cookies that other tailnet services receive, and jar flooding that breaks requests to other tailnet services that do not tolerate oversized `Cookie` headers (Humhive's own server, which serves the store and every app's wrapper and frame hosts, tolerates them; that tolerance should be tested up to the browser's full jar size when the store's cookie rules are built; [Q2 results](spike-findings.md#storage-isolation)) |
+| One app reads another app's saved data | Each app on its own hostnames (a wrapper origin and a separate frame origin; [step 6](architecture.md#the-original-target-drop-an-html-file) to prove), so the browser isolates its storage (`localStorage` and the like). Not fully for cookies: `ts.net` is on the Public Suffix List, so every host on a tailnet is one site. An app cannot read another app's host-only cookies, but it can set cookies for the whole tailnet (`Domain=`) that every other app can read and that the store and other tailnet services receive, and it can fill the cookie jar. Accepted (decided 9 Dec 2026), with mitigations: the store's cookies must be `__Host-` cookies, so apps cannot read or overwrite them, and a same-named cookie an app sets with `Domain=` cannot shadow them (cookie tossing), as it can a plain host-only cookie; neither stops eviction; the store does not depend on cookies for sign-in or sessions, so evicting them doesn't sign anyone out; it tolerates oversized `Cookie` headers rather than failing; the build skill tells apps not to use cookies and to use `localStorage`; the upload check flags `document.cookie` and `cookieStore` use (advisory only). Still accepted risk: apps exchanging data through tailnet-wide cookies, an app planting tailnet-wide cookies that other tailnet services receive, and jar flooding that breaks requests to other tailnet services that do not tolerate oversized `Cookie` headers (Humhive's own server, which serves the store and every app's wrapper and frame hosts, tolerates them; that tolerance should be tested up to the browser's full jar size when the store's cookie rules are built; [Q2 results](spike-findings.md#storage-isolation)) |
 | A backend app leaks data or calls home | Runs in a Docker sbx microVM with deny-by-default outbound traffic |
 | A backend app attacks the host or other apps | sbx hypervisor boundary; sandboxes cannot reach each other or the host network |
 | A compromised device on the tailnet reaches everything | Tailscale grants per app (Just me / Family); the store host is tagged so it cannot start connections to your other devices |
@@ -81,6 +81,37 @@ The agent never picks dependencies freely: it builds from a small set of approve
 6. **Update templates, not apps.** A scheduled job refreshes each template's lockfile, runs a vulnerability scan (for example osv-scanner) and rebuilds. Apps pick up the update on their next redeploy, so there are a handful of baselines to maintain instead of every app.
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
+
+The flowchart shows both paths, and where the user gets asked. Dashed boxes are planned; today Claude follows only the MCP server's instructions and a minimal skill (see "What the skeleton has" below).
+
+```mermaid
+flowchart LR
+    subgraph backend["Backend app (items 1–4 and 6)"]
+        direction TB
+        job["Scheduled job: refresh lockfile, scan, rebuild (planned)"]
+        tpl["Approved template: pinned deps, base image by digest, ~7-day cooldown (planned)"]
+        check["Deploy check: lockfile vs. allowlist (planned)"]
+        ask["Ask the user (planned)"]
+        build["Build sbx: package registries only (planned)"]
+        run["Run sbx: no outbound, or only needed APIs (planned)"]
+    end
+    subgraph static["Static app (item 5)"]
+        direction TB
+        skill["Build skill and starter HTML file (planned; a minimal skill exists today)"]
+        upload["Upload check: every upload, however it was built (planned)"]
+        vendor["Approved CDN libraries fetched at upload, pinned with integrity hashes and served locally, so the CSP can block outside scripts (planned)"]
+    end
+    job -- "updates; apps get it on redeploy" --> tpl
+    tpl --> check
+    check -- "anything new" --> ask
+    check -- "nothing new" --> build
+    ask -- "if the user agrees" --> build
+    build --> run
+    skill --> upload --> vendor
+    classDef planned stroke-dasharray: 5 5
+    class job,tpl,check,ask,build,run,skill,upload,vendor planned
+    backend ~~~ static
+```
 
 **Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Humhive's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests, no WebRTC and no resource hints (such as `dns-prefetch` or `preconnect`); browser storage only (`localStorage`, no cookies), with backup only through the store's wrapper and restore through a file picker in the app; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
 

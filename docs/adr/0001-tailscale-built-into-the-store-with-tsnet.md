@@ -24,4 +24,4 @@ The [tsnet spike](../spike-findings.md#tsnet-spike) later showed tsnet runs agai
 
 ## Source
 
-BRAINSTORM.md, decisions table, row "Tailscale on the host"; the decision is also in BRAINSTORM.md, "Making the network parts simple", "Setting up the host".
+BRAINSTORM.md, decisions table, row "Tailscale on the host"; the decision is also in BRAINSTORM.md, "Making the network parts simple", "Setting up the host" (now in [Architecture](../architecture.md#setting-up-the-host)).

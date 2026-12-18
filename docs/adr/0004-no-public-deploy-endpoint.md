@@ -26,4 +26,4 @@ Whatever the path, the same checks run on the receiving side. The store does not
 
 ## Source
 
-BRAINSTORM.md, decisions table, row "Deploy paths"; BRAINSTORM.md, "Deploy paths" section.
+BRAINSTORM.md, decisions table, row "Deploy paths"; BRAINSTORM.md, "Deploy paths" section (now in [Architecture](../architecture.md#deploy-paths)).

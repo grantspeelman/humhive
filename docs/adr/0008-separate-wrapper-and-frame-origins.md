@@ -20,7 +20,7 @@ The frame's sandbox tokens: `allow-scripts`, `allow-forms` (10 of 15 sample apps
 
 ## Consequences
 
-That each app can get its own names with HTTPS on a real tailnet is still to be proven in the per-app address spike (step 6).
+That each app can get its own names with HTTPS on a real tailnet is still to be proven in the per-app address spike ([step 6](../architecture.md#the-original-target-drop-an-html-file)).
 
 On iPhone, the frame's data does not survive closing Safari or the app as built, so this setup needs one of the options in the [storage finding](../spike-findings.md#storage-on-iphone).
 

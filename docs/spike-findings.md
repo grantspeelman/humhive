@@ -261,7 +261,7 @@ The wrapper's `frame-src` is what stops the frame navigating itself elsewhere (t
 
 ### Backup bridge
 
-The decided limits (5 MiB, the file name, the 5-second window, the fallback needs a tap, restore in the app) are in the Backup and restore item of [BRAINSTORM.md](../BRAINSTORM.md), under Decisions and next steps, until the architecture doc takes them; the decision itself is [ADR 0003](adr/0003-app-data-stays-in-browser-storage.md). How the wrapper applies them:
+The decided limits (5 MiB, the file name, the 5-second window, the fallback needs a tap, restore in the app) are under [Backup and restore](architecture.md#backup-and-restore) in the architecture doc; the decision itself is [ADR 0003](adr/0003-app-data-stays-in-browser-storage.md). How the wrapper applies them:
 
 - Accept a message only if `event.source` is the app frame's window **and** `event.origin` is the frame's origin. Never drop the source check: a nested frame inside the app has the app's origin.
 - The message is `{ type: '<name>:backup', json: <string> }`; anything else is "not a backup message". The spike used `snugcubby:backup`, from the project's earlier name.
