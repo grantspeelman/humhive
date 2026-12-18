@@ -30,7 +30,7 @@ To change an app, the user asks ("change the colour"): Claude redeploys it with 
 
 ### Context and containers
 
-One always-on host runs the whole store, and the only way to reach it is over the tailnet. The diagram is the target. The skeleton runs on the same laptop as Claude Code, as one tailnet node, with every app on one origin and no CSP, frame or backend tier yet (see [ADR 0013](adr/0013-one-tsnet-node-and-one-origin-for-now.md) and the [ADR index](adr/README.md)).
+One always-on host runs the whole store, and the only way to reach it is over the tailnet. The diagram is the target. The skeleton runs on the same laptop as Claude Code, as one tailnet node, with every app on one origin and no CSP, frame or backend tier yet (see [ADR 0013](adr/0013-one-tsnet-node-and-one-origin-for-now.md) and the first plan's [D4](../plans/first-workflow-skeleton.md#decisions)).
 
 ```
  Apps are reachable only from inside your tailnet
