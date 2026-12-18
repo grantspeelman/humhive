@@ -82,7 +82,7 @@ Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `loca
 - Cookies ignore ports, so with a port-per-app fallback even host-only and `__Host-` cookies would be shared.
 - IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
 
-The decision (accepted, with mitigations) and the remaining risks are in the [threat table](../BRAINSTORM.md#security-model) and [ADR 0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md).
+The decision (accepted, with mitigations) and the remaining risks are in the [threat table](threat-model.md#threat-table) and [ADR 0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md).
 
 ### Install and offline (Q3)
 
@@ -120,7 +120,7 @@ A [malicious app](#where-the-test-apps-came-from) tried 80 ways out, one per pag
 - **iPhone (25 of the 80, by hand):** the same two ways out, WebRTC (the TURN user name arrived 8 times) and host names, but by fewer routes: `dns-prefetch`, `preconnect` and the two tapped links. Blocked frame navigations and the form post made no lookup in Safari. Everything else on the short list was blocked, and the backup bridge refused floods, late messages and other windows. The other 55 channels are untested on the iPhone, not blocked.
 - **Not tried:** a WebRTC data channel to a peer built into the app, permission prompts, clipboard, Web Share, Push, timing or cache side channels, the app registering its own service worker. On a real phone, the attacker's own DNS server.
 
-The decisions (upload check for WebRTC and resource hints, the reworded promise, both tokens allowed, network-level controls later) are in the Security model's [threat table](../BRAINSTORM.md#security-model) and ADRs [0007](adr/0007-flag-the-leaks-the-csp-and-sandbox-cant-block.md) and [0008](adr/0008-separate-wrapper-and-frame-origins.md) (the tokens). Still open there: whether the upload check also flags any outside URL in the file.
+The decisions (upload check for WebRTC and resource hints, the reworded promise, both tokens allowed, network-level controls later) are in the threat model's [threat table](threat-model.md#threat-table) and ADRs [0007](adr/0007-flag-the-leaks-the-csp-and-sandbox-cant-block.md) and [0008](adr/0008-separate-wrapper-and-frame-origins.md) (the tokens). Still open there: whether the upload check also flags any outside URL in the file.
 
 ### Backup save
 

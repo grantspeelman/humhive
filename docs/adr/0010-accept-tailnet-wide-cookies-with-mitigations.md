@@ -12,7 +12,7 @@ Every host on a tailnet is one site (`ts.net` is on the Public Suffix List), so 
 
 ## Decision
 
-Accepted, decided 9 Dec 2026, with the mitigations and remaining risks in the threat table (Security model):
+Accepted, decided 9 Dec 2026, with the mitigations and remaining risks in the [threat table](../threat-model.md#threat-table):
 
 - the store's cookies must be `__Host-` (a plain host-only cookie can be shadowed by a same-named `Domain=` cookie);
 - it does not depend on cookies for sign-in or sessions;
