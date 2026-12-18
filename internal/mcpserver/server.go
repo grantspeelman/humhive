@@ -78,8 +78,8 @@ type RemoveInput struct {
 
 // New returns the MCP server, with its tools calling store.
 //
-// The tools reply with text only (ADR 0027,
-// docs/adr/0027-mcp-tools-reply-with-text-only.md): their handlers' output
+// The tools reply with text only (ADR 0023,
+// docs/adr/0023-mcp-tools-reply-with-text-only.md): their handlers' output
 // type is any and they return nil for it, so the SDK gives them no output
 // schema and their results no structuredContent. Claude Code hands the model
 // only the structuredContent when a result has it, which would drop the text

@@ -1,4 +1,4 @@
-# 16. Apps are reached through one tsnet node and one origin, for now
+# 15. Apps are reached through one tsnet node and one origin, for now
 
 Date: 13 Dec 2026
 
@@ -6,11 +6,11 @@ Date: 13 Dec 2026
 
 Accepted
 
-This is a "for now" decision. ADR 0031 (each app served on its future frame name) will supersede it, and ADR 0033 will settle how per-app names work.
+This is a "for now" decision. ADR 0026 (each app served on its future frame name) will supersede it, and ADR 0028 will settle how per-app names work.
 
 ## Context
 
-The first build needs apps to open on the laptop and the phone over the tailnet. The design gives each app its own HTTPS names (ADR 0004 and [ADR 0010](0010-separate-wrapper-and-frame-origins.md)), but how to get them on a real tailnet is not proven yet.
+The first build needs apps to open on the laptop and the phone over the tailnet. The design gives each app its own HTTPS names (ADR 0003 and [ADR 0010](0010-separate-wrapper-and-frame-origins.md)), but how to get them on a real tailnet is not proven yet.
 
 ## Decision
 

@@ -4,6 +4,8 @@ paths: ["docs/adr/**"]
 
 # Record architecture decisions as ADRs from the template
 
+Before writing an ADR, check the decision against [the guidelines in the index](../adr/README.md#when-to-write-one): what to log, what not to log, and the 6-month test. A decision that fails them keeps its D-number in its plan, or goes in a doc, a code comment or a convention.
+
 Start a new ADR from [`docs/adr/template.md`](../adr/template.md): the Nygard sections (Status, Context, Decision, Consequences), a "Chosen over" line after the Decision, and a Source. Give it the next free number in [the index](../adr/README.md), name the file `NNNN-kebab-title.md`, and add it to the index's list in the same change.
 
 **Why:** one layout lets a reader find the decision, what it beat and where it came from in any ADR, and the index stays the one list of them all.
@@ -16,6 +18,7 @@ Start a new ADR from [`docs/adr/template.md`](../adr/template.md): the Nygard se
 
 ## Verify
 
+- The decision passes the "what to log" and "what not to log" checks in `docs/adr/README.md`, or the 6-month test.
 - The ADR has Date, Status, Context, Decision, a "Chosen over" line, Consequences and Source.
 - Its number and title are in `docs/adr/README.md`, linked to the file.
 - No accepted ADR changed beyond a link repair, a new link to a moved section, or a Superseded status.

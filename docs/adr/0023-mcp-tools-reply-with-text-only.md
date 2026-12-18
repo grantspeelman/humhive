@@ -1,4 +1,4 @@
-# 27. MCP tools reply with text only
+# 23. MCP tools reply with text only
 
 Date: 16 Dec 2026
 
