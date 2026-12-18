@@ -12,32 +12,37 @@ Not written yet.
 
 ### Trust boundaries
 
-Each box is a trust boundary. Only the tailnet boundary holds today; the dashed boxes are planned, since every app still shares one origin and there is no CSP, sandboxed frame or sbx yet (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
+Each outlined area is a trust boundary. Only the tailnet holds today. Everything marked planned comes with the security layers: in the skeleton every app shares one origin, with no CSP, wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
 
 ```mermaid
-flowchart LR
-    internet["Internet"]
-    assistant["AI assistant (Claude Code)"]
+flowchart TB
+    subgraph outside["Outside Humhive's control"]
+        internet["Internet"]
+        assistant["AI assistant account (Claude Code)"]
+    end
     subgraph tailnet["Tailnet (holds today)"]
-        devices["User's other devices and tailnet services"]
         subgraph host["Store host: Humhive's server"]
-            store["Store: /graphql API and MCP server"]
-            hosts["Every app's wrapper and frame hosts"]
+            store["Store: /graphql API and MCP server (Host check, custom header)"]
+            hosts["Per-app wrapper and frame hosts (planned)"]
             subgraph sbx["sbx microVM (planned)"]
                 backend["Backend app: deny-by-default outbound"]
             end
         end
-        subgraph browser["User's device: browser"]
-            wrapper["Store wrapper origin"]
+        subgraph browser["User's phone or laptop: browser"]
+            wrapper["App's wrapper origin (planned): only it saves backups"]
             subgraph frame["Sandboxed frame, own origin (planned)"]
-                app["App: CSP connect-src 'self'"]
+                app["Static app: CSP connect-src 'self', no downloads (planned)"]
             end
         end
+        devices["User's other devices and tailnet services"]
     end
-    internet -. "blocked: no public ports" .-x tailnet
-    assistant -- "deploys through MCP" --> store
+    internet -. "blocked: no public ports" .-x hosts
+    assistant -- "deploys through local MCP server" --> store
     hosts -- "serves" --> wrapper
     wrapper -- "embeds" --> app
+    app -. "today: can call /graphql (accepted risk)" .-> store
+    internet x-. "blocked by CSP + frame (planned); WebRTC/DNS leaks remain" .-x app
+    store -. "can't start connections (tagged, planned)" .-x devices
     classDef planned stroke-dasharray: 5 5
     class sbx,frame planned
 ```
