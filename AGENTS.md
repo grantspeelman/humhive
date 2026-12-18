@@ -6,7 +6,7 @@ Humhive is a private, safe home for the apps people build with AI. A first runni
 
 - The primary agent coordinates and delegates every repository change (code, docs, configuration, anything else) to sub-agents, rather than making it itself.
 - A sub-agent that didn't implement a change reviews it. The work isn't done until every review finding is addressed.
-- Give every new business behaviour a godog scenario in `features/`, in the store's own language and run through the GraphQL API (see "Testing levels" in `BRAINSTORM.md`), alongside its unit tests (and Flutter or Playwright tests where the change reaches the page).
+- Give every new business behaviour a godog scenario in `features/`, in the store's own language and run through the GraphQL API (see [Testing levels](docs/code-design.md#testing-levels)), alongside its unit tests (and Flutter or Playwright tests where the change reaches the page).
 - Keep pull request titles and descriptions simple and high level. Add a Mermaid diagram where it helps explain the change.
 - When deciding what an MCP tool returns, read and follow `docs/conventions/mcp_output.md`.
 - Record architecture decisions that pass the checks in [`docs/adr/README.md`](docs/adr/README.md) as ADRs in `docs/adr/`, following `docs/conventions/adr.md`.
