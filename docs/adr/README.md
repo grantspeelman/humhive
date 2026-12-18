@@ -64,7 +64,7 @@ ADRs not yet written have no link. Their text is still in their source until it 
 | 0001 | Tailscale built into the store with tsnet | 3 Dec 2026 | To be written | BRAINSTORM row "Tailscale on the host" |
 | 0002 | Each app has its own HTTPS names | 3 Dec 2026 | To be written | BRAINSTORM row "App addresses" (how: 0026) |
 | 0003 | App data stays in browser storage | 3 Dec 2026 | To be written | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
-| 0004 | No public deploy endpoint | 3 Dec 2026 | To be written. Undoing it needs sign-in for callers off the tailnet and reopens the risks 0007, 0010 and 0013 accept | BRAINSTORM row "Deploy paths" |
+| 0004 | No public deploy endpoint | 3 Dec 2026 | To be written | BRAINSTORM row "Deploy paths" |
 | 0005 | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (GraphQL server and typed client rows) |
 | 0006 | SQLite through modernc.org/sqlite | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (Database row) |
 | 0007 | Flag the leaks the CSP and sandbox can't block | 9 Dec 2026 | To be written | BRAINSTORM row "Leaks the CSP and sandbox cannot block" |
@@ -86,7 +86,12 @@ ADRs not yet written have no link. Their text is still in their source until it 
 | 0023 | The person who deploys an app owns it; Just me by default | 16 Dec 2026 | To be written | Family plan D5 + D10 |
 | 0024 | Each app is served on its future frame name | 16 Dec 2026 | To be written (will supersede 0013) | Family plan D7 |
 | 0025 | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | To be written (will supersede 0018) | Family plan D8 + D9 |
-| 0026 | How per-app names work | 16 Dec 2026 | To be written (Proposed, listing the candidates). Two stores on one tailnet would ask for the same names, so the code must use the name Tailscale gives, as the store's own name does today | Family plan D11 |
+| 0026 | How per-app names work | 16 Dec 2026 | To be written (Proposed, listing the candidates) | Family plan D11 |
+
+Notes:
+
+- 0004: Undoing it needs sign-in for callers off the tailnet and reopens the risks 0007, 0010 and 0013 accept.
+- 0026: Two stores on one tailnet would ask for the same names, so the code must use the name Tailscale gives, as the store's own name does today.
 
 "First plan" is [the first workflow plan](../../plans/first-workflow-skeleton.md) and "family plan" is [the family security plan](../../plans/family-security-layers.md). A "+" joins sources that fold into one ADR. BRAINSTORM rows are rows of the decisions table in BRAINSTORM.md. BRAINSTORM sources are named in plain text because that file is going away.
 
@@ -99,7 +104,7 @@ These rows were separate ADRs on the first proposed list. They now fold into ano
 
 ### Dropped after review
 
-These were on the first proposed list but fail the "what not to log" checks:
+These were on the first proposed list but fail the "what not to log" checks or aren't decided yet:
 
 - BRAINSTORM row "Who owns a store" (One store per household): product scope, and nothing in the code stops two stores on one tailnet. It goes to the vision.
 - BRAINSTORM row "CDN allowlist" (Allow only measured CDN libraries): a to-do until the allowlist is measured and built. It goes to the roadmap, and its ADR is written when the allowlist is built.
