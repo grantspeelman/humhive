@@ -78,11 +78,12 @@ type RemoveInput struct {
 
 // New returns the MCP server, with its tools calling store.
 //
-// The tools reply with text only (D38): their handlers' output type is any
-// and they return nil for it, so the SDK gives them no output schema and
-// their results no structuredContent. Claude Code hands the model only the
-// structuredContent when a result has it, which would drop the text with the
-// QR code and the store page's address.
+// The tools reply with text only (ADR 0021,
+// docs/adr/0021-mcp-tools-reply-with-text-only.md): their handlers' output
+// type is any and they return nil for it, so the SDK gives them no output
+// schema and their results no structuredContent. Claude Code hands the model
+// only the structuredContent when a result has it, which would drop the text
+// with the QR code and the store page's address.
 //
 // page is the store page's local address, the store `humhive mcp` calls,
 // which the replies give while the store hasn't joined the tailnet.
