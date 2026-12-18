@@ -27,4 +27,4 @@ HTML files arrive through the GraphQL multipart upload spec (an `Upload` scalar)
 
 ## Source
 
-BRAINSTORM.md, "Libraries" section, rows "GraphQL server" and "Typed client"; BRAINSTORM.md, "Code design", "Shape"; [the first workflow plan](../../plans/first-workflow-skeleton.md#decisions), D7 (its GraphQL part: one schema for the MCP server and Flutter).
+BRAINSTORM.md, "Libraries" section, rows "GraphQL server" and "Typed client" (now in [code-design](../code-design.md#libraries)); BRAINSTORM.md, "Code design", "Shape" (now in [code-design](../code-design.md#shape)); [the first workflow plan](../../plans/first-workflow-skeleton.md#decisions), D7 (its GraphQL part: one schema for the MCP server and Flutter).

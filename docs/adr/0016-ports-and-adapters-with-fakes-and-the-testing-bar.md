@@ -8,7 +8,7 @@ Accepted
 
 ## Context
 
-The project had spent its time on spikes and design, but had no running product. The first build is a running skeleton, which later slices make secure and widen to other platforms and assistants. The question was how much of the planned code design (BRAINSTORM.md, "Code design") the skeleton should follow from the start.
+The project had spent its time on spikes and design, but had no running product. The first build is a running skeleton, which later slices make secure and widen to other platforms and assistants. The question was how much of the planned code design (BRAINSTORM.md, "Code design", now in [code-design](../code-design.md)) the skeleton should follow from the start.
 
 ## Decision
 
@@ -21,7 +21,7 @@ The full design from BRAINSTORM, from the first slice ([D7](../../plans/first-wo
 - 100% line coverage for the Flutter widget tests;
 - Playwright for end-to-end tests against the Flutter web build.
 
-The core holds the domain logic, the GraphQL layer and SQLite ([ADR 0006](0006-sqlite-through-modernc-sqlite.md)). App files are stored as SQLite blobs, so the filesystem is not an external service and tests get storage in memory. Everything else sits behind a port with a real adapter and a fake. Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake. The ports, the testing levels and their coverage bars are in BRAINSTORM.md, "Code design".
+The core holds the domain logic, the GraphQL layer and SQLite ([ADR 0006](0006-sqlite-through-modernc-sqlite.md)). App files are stored as SQLite blobs, so the filesystem is not an external service and tests get storage in memory. Everything else sits behind a port with a real adapter and a fake. Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake. The ports, the testing levels and their coverage bars are in BRAINSTORM.md, "Code design" (now in [code-design](../code-design.md): [Hexagonal layout](../code-design.md#hexagonal-layout), [Testing levels](../code-design.md#testing-levels)).
 
 [D14](../../plans/first-workflow-skeleton.md#decisions) sets the code's layout.
 
