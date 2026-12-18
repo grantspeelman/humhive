@@ -82,35 +82,34 @@ The agent never picks dependencies freely: it builds from a small set of approve
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
 
-The flowchart shows both paths, and where the user gets asked. Dashed boxes are planned: today only the minimal skill and the MCP server's instructions exist (see "What the skeleton has" below).
+The flowchart shows both paths, and where the user gets asked. Dashed boxes are planned; today Claude follows only the MCP server's instructions and a minimal skill (see "What the skeleton has" below).
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph backend["Backend app (items 1–4 and 6)"]
-        direction LR
-        tpl["Approved template: lockfile pin, base image pinned by digest, ~7-day release-age cooldown (planned)"]
-        check["Deploy check: lockfile vs. template allowlist (planned)"]
+        direction TB
+        job["Scheduled job: refresh lockfile, scan, rebuild (planned)"]
+        tpl["Approved template: pinned deps, base image by digest, ~7-day cooldown (planned)"]
+        check["Deploy check: lockfile vs. allowlist (planned)"]
         ask["Ask the user (planned)"]
-        build["Build sbx: reaches only package registries (planned)"]
-        run["Run sbx: no outbound access, or only the APIs it needs (planned)"]
-        job["Scheduled job: refresh lockfile, vulnerability scan, rebuild (planned)"]
+        build["Build sbx: package registries only (planned)"]
+        run["Run sbx: no outbound, or only needed APIs (planned)"]
     end
     subgraph static["Static app (item 5)"]
-        direction LR
-        skill["Build skill and starter HTML file (minimal skill today; starter planned)"]
+        direction TB
+        skill["Build skill and starter HTML file (planned; a minimal skill exists today)"]
         upload["Upload check: every upload, however it was built (planned)"]
-        vendor["Approved CDN libraries fetched at upload, pinned with integrity hashes, served locally (planned)"]
-        csp["CSP can block outside scripts entirely (planned)"]
+        vendor["Approved CDN libraries fetched at upload, pinned with integrity hashes and served locally, so the CSP can block outside scripts (planned)"]
     end
+    job -- "updates; apps get it on redeploy" --> tpl
     tpl --> check
     check -- "anything new" --> ask
     check -- "nothing new" --> build
-    ask -. "user decides" .-> build
+    ask -- "if the user agrees" --> build
     build --> run
-    job -- "updates template; apps pick it up on next redeploy" --> tpl
-    skill --> upload --> vendor --> csp
+    skill --> upload --> vendor
     classDef planned stroke-dasharray: 5 5
-    class tpl,check,ask,build,run,job,upload,vendor,csp planned
+    class job,tpl,check,ask,build,run,skill,upload,vendor planned
     backend ~~~ static
 ```
 
