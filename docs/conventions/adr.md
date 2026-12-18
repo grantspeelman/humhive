@@ -18,7 +18,7 @@ Start a new ADR from [`docs/adr/template.md`](../adr/template.md): the Nygard se
 
 ## Verify
 
-- The decision passes the "what to log" and "what not to log" checks in `docs/adr/README.md`, or the 6-month test.
+- The decision passes the "what to log" and "what not to log" checks in `docs/adr/README.md`; the 6-month test settles a borderline case.
 - The ADR has Date, Status, Context, Decision, a "Chosen over" line, Consequences and Source.
 - Its number and title are in `docs/adr/README.md`, linked to the file.
 - No accepted ADR changed beyond a link repair, a new link to a moved section, or a Superseded status.

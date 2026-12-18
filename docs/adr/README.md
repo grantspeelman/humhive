@@ -4,31 +4,31 @@ An architecture decision record (ADR) holds one decision about Humhive's archite
 
 ## When to write one
 
-Write an ADR when a decision has a high cost of change or sparks real debate. Run every candidate through the checks below before writing it.
+A good rule of thumb is to write an ADR whenever a decision has a high cost of change or sparks meaningful debate among the team. Run every candidate through the checks below before writing it.
 
 ### What to log
 
 - **System structure and topology:** choosing between a monolith and microservices, adopting an event-driven architecture, or adding a message broker. In Humhive: one store per household (0001), one binary with a local MCP server (0014).
 - **Data storage and management:** picking a primary database (for example PostgreSQL or MongoDB), how data is partitioned, or adding a caching layer. In Humhive: SQLite through modernc.org/sqlite (0008), app data in browser storage (0005), offline caching (0013).
 - **Core frameworks and libraries:** adopting a major dependency that dictates how code is written (for example React or Vue, or an ORM). In Humhive: the store page as a Flutter web build (0019).
-- **Cross-cutting concerns:** authentication and authorisation, logging and observability, or error-handling standards. In Humhive: who callers are (0020, 0027), separate wrapper and frame origins (0010).
+- **Cross-cutting concerns:** authentication and authorisation mechanisms (OAuth2, JWTs), logging and observability pipelines, or error-handling standards. In Humhive: who callers are (0020, 0027), separate wrapper and frame origins (0010).
 - **External integrations and APIs:** the API style (REST, GraphQL, gRPC), versioning, or lock-in to a third-party vendor (for example Stripe or Adyen). In Humhive: one GraphQL schema as the API contract (0007), Tailscale built in with tsnet (0002), MCP tools replying with text only (0023).
 - **Infrastructure and deployment:** a cloud provider, container orchestration (for example Kubernetes or serverless), or how CI/CD deploys. In Humhive: no public deploy endpoint (0006), `humhive install` and its systemd user service (0017).
-- **Non-functional trade-offs:** giving up strict consistency for availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0012).
+- **Non-functional trade-offs:** giving up strict consistency for high availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0012).
 - **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0026 superseding 0015.
 
 ### What not to log
 
-Skip decisions that are easy to reverse or already covered by other tools. Too many ADRs bury the ones that matter.
+To prevent "ADR fatigue" and keep the repository clean, skip decisions that are easily reversible or already covered by other tools.
 
 - **Routine implementation details:** naming conventions, folder structures or minor refactoring. Leave these to linters and code review.
 - **Obvious or uncontested choices:** decisions where there was only one viable option and no trade-offs were weighed.
-- **Temporary workarounds:** quick bug fixes or short-lived feature flags. Use code comments or the issue tracker. A "for now" decision that shapes the architecture until a planned replacement (such as 0015) is not a workaround and still gets an ADR.
+- **Temporary workarounds:** quick bug fixes or short-lived feature flags. Use code comments or the issue tracker. A "for now" decision gets an ADR when it sets the current structure or accepts a risk until a planned ADR replaces it (0014, 0015, 0020). One that only describes what isn't built yet doesn't (first plan D4).
 - **Product requirements:** what the system should do from a user's point of view. These belong in the vision, the roadmap or a plan, not in an ADR.
 
 ### The 6-month test
 
-If you are unsure, ask: "If a new engineer joins six months from now and asks 'Why did we build it this way?', will the answer need trade-offs that aren't obvious from reading the code?" If yes, write an ADR.
+If you are unsure, ask: "If a new engineer joins six months from now and asks 'Why did we build it this way?', will the answer require explaining trade-offs that aren't obvious from reading the code?" If yes, write an ADR.
 
 ### Where other decisions go
 
@@ -65,7 +65,7 @@ ADRs not yet written have no link. Their text is still in their source until it 
 | 0002 | Tailscale built into the store with tsnet | 3 Dec 2026 | To be written | BRAINSTORM row "Tailscale on the host" |
 | 0003 | Each app has its own HTTPS names | 3 Dec 2026 | To be written | BRAINSTORM row "App addresses" (how: 0028) |
 | 0004 | Allow only measured CDN libraries | 3 Dec 2026 | To be written | BRAINSTORM row "CDN allowlist" |
-| 0005 | App data stays in browser storage; backups go through the wrapper | 3 Dec 2026 | To be written | BRAINSTORM rows "App data" + "Backup and restore" (its architectural point only: the app hands a JSON backup to the wrapper, which saves it; restore is in the app. The backup limits and file naming go to the architecture doc) |
+| 0005 | App data stays in browser storage | 3 Dec 2026 | To be written | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
 | 0006 | No public deploy endpoint | 3 Dec 2026 | To be written | BRAINSTORM row "Deploy paths" |
 | 0007 | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (GraphQL server and typed client rows) |
 | 0008 | SQLite through modernc.org/sqlite | 3 Dec 2026 | To be written | BRAINSTORM "Libraries" section (Database row) |
@@ -92,14 +92,19 @@ ADRs not yet written have no link. Their text is still in their source until it 
 
 "First plan" is [the first workflow plan](../../plans/first-workflow-skeleton.md) and "family plan" is [the family security plan](../../plans/family-security-layers.md). A "+" joins sources that fold into one ADR. BRAINSTORM rows are rows of the decisions table in BRAINSTORM.md. BRAINSTORM sources are named in plain text because that file is going away.
 
+### Folded in after review
+
+These rows were separate ADRs on the first proposed list. They now fold into another ADR:
+
+- BRAINSTORM row "Backup and restore": its architectural point folds into 0005. Its limits (5 MiB, 5 seconds, the file name) are implementation detail and go to the architecture doc.
+- BRAINSTORM row "App frame sandbox tokens": easy to revisit, so it folds into 0010.
+
 ### Dropped after review
 
 These were on the first proposed list but fail the "what not to log" checks:
 
 - BRAINSTORM row "v1 scope": a product requirement. It goes to the vision or the roadmap.
-- BRAINSTORM row "Backup and restore": its limits (5 MiB, 5 seconds, the file name) are implementation detail and go to the architecture doc. Its architectural point folds into 0005.
-- BRAINSTORM row "App frame sandbox tokens": easy to revisit. It folds into 0010.
-- First plan D4 ("What the store does to an app, for now"): the first slice's temporary state. 0010, 0011 and 0013 record the target. It stays D4 (and D15 stays).
+- First plan D4 ("What the store does to an app, for now"): it only describes what the first slice doesn't build yet, and sets no structure or risk of its own. 0010, 0011 and 0013 record the target. It stays D4 (and D15 stays).
 - First plan D12 (with D31 and D33, "App identity"): a naming rule, clear from the code. It stays D12.
 - First plan D30 (with D32): easy to reverse, and nothing is built on it yet. It stays.
 - Family plan D1: a product requirement. It stays.
