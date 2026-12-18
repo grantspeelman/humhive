@@ -278,7 +278,7 @@ These were the first build's scope rows in BRAINSTORM's decisions table, moved h
 
 - **First platform and assistant:** D1. Claude desktop on macOS and Windows, ChatGPT, Grok and Gemini come later ([Later slices](#later-slices-agreed-out-of-scope-for-this-plan)).
 - **When the first build is done:** D9; offline comes later ([Later slices](#later-slices-agreed-out-of-scope-for-this-plan)).
-- **First build:** the [Outcome](#outcome). It is built on the full code design, without the security layers, which come in [later slices](#later-slices-agreed-out-of-scope-for-this-plan).
+- **First build:** the [Outcome](#outcome). It is built on the [full code design](../docs/code-design.md), without the security layers, which come in [later slices](#later-slices-agreed-out-of-scope-for-this-plan).
 - **The Tailscale login link:** D39, and the service log in D35. Only the first join is watched; a later logout is a later slice ("Staying on the tailnet after a logout").
 - **What the store does to an app, for now:** D4, with the manifest names in D15.
 - **App identity:** D12.

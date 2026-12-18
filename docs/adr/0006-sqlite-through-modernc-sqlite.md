@@ -22,4 +22,4 @@ App files are stored as SQLite blobs, so tests get storage in memory. Where SQLi
 
 ## Source
 
-BRAINSTORM.md, "Libraries" section, row "Database" (now in [code-design](../code-design.md#libraries)); BRAINSTORM.md, "Code design", "Hexagonal layout" (now in [code-design](../code-design.md#hexagonal-layout)).
+BRAINSTORM.md, "Libraries" section, row "Database" (now in [Code design](../code-design.md#libraries)); BRAINSTORM.md, "Code design", "Hexagonal layout" (now in [Code design](../code-design.md#hexagonal-layout)).
