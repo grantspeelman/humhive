@@ -82,6 +82,37 @@ The agent never picks dependencies freely: it builds from a small set of approve
 
 Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
 
+The flowchart shows both paths, and where the user gets asked. Dashed boxes are planned; today Claude follows only the MCP server's instructions and a minimal skill (see "What the skeleton has" below).
+
+```mermaid
+flowchart LR
+    subgraph backend["Backend app (items 1–4 and 6)"]
+        direction TB
+        job["Scheduled job: refresh lockfile, scan, rebuild (planned)"]
+        tpl["Approved template: pinned deps, base image by digest, ~7-day cooldown (planned)"]
+        check["Deploy check: lockfile vs. allowlist (planned)"]
+        ask["Ask the user (planned)"]
+        build["Build sbx: package registries only (planned)"]
+        run["Run sbx: no outbound, or only needed APIs (planned)"]
+    end
+    subgraph static["Static app (item 5)"]
+        direction TB
+        skill["Build skill and starter HTML file (planned; a minimal skill exists today)"]
+        upload["Upload check: every upload, however it was built (planned)"]
+        vendor["Approved CDN libraries fetched at upload, pinned with integrity hashes and served locally, so the CSP can block outside scripts (planned)"]
+    end
+    job -- "updates; apps get it on redeploy" --> tpl
+    tpl --> check
+    check -- "anything new" --> ask
+    check -- "nothing new" --> build
+    ask -- "if the user agrees" --> build
+    build --> run
+    skill --> upload --> vendor
+    classDef planned stroke-dasharray: 5 5
+    class job,tpl,check,ask,build,run,skill,upload,vendor planned
+    backend ~~~ static
+```
+
 **Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Humhive's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests, no WebRTC and no resource hints (such as `dns-prefetch` or `preconnect`); browser storage only (`localStorage`, no cookies), with backup only through the store's wrapper and restore through a file picker in the app; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
 
 **What the skeleton has.** No templates, allowlist or vendoring yet. Claude learns the rules from the MCP server's instructions and tool descriptions, plus one minimal skill that is built into the binary and that `humhive install` writes to `~/.claude/skills/humhive/SKILL.md` (under `$CLAUDE_CONFIG_DIR` if set), replacing it on each run. It loads when the user asks to build, change or remove an app, and says: build one self-contained HTML file with no requests to other sites, keep data in `localStorage`, give it a `<title>`, deploy it with `deploy_app` by path, update an app with its slug, call `remove_app` only when asked, and paste the deploy reply's message for the user into the answer as it is (D36 in [the first workflow plan](../plans/first-workflow-skeleton.md)). The fuller rules above come with the security layers.
