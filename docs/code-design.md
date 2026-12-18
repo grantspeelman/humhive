@@ -51,7 +51,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Humhive | Desktop build | The shell-only features |
 | Mock services (Go) | The mocks behave as their control API promises | Unit tests | 100% statements and branches |
 
-The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing that its attempts to send data out are blocked wherever the CSP and sandbox can block them (WebRTC and host-name lookups are known gaps; see the [Security model](../BRAINSTORM.md#security-model)).
+The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing that its attempts to send data out are blocked wherever the CSP and sandbox can block them (WebRTC and host-name lookups are known gaps; see the [threat table](threat-model.md#threat-table)).
 
 Every new business behaviour gets a godog scenario in `features/`, in the store's own language and run through the GraphQL API, alongside its unit tests, and Flutter or Playwright tests where the change reaches the page (a rule in [AGENTS.md](../AGENTS.md)).
 

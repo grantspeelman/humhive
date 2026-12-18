@@ -215,6 +215,8 @@ trust on it for now.
 - **Simple for users, more work for us.** When a choice trades our effort against the
   user's, we take on the work.
 
+The full threat model is in [docs/threat-model.md](docs/threat-model.md).
+
 ## The plan (subject to change)
 
 | Piece | Plan |
