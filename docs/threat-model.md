@@ -1,0 +1,95 @@
+# Threat model
+
+Laid out after the four steps of OWASP's [Threat Modeling Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html): system modeling, threat identification, response and mitigations, and review and validation. Threat identification and response share one section here, "Threats and mitigations", as they share the threat table.
+
+## System modeling
+
+The tailnet stops strangers reaching an app; the remaining protections limit what a bad app can do once it is inside. The key point: a static HTML app runs in the user's browser, not on the server, so a server sandbox alone does not protect the user.
+
+### Assets
+
+Not written yet.
+
+### Trust boundaries
+
+Each outlined area is a trust boundary; the unoutlined top row groups what Humhive doesn't control. Only the tailnet holds today. Everything marked planned comes with the security layers: in the skeleton every app shares one origin, with no CSP, wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
+
+```mermaid
+flowchart TB
+    subgraph outside["Outside Humhive's control"]
+        internet["Internet"]
+        assistant["AI assistant account (Claude Code)"]
+    end
+    subgraph tailnet["Tailnet (holds today)"]
+        subgraph host["Store host: Humhive's server"]
+            store["Store: /graphql API and MCP server (Host check, custom header)"]
+            hosts["App hosts: today one node, apps as paths; per-app wrapper and frame hosts planned"]
+            subgraph sbx["sbx microVM (planned)"]
+                backend["Backend app: deny-by-default outbound"]
+            end
+        end
+        subgraph browser["User's phone or laptop: browser"]
+            wrapper["App's wrapper origin (planned): only it saves backups"]
+            subgraph frame["Sandboxed frame, own origin (planned)"]
+                app["Static app (exists today); planned: CSP connect-src 'self', no downloads"]
+            end
+        end
+        devices["User's other devices and tailnet services"]
+    end
+    internet -. "blocked: no public ports" .-x hosts
+    assistant -- "deploys through local MCP server" --> store
+    hosts -- "serves" --> wrapper
+    wrapper -- "embeds" --> app
+    app -. "today: can call /graphql (accepted risk)" .-> store
+    internet x-. "blocked by CSP + frame (planned); WebRTC/DNS leaks remain" .-x app
+    host -. "can't start connections (tagged, planned)" .-x devices
+    style outside fill:none,stroke:none
+    classDef planned stroke-dasharray: 5 5
+    class sbx,frame planned
+```
+
+## Threats and mitigations
+
+Tagging each threat with a STRIDE category is not written yet.
+
+**What the skeleton has.** Of this table, only the first row holds today: apps are reachable only on the tailnet. The rest is the plan, and comes in later slices. The skeleton also guards its local API against forged cross-site requests and DNS rebinding: it checks the `Host` header and needs a custom request header on every API call. Two risks are accepted until per-app origins arrive, since every app shares one origin: apps share `localStorage`, so one app can read another's data, and any app's script can call the store's API (`/graphql`) and deploy or remove apps, since a same-origin script can send the custom header. So, for now, Humhive is for apps the user trusts.
+
+### Threat table
+
+| Threat | What stops it |
+| --- | --- |
+| Strangers on the internet find and attack an app | Apps are only reachable on the tailnet; no public ports |
+| A static app sends what you type to an outside server | Mostly stopped: a strict Content-Security-Policy on every app (`connect-src 'self'`, no external scripts) and the sandboxed frame block every request, load, pop-up and top-page navigation tested in Chromium (three channels could not be observed), and every one on the short list tested in iPhone Safari ([Q4 on the iPhone](spike-findings.md#data-leaks-q4)). Not fully preventable: a deliberately malicious app could still leak data through WebRTC or host-name lookups, in small pieces (each piece up to about 250 characters), but as many as it likes, which nothing the store can set on the page blocks. The upload check flags apps that use WebRTC or resource hints; it catches apps that do this openly, not deliberately hidden code (host names built at run time), and not the other host-name routes (frame navigations, meta refresh, form posts, tapped links), which use no resource hint ([Q4 results](spike-findings.md#data-leaks-q4)) |
+| One app reads another app's saved data | Each app on its own hostnames (a wrapper origin and a separate frame origin; step 6 to prove), so the browser isolates its storage (`localStorage` and the like). Not fully for cookies: `ts.net` is on the Public Suffix List, so every host on a tailnet is one site. An app cannot read another app's host-only cookies, but it can set cookies for the whole tailnet (`Domain=`) that every other app can read and that the store and other tailnet services receive, and it can fill the cookie jar. Accepted (decided 9 Dec 2026), with mitigations: the store's cookies must be `__Host-` cookies, so apps cannot read or overwrite them, and a same-named cookie an app sets with `Domain=` cannot shadow them (cookie tossing), as it can a plain host-only cookie; neither stops eviction; the store does not depend on cookies for sign-in or sessions, so evicting them doesn't sign anyone out; it tolerates oversized `Cookie` headers rather than failing; the build skill tells apps not to use cookies and to use `localStorage`; the upload check flags `document.cookie` and `cookieStore` use (advisory only). Still accepted risk: apps exchanging data through tailnet-wide cookies, an app planting tailnet-wide cookies that other tailnet services receive, and jar flooding that breaks requests to other tailnet services that do not tolerate oversized `Cookie` headers (Humhive's own server, which serves the store and every app's wrapper and frame hosts, tolerates them; that tolerance should be tested up to the browser's full jar size when the store's cookie rules are built; [Q2 results](spike-findings.md#storage-isolation)) |
+| A backend app leaks data or calls home | Runs in a Docker sbx microVM with deny-by-default outbound traffic |
+| A backend app attacks the host or other apps | sbx hypervisor boundary; sandboxes cannot reach each other or the host network |
+| A compromised device on the tailnet reaches everything | Tailscale grants per app (Just me / Family); the store host is tagged so it cannot start connections to your other devices |
+| A bad app drops a harmful file on the device | No `allow-downloads` on the app frame; only the wrapper saves backups (its rules are in the [spike findings](spike-findings.md#backup-bridge)) |
+| A malicious app imitates a login page | Not fully preventable; the store never asks for passwords, and the upload check flags forms that post elsewhere |
+
+**If a user's AI assistant account is compromised:** an attacker could get a malicious app built and deployed. The CSP and sandbox stop it loading anything from, or sending anything to, the internet, though it could still leak data through WebRTC or host-name lookups (see the [threat table](#threat-table)); origin isolation stops it reading other apps' storage, including their host-only cookies, though not cookies set for the whole tailnet, since every host on a tailnet is one site (see the [threat table](#threat-table); [Q2 results](spike-findings.md#storage-isolation)), and the user sees any request for internet access as a question before it deploys. The remaining risks are misleading content inside that one app, those leaks, and the accepted cookie risks: exchanging data with other apps through tailnet-wide cookies, planting tailnet-wide cookies that other tailnet services receive, and filling the cookie jar so that requests to other tailnet services that do not tolerate oversized `Cookie` headers fail.
+
+### Supply chain
+
+The agent never picks dependencies freely: it builds from a small set of approved stacks, the way Omarchy's built-in app skill fixes one stack (C++ and Qt Quick) for desktop apps. Each type of app gets its own build skill and template (for static apps, a starter HTML file): v1 ships only the static one, and the backend tier gets its own build skill and stack templates.
+
+1. **Approved stacks (templates).** Each template fixes the language, UI approach and storage, with a short vetted dependency list pinned in a lockfile and a base image pinned by digest. Stacks with strong standard libraries keep the list short.
+2. **Enforced allowlist.** A deploy check compares the lockfile with the template's allowlist and stops to ask the user if anything new appears. Instructions alone are not enough; the check is what holds.
+3. **Build and run in separate sandboxes.** Builds run in an sbx that can only reach package registries, so install scripts can reach nothing else. The app then runs in a separate sbx with no outbound access, or only the APIs it needs.
+4. **Release-age cooldown.** Templates accept only package versions that have been public for about 7 days, using the minimum-release-age setting in tools such as pnpm, uv and Renovate.
+5. **Static apps: vendor CDN libraries.** Libraries a static app loads from cdnjs or jsDelivr are fetched at upload time from the approved list, pinned with integrity hashes and served locally, so the CSP can block outside scripts entirely.
+6. **Update templates, not apps.** A scheduled job refreshes each template's lockfile, runs a vulnerability scan (for example osv-scanner) and rebuilds. Apps pick up the update on their next redeploy, so there are a handful of baselines to maintain instead of every app.
+
+Items 1–4 and 6 apply to backend stacks; item 5 applies to static apps.
+
+**Static apps (v1): a build skill and a starter HTML file.** The starter file is a single `.html` page already set up the way the store expects, not a stack template. An agent on claude.ai or Claude Code uses the skill and the file so the app follows Humhive's rules from the start. The skill's rules come from the packaging spike; the expected ones are: approved libraries only, loaded from their approved CDN URLs (the store keeps a safe copy at upload), and no other outside requests, no WebRTC and no resource hints (such as `dns-prefetch` or `preconnect`); browser storage only (`localStorage`, no cookies), with backup only through the store's wrapper and restore through a file picker in the app; a `<title>` that becomes the app's name; and nothing that breaks inside the sandboxed frame, such as pop-ups or navigating the top page. The skill reduces failed checks and questions; it is not trusted. The store checks every upload the same way, however it was built. How a non-technical user adds the skill to claude.ai, and whether other assistants get an equivalent, is still open.
+
+**What the skeleton has.** No templates, allowlist or vendoring yet. Claude learns the rules from the MCP server's instructions and tool descriptions, plus one minimal skill that is built into the binary and that `humhive install` writes to `~/.claude/skills/humhive/SKILL.md` (under `$CLAUDE_CONFIG_DIR` if set), replacing it on each run. It loads when the user asks to build, change or remove an app, and says: build one self-contained HTML file with no requests to other sites, keep data in `localStorage`, give it a `<title>`, deploy it with `deploy_app` by path, update an app with its slug, call `remove_app` only when asked, and paste the deploy reply's message for the user into the answer as it is (D36 in [the first workflow plan](../plans/first-workflow-skeleton.md)). The fuller rules above come with the security layers.
+
+## Accepted risks
+
+Not written yet as a list of their own; the accepted risks are recorded with their threats above: in "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations), in the [threat table](#threat-table), and in the paragraph on a compromised AI assistant account.
+
+## Review and validation
+
+Not written yet.
