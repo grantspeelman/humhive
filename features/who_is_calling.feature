@@ -19,10 +19,11 @@ Feature: The store knows who's calling
     Then the store says I'm the admin
 
   # D9 (delegated, ADR 0024): "never by the `Host` header or the remote address"
+  # The step tries both: a `localhost` Host name and a loopback-looking address, arriving over the tailnet.
   @assumed
   Scenario: Pretending to be the laptop from the tailnet doesn't make me the admin
     Given I am signed in as "sam@example.com"
-    And my request claims to come from the laptop the store runs on
+    And I pretend to be using the laptop the store runs on
     When I ask the store who I am
     Then the store says I'm not the admin
 
@@ -35,6 +36,15 @@ Feature: The store knows who's calling
     And I am signed in as the admin
     When I ask the store who I am
     Then the store says I'm the admin
+
+  # D8, ADR 0024: "it must check the caller on every request" (a caller it can't identify is turned away)
+  @assumed
+  Scenario: A tailnet device the store can't tie to a person is turned away
+    Given I am using the store from a tailnet device with no person's login
+    When I try to add an app titled "Budget"
+    Then I'm turned away
+    And "Budget" isn't added
+    And the store doesn't count me as the admin
 
   # D9 (delegated, ADR 0024): "`localhost` callers count as the admin"
   @assumed

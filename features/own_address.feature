@@ -11,6 +11,14 @@ Feature: Each app has its own private address
     Then "Budget" has its own address named "budget-app"
     And "Todo list" has its own address named "todo-list-app"
 
+  # "apps are served on their own `<slug>-app` names"
+  @heard
+  Scenario: One app's address doesn't show another app
+    Given I have added an app titled "Todo list"
+    And I have added an app titled "Budget"
+    When I open "Todo list" at "Budget"'s address
+    Then "Todo list" isn't there
+
   # "the old `/apps/<slug>/` links redirect"
   @heard
   Scenario: An old link to an app leads to its own address
