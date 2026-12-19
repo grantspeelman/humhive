@@ -17,13 +17,8 @@ Humhive hosts the apps you build for the user at private links that open on thei
 
 1. Write the file to disk.
 2. Call `deploy_app` with the file's absolute path.
-3. After every deploy that gives a link, updates included, include the reply's message for the user in your own answer exactly as it is: the app's link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note to you that comes before it. The user doesn't see tool output in Claude Code, only your answer, so if you don't copy it, the user never sees it. Never redraw, shorten or summarise the QR code, and never draw one yourself. For example:
-
-   > Your tracker is ready. Open it on your laptop or phone:
-   >
-   > <the reply's message, pasted whole>
-
-If the reply says the app has no link yet, pass on its request to log in to Tailscale (the store page shows the login link; the reply gives its address). Once the user has logged in, call `list_apps` and give the user the app's link and the store page's address from its reply.
+3. After every deploy that gives a link, updates included, include the reply's message for the user in your own answer exactly as it is: the app's link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note to you that comes before it. The user doesn't see tool output in Claude Code, only your answer, so if you don't copy it, the user never sees it. Never redraw, shorten or summarise the QR code, and never draw one yourself. For example: one short line of your own, such as `Here's your tracker:`, then the message pasted whole, line for line.
+4. If the deploy's reply says the app has no link yet, pass on its request to log in to Tailscale (the store page shows the login link; the reply gives its address). Once the user has logged in, call `list_apps` and give the user the app's link and the store page's address from its reply; the store page has the QR code to scan, as `list_apps` gives none.
 
 ## Change or remove an app
 

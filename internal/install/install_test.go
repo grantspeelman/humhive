@@ -489,7 +489,7 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		t.Fatal("SKILL.md's frontmatter doesn't end")
 	}
 	for _, want := range []string{
-		"Builds small single-page web apps", "hosts them privately with Humhive", "phone",
+		"Builds small single-page web apps", "hosts them privately with Humhive", "put an app on their phone",
 		"change, fix or remove", "Not for work on an existing codebase or project.",
 	} {
 		if !strings.Contains(front, want) {
@@ -503,7 +503,8 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"message for the user", "QR code", "code block", "never draw one yourself",
 		"The user doesn't see tool output in Claude Code, only your answer",
 		"Paste it as Markdown, not inside a code block of its own, and leave out the note to you that comes before it",
-		"<the reply's message, pasted whole>",
+		"one short line of your own, such as `Here's your tracker:`, then the message pasted whole, line for line",
+		"If the deploy's reply says the app has no link yet", "the store page has the QR code to scan",
 		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
 		"the store page shows the login link; the reply gives its address",
 		"Once the user has logged in, call `list_apps`", "To change or fix an app, update it",
