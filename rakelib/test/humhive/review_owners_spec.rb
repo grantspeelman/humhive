@@ -106,6 +106,8 @@ describe Humhive::ReviewOwners do
       owners = parse("*.md  test-reviewer  security-reviewer\n!*.md  test-reviewer\n")
 
       _(owners.required(%w[a.md]).keys).must_equal %w[code-reviewer security-reviewer]
+      # A `!` for a reviewer the path never had changes nothing.
+      _(parse("!*.rb  test-reviewer\n").required(%w[a.rb]).keys).must_equal %w[code-reviewer]
     end
 
     it "lists a reviewer by its line's reason, and by its paths for lines without one" do

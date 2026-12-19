@@ -84,27 +84,33 @@ describe Humhive::Reviewers do
 
   def names(short) = short.map { |name| "#{name}-reviewer" }
 
-  # A fake git (FakeGit): diff answers changed and ls-files untracked.
+  # The repository's own rules.
+  ROOT = File.expand_path("../../..", __dir__)
+  OWNERS = Humhive::ReviewOwners.load(ROOT)
+  OWNERS_TEXT = File.read(File.join(ROOT, "REVIEWOWNERS"), encoding: Encoding::UTF_8)
+
+  # A fake git (FakeGit): diff answers changed, ls-files untracked, and the
+  # base's REVIEWOWNERS is base_rules (none when nil), the repository's own
+  # unless a spec says otherwise.
   class ReviewersFakeGit < FakeGit
-    attr_accessor :changed, :untracked
+    attr_accessor :changed, :untracked, :base_rules
 
     def initialize
       super
       @changed = []
       @untracked = []
+      @base_rules = OWNERS_TEXT
     end
 
-    def outputs = { "diff" => FakeGit.nul(changed), "ls-files" => FakeGit.nul(untracked) }
+    def outputs = { "diff" => FakeGit.nul(changed), "ls-files" => FakeGit.nul(untracked),
+                    "ls-tree" => base_rules ? "REVIEWOWNERS\n" : "", "show" => base_rules.to_s }
   end
-
-  # The repository's own rules.
-  OWNERS = Humhive::ReviewOwners.load(File.expand_path("../../..", __dir__))
 
   let(:git) { ReviewersFakeGit.new }
   let(:out) { StringIO.new }
 
-  def reviewers(base: nil) = Humhive::Reviewers.new(root: dir, base: base, out: out, open3: git.open3,
-                                                                 owners: OWNERS)
+  def reviewers(base: nil, owners: OWNERS) = Humhive::Reviewers.new(root: dir, base: base, out: out,
+                                                                    open3: git.open3, owners: owners)
 
   describe "REVIEWOWNERS" do
     it "calls for the reviewers each path's rules name" do
@@ -213,6 +219,14 @@ describe Humhive::Reviewers do
       ]
     end
 
+    it "asks git for the base's REVIEWOWNERS" do
+      git.changed = %w[LICENSE]
+      reviewers.run
+
+      _(git.commands).must_include ["git", "ls-tree", "--name-only", "b" * 40, "--", "REVIEWOWNERS"]
+      _(git.commands).must_include ["git", "show", "#{'b' * 40}:REVIEWOWNERS"]
+    end
+
     it "keeps git's stderr out of the paths" do
       git.changed = %w[LICENSE]
       git.git_stderr = "warning: AGENTS.md\0"
@@ -233,6 +247,95 @@ describe Humhive::Reviewers do
 
       error = _ { reviewers.run }.must_raise Humhive::Error
       _(error.message).must_include "No such file or directory - git"
+    end
+  end
+
+  describe "the base's REVIEWOWNERS" do
+    # Rules for the change, parsed from text and checked against the
+    # repository's reviewer definitions.
+    def changed_owners(text) = Humhive::ReviewOwners.parse(text, known: OWNERS.reviewers)
+
+    def run_on(*paths, owners:)
+      git.changed = paths
+      reviewers(owners: owners).run
+      out.string
+    end
+
+    it "still calls for a reviewer the change takes off with a `!` line" do
+      owners = changed_owners("#{OWNERS_TEXT}!REVIEWOWNERS  security-reviewer  agent-experience-reviewer\n")
+      _(owners.required(%w[REVIEWOWNERS]).keys).must_equal %w[code-reviewer]
+
+      _(run_on("REVIEWOWNERS", owners: owners)).must_equal <<~OUT
+        3 reviewers for the 1 file changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+
+        code-reviewer (every change)
+
+        security-reviewer (code, configuration or tooling changed)
+
+        agent-experience-reviewer
+          REVIEWOWNERS
+      OUT
+    end
+
+    it "calls for a reviewer the change adds, merging the reasons and paths both call for" do
+      owners = changed_owners("#{OWNERS_TEXT}LICENSE  test-reviewer\n" \
+                              "**/*  agent-experience-reviewer  # agents may read anything\n")
+
+      _(run_on("LICENSE", "AGENTS.md", owners: owners)).must_equal <<~OUT
+        5 reviewers for the 2 files changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+
+        code-reviewer (every change)
+
+        security-reviewer
+          AGENTS.md
+
+        test-reviewer
+          LICENSE
+
+        documentation-reviewer
+          AGENTS.md
+
+        agent-experience-reviewer (agents may read anything)
+          AGENTS.md
+      OUT
+    end
+
+    it "takes the base's reviewers even when the change deletes their definitions" do
+      git.base_rules = "**/*  code-reviewer  # every change\n**/*  retired-reviewer\n"
+
+      _(run_on("LICENSE", owners: OWNERS)).must_include "retired-reviewer\n  LICENSE\n"
+    end
+
+    it "applies the change's rules alone, with a note, when the base has no REVIEWOWNERS" do
+      git.base_rules = nil
+
+      _(run_on("LICENSE", owners: OWNERS)).must_equal <<~OUT
+        Note: bbbbbbbbbbbb has no REVIEWOWNERS, so only this change's rules apply.
+
+        1 reviewer for the 1 file changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+
+        code-reviewer (every change)
+      OUT
+      _(git.commands.map { |c| c[1] }).wont_include "show"
+    end
+
+    it "applies the change's rules alone, with a note saying why, when the base's doesn't parse" do
+      git.base_rules = "**/*  code-reviewer  # every change\n*.md\n"
+
+      _(run_on("LICENSE", owners: OWNERS)).must_equal <<~OUT
+        Note: bbbbbbbbbbbb's REVIEWOWNERS doesn't parse (REVIEWOWNERS line 2: no reviewers: *.md), so only this change's rules apply.
+
+        1 reviewer for the 1 file changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+
+        code-reviewer (every change)
+      OUT
+    end
+
+    it "fails when git can't read the base's REVIEWOWNERS" do
+      git.failing << "show"
+
+      error = _ { run_on("LICENSE", owners: OWNERS) }.must_raise Humhive::Error
+      _(error.message).must_include "FAIL: git show #{'b' * 40}:REVIEWOWNERS failed"
     end
   end
 

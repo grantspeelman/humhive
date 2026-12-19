@@ -90,8 +90,9 @@ jobs:
               - "e2e/package.json"
               - "e2e/package-lock.json"
             # The Rake tasks, their specs and the toolchain pins, go.mod,
-            # whose tool block a spec checks the smoke test against, and the
-            # reviewer definitions, whose shared text a spec checks.
+            # whose tool block a spec checks the smoke test against, the
+            # reviewer definitions, whose shared text a spec checks, and
+            # REVIEWOWNERS, which a spec checks against those definitions.
             tooling:
               - "Rakefile"
               - "rakelib/**"

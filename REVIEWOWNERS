@@ -19,6 +19,11 @@
 #   the reviewer is listed by it ("code-reviewer (every change)"). Without
 #   one, the reviewer is listed with the paths it matched.
 #
+# A change gets the reviewers both this file and the base commit's copy call
+# for, so it can add reviewers to its own review but can't take any off.
+# When the base has no REVIEWOWNERS, or one that doesn't parse, the picker
+# says so and uses this file alone.
+#
 # code-reviewer must have a `**/*` line and can't be taken off a path, so
 # nothing goes unreviewed. The order in which reviewers first appear here
 # is the order they're listed in. The Ruby gems for CODEOWNERS (codeowners,

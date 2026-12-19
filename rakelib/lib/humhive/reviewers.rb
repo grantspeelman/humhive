@@ -13,7 +13,11 @@
 #
 # The rules are in REVIEWOWNERS at the repository root, read by
 # ReviewOwners (review_owners.rb). code-reviewer matches every path, so
-# nothing goes unreviewed.
+# nothing goes unreviewed. A change needs the reviewers both its own
+# REVIEWOWNERS and the base commit's call for, so it can add reviewers to
+# its own review but can't take any off. When the base has no REVIEWOWNERS,
+# or one that doesn't parse, a note says so and the change's own rules
+# apply alone.
 
 require_relative "error"
 require_relative "git_base"
@@ -40,12 +44,44 @@ module Humhive
         return
       end
 
-      required = owners.required(paths)
+      required = required(base, paths)
       @out.puts "#{count(required.size, 'reviewer')} for the #{count(paths.size, 'file')} changed since #{label}:"
       required.each do |reviewer, need|
         @out.puts "", [reviewer, *("(#{need.reasons.join('; ')})" unless need.reasons.empty?)].join(" ")
         need.paths.each { |path| @out.puts "  #{path}" }
       end
+    end
+
+    # The reviewers paths call for under the change's rules and base's
+    # together, the change's in its order then base's others, each with the
+    # reasons and paths of both.
+    def required(base, paths)
+      ours = owners.required(paths)
+      theirs = base_owners(base)&.required(paths) || {}
+      (ours.keys | theirs.keys).to_h do |reviewer|
+        mine, other = ours[reviewer], theirs[reviewer]
+        next [reviewer, mine || other] unless mine && other
+
+        [reviewer, ReviewOwners::Need.new(mine.reasons | other.reasons, (mine.paths | other.paths).sort)]
+      end
+    end
+
+    # The rules in base's REVIEWOWNERS, any reviewer name taken, as the
+    # change may delete one's definition; nil, with a note, when base has
+    # none or it doesn't parse.
+    def base_owners(base)
+      file = ReviewOwners::FILE
+      if git!("ls-tree", "--name-only", base, "--", file).strip.empty?
+        @out.puts "Note: #{short(base)} has no #{file}, so only this change's rules apply.", ""
+        return
+      end
+      ReviewOwners.parse(git!("show", "#{base}:#{file}").dup.force_encoding(Encoding::UTF_8), known: nil)
+    rescue Error => e
+      raise unless e.message.start_with?("FAIL: #{file} ")
+
+      @out.puts "Note: #{short(base)}'s #{file} doesn't parse (#{e.message.delete_prefix('FAIL: ')}), " \
+                "so only this change's rules apply.", ""
+      nil
     end
 
     # The commit to compare the working tree with, and how to name it.

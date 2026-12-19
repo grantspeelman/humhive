@@ -35,7 +35,9 @@ module Humhive
       parse(File.read(path, encoding: Encoding::UTF_8), known: known)
     end
 
-    # The rules in text. known is the reviewers that have a definition.
+    # The rules in text. known is the reviewers that have a definition, or
+    # nil to take any name (for a base commit's rules, whose reviewers the
+    # change may have deleted).
     def self.parse(text, known:)
       lines = text.each_line.with_index(1).filter_map do |line, number|
         line = line.strip
@@ -58,7 +60,7 @@ module Humhive
       fail!("line #{number}: an empty reason: #{line}") if reason&.empty?
       reviewers.each do |reviewer|
         fail!("line #{number}: #{reviewer.inspect} isn't a reviewer name: #{line}") unless reviewer.match?(NAME)
-        fail!("line #{number}: no #{AGENTS}/#{reviewer}.md for #{reviewer}") unless known.include?(reviewer)
+        fail!("line #{number}: no #{AGENTS}/#{reviewer}.md for #{reviewer}") unless known.nil? || known.include?(reviewer)
         fail!("line #{number}: #{ALWAYS} can't be taken off a path: #{line}") if remove && reviewer == ALWAYS
       end
       Line.new(number, pattern, remove, reviewers, reason)
