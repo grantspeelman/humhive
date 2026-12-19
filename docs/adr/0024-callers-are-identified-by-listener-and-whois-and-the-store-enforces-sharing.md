@@ -10,7 +10,7 @@ It will supersede [ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-fo
 
 ## Context
 
-The skeleton treats every caller, on `localhost` or the tailnet, as the owner ([ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md)). Once family join the owner's tailnet ([ADR 0022](0022-family-join-the-owners-tailnet.md)), the store must know who each caller is to apply ownership and sharing (the family plan's D5 and D10) on every request, apps and API alike.
+The skeleton treats every caller, on `localhost` or the tailnet, as the owner ([ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md)). Once family join the owner's tailnet ([ADR 0022](0022-family-join-the-owners-tailnet.md)), the store must know who each caller is to apply ownership and sharing ([the family plan's D5 and D10](../../plans/family-security-layers.md#decisions)) on every request, apps and API alike.
 
 ## Decision
 
