@@ -39,7 +39,6 @@ A decision that fails these checks stays where it was made: a D-number in its pl
 - **Proposed:** written down but not agreed yet, for example while a spike decides between candidates.
 - **Accepted:** agreed. An accepted ADR is not edited after that.
 - **Superseded by NNNN:** a later ADR replaced it. The status links to the new ADR.
-- **To be written** (in the list below only): a listed ADR whose text still sits in its source, a BRAINSTORM row or a plan's D-number. Later slices write it.
 
 ## Superseding an ADR
 
@@ -54,8 +53,6 @@ These changes to an accepted ADR don't count as edits: repairing a link whose ta
 Files are named `NNNN-kebab-title.md`. The first list below is numbered in the order the decisions were made, and each ADR keeps its original decision date. Within one day, BRAINSTORM decisions-table rows come first, in table order, then other BRAINSTORM sections (the "Libraries" section, for 0005 and 0006), then plan D-numbers (the first plan, then the family plan). An ADR added later takes the next free number, whatever its date. Add every new ADR to the list.
 
 ## The list
-
-ADRs not yet written have no link. Their text is still in their source until it moves.
 
 | # | Title | Date | Status | Source |
 | --- | --- | --- | --- | --- |
