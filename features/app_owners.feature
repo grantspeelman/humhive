@@ -26,7 +26,8 @@ Feature: Only an app's owner can change it
     When I remove the app with the slug "todo-list"
     Then "Todo list" isn't listed in my apps
 
-  @assumed @pending @s2
+  # "only they can update it, remove it or change its sharing"
+  @heard @pending @s2
   Scenario: Someone else can't update my app
     Given "Gman" has added an app titled "Todo list"
     And I am signed in as "Sam"
@@ -34,7 +35,8 @@ Feature: Only an app's owner can change it
     Then I'm told "that app isn't yours; only its owner or the admin can change it"
     And "Todo list" is unchanged
 
-  @assumed @pending @s2
+  # "only they can update it, remove it or change its sharing"
+  @heard @pending @s2
   Scenario: Someone else can't remove my app
     Given "Gman" has added an app titled "Todo list"
     And I am signed in as "Sam"

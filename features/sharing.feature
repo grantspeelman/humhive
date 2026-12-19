@@ -31,6 +31,15 @@ Feature: Apps are just for me until I share them with the family
     And "Sam" can open "Chores"
     And "Chores" is listed in "Sam"'s apps
 
+  # "a Family app shows who owns it" (owner, 19 Dec 2026)
+  @heard @pending @s3
+  Scenario: A family app shows who owns it
+    Given "Gman" has added an app titled "Chores"
+    And "Gman" has shared "Chores" with "Family"
+    And I am signed in as "Sam"
+    When I look at my apps
+    Then "Chores" is listed as "Gman"'s
+
   # "The store refuses to serve a Just me app to anyone but its owner and the admin"
   @heard @pending @s3
   Scenario: The admin can open an app that's just for its owner
@@ -39,7 +48,8 @@ Feature: Apps are just for me until I share them with the family
     When I open "Budget"
     Then I see "Budget"
 
-  @assumed @pending @s3
+  # "only they can update it, remove it or change its sharing"
+  @heard @pending @s3
   Scenario: Someone else can't change who my app is shared with
     Given "Gman" has added an app titled "Chores"
     And "Gman" has shared "Chores" with "Family"
