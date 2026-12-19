@@ -26,7 +26,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **Readable.** Clear names, small functions, comments that say why, no dead or commented-out code, consistent with the code around it.
 - **The rules.** `AGENTS.md`; the conventions in `docs/conventions/` whose `paths` match the files touched; the READMEs of the code it touches (`frontend/README.md`, `.sandbox/README.md`).
 - **Project tooling.** Rake tasks stay thin in `rakelib/*.rake`, with the logic in a class under `rakelib/lib/humhive/` and a minitest spec in `rakelib/test/`; bash only where `AGENTS.md` allows it. In `lefthook.yml`, the commands and their globs; in `.github/workflows/`, the logic: `ci.yml`'s path filters still cover new files, and each job runs what it says.
-- **Docs left stale.** If the change alters what `README.md`, `docs/`, a plan or a code comment describes and they weren't updated, that's blocking: documentation-reviewer only runs when Markdown, `docs/` or `plans/` change.
+- **Docs left stale.** If the change alters what `README.md`, `ROADMAP.md`, `docs/`, a plan or a code comment describes and they weren't updated, that's blocking: documentation-reviewer only runs when Markdown, `docs/` or `plans/` change.
 - **No copied code.** Shared code lives in one place (`rake duplication` checks the lines changed).
 
 ## Your report
