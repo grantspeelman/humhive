@@ -1,6 +1,6 @@
 # The check behind `rake flutter:cover` (rakelib/flutter.rake): the Flutter
 # store page's widget and unit tests (frontend/test/) cover 100% of the lines
-# in its hand-written code (D7 in plans/first-workflow-skeleton.md).
+# in its hand-written code (ADR 0016).
 #
 # It runs `flutter test --coverage` in frontend/ and reads the LCOV report it
 # writes (coverage/lcov.info), counting each DA (line, hits) record.

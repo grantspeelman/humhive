@@ -38,7 +38,7 @@ type IDs interface {
 }
 
 // Tailnet is the store's node on the owner's tailnet, which the apps' links
-// lead to (D3, D13). The real one is internal/tailnet (tsnet); the fake is
+// lead to (ADR 0013). The real one is internal/tailnet (tsnet); the fake is
 // internal/fake.
 type Tailnet interface {
 	// Domain returns the store's name on the tailnet, like

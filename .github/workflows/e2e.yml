@@ -68,7 +68,7 @@ jobs:
         run: rake e2e
 
       # The page's build goes in internal/storepage/dist/, which git ignores
-      # but for its placeholder (D27).
+      # but for its placeholder (ADR 0017).
       - name: Check the build left git status clean
         run: |
           if [ -n "$(git status --porcelain)" ]; then

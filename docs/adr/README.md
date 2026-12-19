@@ -79,8 +79,8 @@ ADRs not yet written have no link. Their text is still in their source until it 
 | [0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md) | Ports and adapters with fakes, and the testing bar | 13 Dec 2026 | Accepted | First plan D7 (D14 stays; the GraphQL part is in 0005); BRAINSTORM row "Code bar" |
 | [0017](0017-the-store-page-is-a-flutter-web-build.md) | The store page is a Flutter web build embedded in the store | 13 Dec 2026 | Accepted | First plan D8 + D27; BRAINSTORM rows "Frontend", "Install" (its D27 part) |
 | [0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) | `localhost` and tailnet callers are the owner, for now | 13 Dec 2026 | Accepted (for now: 0025 will supersede it) | First plan D10; BRAINSTORM row "Who callers are" |
-| 0019 | The store sends no logs to Tailscale | 13 Dec 2026 | To be written | First plan D26 |
-| 0020 | The store page loads code and fonts only from the store | 15 Dec 2026 | To be written | First plan D28 |
+| [0019](0019-the-store-sends-no-logs-to-tailscale.md) | The store sends no logs to Tailscale | 13 Dec 2026 | Accepted | First plan D26 |
+| [0020](0020-the-store-page-loads-code-and-fonts-only-from-the-store.md) | The store page loads code and fonts only from the store | 15 Dec 2026 | Accepted | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
 | [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Accepted | Family plan D4 |
 | [0023](0023-the-person-who-deploys-an-app-owns-it-just-me-by-default.md) | The person who deploys an app owns it; Just me by default | 16 Dec 2026 | Accepted | Family plan D5 + D10 |

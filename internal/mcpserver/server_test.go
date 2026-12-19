@@ -142,10 +142,10 @@ func TestInstructionsAndTools(t *testing.T) {
 	}
 }
 
-// TestToolsReplyWithTextOnly guards D38: Claude Code hands the model only
-// a result's structuredContent when it has one, so the tools must have no
-// output schema and their results no structuredContent, or the model never
-// sees the text with the QR code and the store page's address.
+// TestToolsReplyWithTextOnly guards ADR 0021: Claude Code hands the model
+// only a result's structuredContent when it has one, so the tools must have
+// no output schema and their results no structuredContent, or the model
+// never sees the text with the QR code and the store page's address.
 func TestToolsReplyWithTextOnly(t *testing.T) {
 	store := &fake.StoreAPI{}
 	cs := connect(t, store)
