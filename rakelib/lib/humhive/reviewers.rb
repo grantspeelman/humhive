@@ -94,11 +94,15 @@ module Humhive
                except: %w[**/*_test.go **/*.md internal/storepage/dist/**/* internal/gql/generated/**/*
                           frontend/lib/**/*.graphql.dart]),
       Rule.new(reviewer: "architecture-reviewer", paths: %w[docs/adr/**/* docs/architecture.md docs/code-design.md]),
-      # What Claude and other agents read: the MCP server, the skill it
-      # installs, the agent instructions and conventions, these reviewers.
+      # How agents use Humhive and the instructions they follow: the MCP
+      # server, what the skill it installs tells Claude, the agent
+      # instructions, conventions and session settings and hooks.
       Rule.new(reviewer: "agent-experience-reviewer",
-               paths: %w[internal/mcpserver/**/* internal/install/skill/**/* AGENTS.md CLAUDE.md .claude/**/*
-                         docs/conventions/**/* docs/review-process.md])
+               paths: %w[internal/mcpserver/**/* internal/install/skill/**/* AGENTS.md CLAUDE.md
+                         .claude/settings*.json .claude/hooks/**/* docs/conventions/**/* docs/review-process.md]),
+      # How skill files and subagent definitions are written.
+      Rule.new(reviewer: "skill-and-agent-reviewer",
+               paths: %w[**/SKILL.md .claude/skills/**/* internal/install/skill/**/* .claude/agents/**/*])
     ].freeze
 
     # Every reviewer, in the order they're listed.

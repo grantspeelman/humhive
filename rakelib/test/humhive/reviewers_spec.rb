@@ -23,7 +23,10 @@ describe Humhive::Reviewers do
     "README.md" => %w[code ux documentation],
     "AGENTS.md" => %w[code security documentation agent-experience],
     "CLAUDE.md" => %w[code security documentation agent-experience],
-    ".claude/agents/code-reviewer.md" => %w[code security documentation agent-experience],
+    ".claude/agents/code-reviewer.md" => %w[code security documentation skill-and-agent],
+    ".claude/skills/drafting-plans/SKILL.md" => %w[code security documentation skill-and-agent],
+    ".claude/skills/drafting-plans/reference/template.txt" => %w[code security skill-and-agent],
+    "tools/skills/other/SKILL.md" => %w[code documentation skill-and-agent],
     ".claude/settings.json" => %w[code security dependency agent-experience],
     ".claude/hooks/session-start.sh" => %w[code security dependency agent-experience],
     ".github/workflows/ci.yml" => %w[code security dependency],
@@ -68,7 +71,7 @@ describe Humhive::Reviewers do
     "internal/web/web_test.go" => %w[code security test ui ux],
     "internal/cli/cli.go" => %w[code security test ux architecture],
     "internal/install/install.go" => %w[code security test ux architecture],
-    "internal/install/skill/SKILL.md" => %w[code security ux documentation agent-experience],
+    "internal/install/skill/SKILL.md" => %w[code security ux documentation agent-experience skill-and-agent],
     "cmd/humhive/main.go" => %w[code security test ux architecture],
     "cmd/humhive/main_test.go" => %w[code security test ux],
     "internal/mcpserver/server.go" => %w[code security test architecture agent-experience],
@@ -112,7 +115,7 @@ describe Humhive::Reviewers do
 
     it "lists every reviewer, each once, in the table's order" do
       _(Humhive::Reviewers::REVIEWERS).must_equal names(%w[code security test feature ui ux documentation
-                                                           dependency architecture agent-experience])
+                                                           dependency architecture agent-experience skill-and-agent])
       _(Humhive::Reviewers.required(REVIEWER_EXAMPLES.keys).keys).must_equal Humhive::Reviewers::REVIEWERS
     end
 
