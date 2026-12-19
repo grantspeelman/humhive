@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Done · **Last revised:** 16 Dec 2026
+**Status:** Done · **Last revised:** 18 Dec 2026
 
 ## Outcome
 
@@ -272,9 +272,20 @@ As when the plan was agreed (13 Dec 2026).
     - the README's status section no longer says "idea phase" or "no code yet".
   - Depends on: S8.
 
+## Scope decisions moved from BRAINSTORM
+
+These were the first build's scope rows in BRAINSTORM's decisions table, moved here on 18 Dec 2026. This plan already says each of them:
+
+- **First platform and assistant:** D1. Claude desktop on macOS and Windows, ChatGPT, Grok and Gemini come later ([Later slices](#later-slices-agreed-out-of-scope-for-this-plan)).
+- **When the first build is done:** D9; offline comes later ([Later slices](#later-slices-agreed-out-of-scope-for-this-plan)).
+- **First build:** the [Outcome](#outcome). It is built on the [full code design](../docs/code-design.md), without the security layers, which come in [later slices](#later-slices-agreed-out-of-scope-for-this-plan).
+- **The Tailscale login link:** D39, and the service log in D35. Only the first join is watched; a later logout is a later slice ("Staying on the tailnet after a logout").
+- **What the store does to an app, for now:** D4, with the manifest names in D15.
+- **App identity:** D12.
+
 ## Later slices (agreed out of scope for this plan)
 
-- **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which BRAINSTORM currently defers. Claude desktop runs the same stdio `humhive mcp`; it will need an inline `html` argument besides `path`, as it can't write files out of the box, and an install route: a config entry or an `.mcpb` Desktop Extension.
+- **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which [ADR 0004](../docs/adr/0004-no-public-deploy-endpoint.md) currently defers. Claude desktop runs the same stdio `humhive mcp`; it will need an inline `html` argument besides `path`, as it can't write files out of the box, and an install route: a config entry or an `.mcpb` Desktop Extension.
 - **iPhone storage:** make the app frame's data last on iPhone once the wrapper and frame return ([storage result](../docs/spike-findings.md#storage-on-iphone)). The candidates are:
   - the wrapper keeps the data;
   - the Storage Access API;
@@ -288,7 +299,7 @@ As when the plan was agreed (13 Dec 2026).
   - the store's cookie rules;
   - sharing (Just me or Family), with tailnet callers identified by Tailscale WhoIs.
 - **Staying on the tailnet after a logout:** today the store only watches the Tailscale login while it first joins. If the machine is later deleted from the Tailscale admin console, or its key expires, `humhive serve` keeps serving on `localhost` and keeps giving out its `ts.net` links. Those links no longer work, no new login link is made (tsnet only starts a login at startup), and nothing tells the owner until a restart. The store should watch the node's state for as long as it runs. When it sees the node needs a login again, it clears its `ts.net` name (apps get no link), starts the login itself (for example with `LocalClient.StartLoginInteractive`), prints the resulting link and shows it on the store page (D39's banner), and rejoins once logged in. If the node comes back under another name (for example `humhive-1`, because the name is taken), every app link and QR code changes, and icons already on a Home Screen keep the old name and stop working.
-- **Offline:** service workers, cache first and then refresh, as decided in BRAINSTORM.
+- **Offline:** service workers, cache first and then refresh, as decided in [ADR 0011](../docs/adr/0011-offline-cache-first-then-refresh.md).
 - **Smaller page downloads:** serve the store page's files pre-compressed (gzip or Brotli, built by `rake page:build`).
 - **Live updates** on the store page.
 - **Drag and drop**, the tray app, and the other deploy paths.
@@ -322,3 +333,4 @@ None open.
 - 16 Dec 2026: Later slice added: staying on the tailnet after a logout (the store only watches the Tailscale login while it first joins)
 - 16 Dec 2026: S8 is done: `humhive install`, the skill and the store page's login link. The clean-account run covered the Tailscale login from the service log; the store page's login banner wasn't checked on a real tailnet
 - 16 Dec 2026: S9 is done: the full-loop Playwright test passes in Chromium and WebKit in CI, and the README and BRAINSTORM.md describe what the skeleton runs and how to install it. This plan's slices are all done
+- 18 Dec 2026: BRAINSTORM's scope rows ("First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity") moved here as "Scope decisions moved from BRAINSTORM", each pointing to the D-number or section that already says it (split plan S3)

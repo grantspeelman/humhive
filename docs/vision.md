@@ -8,6 +8,10 @@ Building your own software is now cheap; a personal tool takes an afternoon with
 
 **Who it's for:** people with little technical skill who already build apps with an AI assistant, such as Claude, ChatGPT or Grok. They already talk to the assistant, so the assistant deploys the app for them. The store checks the app the same way whichever assistant built it. They should never need to know what GitHub, Docker or a terminal is. More technical users get a second tier for apps with a backend. The first build starts narrower: Claude Code on Linux (see [What runs today](architecture.md#what-runs-today)).
 
+**Who owns a store:** one store per household; other households run their own and share apps across.
+
+**v1 scope:** static HTML apps only; backend apps in Docker sbx come in a later version.
+
 **Design goal:** every protection is on by default and invisible. The user asks their assistant and sees one link, one QR code and, at most, one plain-English question.
 
 **Guiding principle:** when a choice trades our effort against the user's, we take on the work. A harder build is acceptable if it removes a step, a setting or a concept from the user's path.
