@@ -40,7 +40,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 
 The owner answered all four on 19 Dec 2026.
 
-1. Should the admin see family members' Just me apps in their list, or only be able to open them when needed? **Listed and openable.** S3's `apps` filter and the admin scenario stay as written.
+1. Should the admin see family members' Just me apps in their list, or only be able to open them when needed? **Listed and openable.** S3's `apps` filter stays as written, and the admin scenario covers both opening and listing a Just me app.
 2. What should a family member be told when they try to change someone else's app? **Keep "that app isn't yours; only its owner or the admin can change it".** The three scenarios that use it (two in `app_owners.feature`, one in `sharing.feature`) are now `@heard`.
 3. Should a Family app show who owns it? **Yes, for example "Chores, by Sam".** S3's `apps` shows each app's owner, with a new scenario in `sharing.feature`.
 4. Is "Family" everyone invited to the tailnet, or a list the owner picks? **Everyone on the tailnet**, as the plan says; no new slice.
@@ -60,3 +60,4 @@ The owner answered all four on 19 Dec 2026.
 - 19 Dec 2026: written from the agreed plan; all scenarios pending.
 - 19 Dec 2026: review fixes: the owner scenarios split into add, update and remove, with the admin updating and re-sharing anyone's app; refusals with proposed wording tagged `@assumed`; the local-looking caller is now an outline (address and network address); an unidentified caller is refused; the S5 steps name what the app's address is apart from and cover managing the store.
 - 19 Dec 2026: the owner answered the four questions: the admin lists and opens every app, a Family app shows its owner (new `sharing.feature` scenario), Family is everyone on the tailnet, and the refusal wording stands (its scenarios are now `@heard`).
+- 19 Dec 2026: review fixes: the admin scenario also checks the Just me app is listed; the family-app scenario quotes the owner's answer and checks "Chores, by Gman"; the three refusal scenarios note the owner confirmed the wording.

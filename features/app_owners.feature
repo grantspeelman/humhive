@@ -27,6 +27,7 @@ Feature: Only an app's owner can change it
     Then "Todo list" isn't listed in my apps
 
   # "only they can update it, remove it or change its sharing"
+  # "Keep the proposal": the owner confirmed this refusal wording
   @heard @pending @s2
   Scenario: Someone else can't update my app
     Given "Gman" has added an app titled "Todo list"
@@ -36,6 +37,7 @@ Feature: Only an app's owner can change it
     And "Todo list" is unchanged
 
   # "only they can update it, remove it or change its sharing"
+  # "Keep the proposal": the owner confirmed this refusal wording
   @heard @pending @s2
   Scenario: Someone else can't remove my app
     Given "Gman" has added an app titled "Todo list"
