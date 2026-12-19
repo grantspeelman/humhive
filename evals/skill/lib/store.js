@@ -23,21 +23,27 @@ async function graphql(store, body, headers = {}) {
 
 const json = { 'Content-Type': 'application/json' };
 
+// The GraphQL operations it sends; test/schema.test.js checks them against
+// the schema (schema.graphql at the repository's root).
+export const OPERATIONS = {
+  apps: '{ apps { slug name link } }',
+  removeApp: 'mutation($slug: String!) { removeApp(slug: $slug) { slug } }',
+  deployApp: 'mutation($file: Upload!) { deployApp(file: $file) { slug name link } }',
+};
+
 // Every app in the store, oldest first: { slug, name, link }.
 export async function apps(store) {
-  return (await graphql(store, JSON.stringify({ query: '{ apps { slug name link } }' }), json)).apps;
+  return (await graphql(store, JSON.stringify({ query: OPERATIONS.apps }), json)).apps;
 }
 
 export async function removeApp(store, slug) {
-  const query = 'mutation($slug: String!) { removeApp(slug: $slug) { slug } }';
-  await graphql(store, JSON.stringify({ query, variables: { slug } }), json);
+  await graphql(store, JSON.stringify({ query: OPERATIONS.removeApp, variables: { slug } }), json);
 }
 
 // Adds a new app from html; returns it, { slug, name, link }.
 export async function deployApp(store, html) {
-  const query = 'mutation($file: Upload!) { deployApp(file: $file) { slug name link } }';
   const form = new FormData();
-  form.append('operations', JSON.stringify({ query, variables: { file: null } }));
+  form.append('operations', JSON.stringify({ query: OPERATIONS.deployApp, variables: { file: null } }));
   form.append('map', JSON.stringify({ 0: ['variables.file'] }));
   form.append('0', new Blob([html], { type: 'text/html' }), 'app.html');
   return (await graphql(store, form)).deployApp;

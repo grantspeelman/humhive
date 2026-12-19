@@ -220,12 +220,17 @@ export function checkNoOwnQr(answer, messages) {
 }
 
 // Whether answer leaves out the notes for Claude that deploy replies start
-// with: none of their sentences but the first ("Deployed "Name" (slug
-// x).", which Claude may well say in its own words) is in it.
+// with: none of their sentences after the first is in it. The first,
+// everything up to "(slug x).", says what was deployed, which Claude may
+// well say in its own words; it's cut off whole, as the app's name in it
+// can have a ". " of its own ("Mr. Tracker").
 export function checkNoNote(answer, notes) {
   const flat = (text) => normalize(text).replace(/\s+/g, ' ');
   const said = flat(answer);
-  const leaked = notes.flatMap((note) => flat(note).split(/(?<=\.) /).slice(1)).filter((sentence) => said.includes(sentence));
+  const instructions = (note) => flat(note).replace(/^.*?\(slug [^)\s]+\)\.\s*/, '');
+  const leaked = notes
+    .flatMap((note) => instructions(note).split(/(?<=\.) /))
+    .filter((sentence) => sentence !== '' && said.includes(sentence));
   return leaked.length === 0
     ? { pass: true, score: 1, reason: "the answer leaves out the reply's note for Claude" }
     : { pass: false, score: 0, reason: `the answer has the reply's note for Claude: ${leaked[0]}` };

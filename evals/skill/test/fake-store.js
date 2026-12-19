@@ -1,12 +1,13 @@
 // A stand-in for the store's HTTP API, for the tests of lib/store.js,
-// hooks.js and assertions.js: just enough GraphQL (apps, deployApp,
-// removeApp, as lib/store.js sends them) and app pages, on a free local
-// port. Like the real store, it wants X-Humhive: 1 on GraphQL requests,
+// hooks.js and assertions.js: just enough GraphQL (exactly the operations
+// lib/store.js sends, which test/schema.test.js checks against the real
+// schema) and app pages, on a free local port. Like the real store, it wants X-Humhive: 1 on GraphQL requests,
 // names an app after its <title> and gives a new app a slug from its name,
 // with -2, -3 and so on when another has it.
 
 import http from 'node:http';
 import { title } from '../lib/checks.js';
+import { OPERATIONS } from '../lib/store.js';
 
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -34,6 +35,7 @@ export async function startFakeStore() {
 
     if (req.headers['content-type']?.startsWith('multipart/form-data')) {
       const form = await new Request('http://x/', { method: 'POST', headers: req.headers, body }).formData();
+      if (JSON.parse(form.get('operations')).query !== OPERATIONS.deployApp) return errors('unknown query');
       const html = await form.get('0').text();
       const name = title(html);
       if (!name) return errors('the HTML has no <title>');
@@ -44,13 +46,13 @@ export async function startFakeStore() {
       return send(200, { data: { deployApp: view(app) } });
     }
     const { query, variables } = JSON.parse(body);
-    if (query.includes('removeApp')) {
+    if (query === OPERATIONS.removeApp) {
       const at = apps.findIndex((a) => a.slug === variables.slug);
       if (at < 0) return errors('no app with that slug');
       const [app] = apps.splice(at, 1);
       return send(200, { data: { removeApp: view(app) } });
     }
-    if (query.includes('apps')) return send(200, { data: { apps: apps.map(view) } });
+    if (query === OPERATIONS.apps) return send(200, { data: { apps: apps.map(view) } });
     return errors('unknown query');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

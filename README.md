@@ -119,12 +119,14 @@ only run when you ask, never in CI. They use Haiku; `rake "skill:eval[all]"` run
 Opus (or name some: `rake "skill:eval[sonnet,opus]"`). The first run installs `evals/skill`'s
 packages (`npm ci`, with mise's Node) and builds `bin/humhive-e2e`. Claude's shell commands run in
 Claude Code's sandbox, which on Linux needs bubblewrap and socat (`apt install bubblewrap socat`);
-without them every run fails, rather than run unsandboxed.
+without them the task stops at once with the command that installs them. promptfoo, and the Claude
+it runs, start with only the environment variables in `SkillEval::PASS_ENV`
+(`rakelib/lib/humhive/skill_eval.rb`), so add one there if the evals need it.
 
 The task prints each arm's pass rates and cost, and fails only when a run with the skill fails a
 check (the baseline is expected to fail some). For what each run did and said, open
-`evals/skill/results/results.html`. `rake skill:test` tests the evals' own checks, for free (CI runs
-it).
+`evals/skill/results/results.html`. `rake skill:test` tests the evals' own checks, for free; CI
+runs the checks' tests, never the evals.
 
 CI fails a change that adds or extends copied code. To check yours first, run `rake duplication`:
 [jscpd](https://github.com/kucherenko/jscpd) scans the whole tree (settings in `.jscpd.json`) and

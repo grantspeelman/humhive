@@ -93,11 +93,13 @@ jobs:
             # whose tool block a spec checks the smoke test against, the
             # reviewer definitions, whose shared text a spec checks, and
             # REVIEWOWNERS, which a spec checks against those definitions, and
-            # the skill evals, whose checks rake skill:test tests.
+            # the skill evals, whose checks rake skill:test tests (against
+            # schema.graphql, among others).
             tooling:
               - "Rakefile"
               - "rakelib/**"
               - "evals/**"
+              - "schema.graphql"
               - ".claude/agents/**"
               - "REVIEWOWNERS"
               - "go.mod"

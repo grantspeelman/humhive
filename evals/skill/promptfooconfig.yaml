@@ -52,20 +52,27 @@ providers:
       setting_sources: [user]
       skills: all
       # Claude Code's own tools, with only these allowed to run; any other
-      # is denied rather than asked about. That doesn't stop Claude from
-      # editing a fixture's scripts or tests and then running `npm test`, so
-      # what really bounds Bash is the sandbox below: its commands can write
-      # only in the run's working directory and reach no network (on Linux it
-      # needs bubblewrap and socat; without them each run fails rather than
-      # run Bash unsandboxed). The rake task starts promptfoo with a minimal
-      # environment, which the agent inherits.
+      # is denied rather than asked about. Write and Edit are allowed in the
+      # run's working directory only (./** is relative to it): writing or
+      # editing a file anywhere else is denied. Reading isn't limited. That
+      # doesn't stop Claude from editing a fixture's scripts or tests and
+      # then running `npm test`, so what really bounds Bash is the sandbox
+      # below: its commands can write only in the working directory and
+      # reach no network (on Linux it needs bubblewrap and socat; without
+      # them each run fails rather than run Bash unsandboxed). The rake task
+      # starts promptfoo with a minimal environment, which the agent
+      # inherits.
+      #
+      # The sandbox is for the evals only: a real Claude Code install, where
+      # the skill runs, has none unless its user turns it on. A regression
+      # that only shows when Bash runs unsandboxed wouldn't show up here.
       tools:
         type: preset
         preset: claude_code
       permission_mode: dontAsk
       append_allowed_tools:
-        - Write
-        - Edit
+        - Write(./**)
+        - Edit(./**)
         - Bash(npm test)
         - Bash(npm test:*)
         - Bash(node --test:*)

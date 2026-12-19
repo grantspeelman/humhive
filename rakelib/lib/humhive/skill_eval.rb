@@ -5,8 +5,9 @@
 # cost money, and only run when asked, never in CI.
 #
 # It:
-#   1. stops unless ANTHROPIC_API_KEY is set, and checks the models asked
-#      for (haiku when none are; `all` for haiku, sonnet and opus);
+#   1. stops unless ANTHROPIC_API_KEY is set, checks the models asked for
+#      (haiku when none are; `all` for haiku, sonnet and opus), and, on
+#      Linux, that what Claude Code's sandbox needs is installed (SANDBOX);
 #   2. installs evals/skill's packages (npm ci) when the pinned versions,
 #      or the rest of the lockfile, aren't what's installed. The tree is
 #      large: promptfoo's many optional providers' packages come with it, and
@@ -48,6 +49,9 @@ module Humhive
     RESULTS = "results/results.json"
     REPORT = "results/results.html"
     LABEL = "skill:eval"
+    # What Claude Code's sandbox (in promptfooconfig.yaml) needs on Linux;
+    # macOS's comes with the system.
+    SANDBOX = %w[bwrap socat].freeze
     # The variables of your environment promptfoo, and the agent it runs,
     # get (with MISE_* for mise's shims); every other one is left out.
     PASS_ENV = %w[PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
@@ -55,11 +59,15 @@ module Humhive
                   NODE_EXTRA_CA_CERTS SSL_CERT_FILE].freeze
 
     # root is the repository. models are the models to run (haiku when
-    # empty; "all" for every one). env is where ANTHROPIC_API_KEY is read.
-    # Commands run through open3, and the store is a store_class (LocalStore,
-    # or a fake in the specs); promptfoo's output goes to out as it arrives.
-    def initialize(root:, models: [], env: ENV, out: $stdout, open3: Open3, store_class: LocalStore)
+    # empty; "all" for every one). env is where ANTHROPIC_API_KEY, PATH (to
+    # look for SANDBOX's commands in) and PASS_ENV are read; platform is
+    # RUBY_PLATFORM's kind of name. Commands run through open3, and the store
+    # is a store_class (LocalStore, or a fake in the specs); promptfoo's
+    # output goes to out as it arrives.
+    def initialize(root:, models: [], env: ENV, out: $stdout, open3: Open3, store_class: LocalStore,
+                   platform: RUBY_PLATFORM)
       @root = root
+      @platform = platform
       @models = models
       @env = env
       @out = out
@@ -73,6 +81,7 @@ module Humhive
               "set it, then run rake skill:eval again"
       end
       models = selected_models
+      check_sandbox
       npm_ci(DIR, pinned_packages, LABEL)
       build_e2e(LABEL)
       @out.puts "#{LABEL}: running the evals with #{models.join(', ')}; they call the Anthropic API and cost money"
@@ -93,6 +102,19 @@ module Humhive
       MODELS & @models
     end
 
+    # Stops, on Linux, when a command Claude Code's sandbox needs isn't on
+    # PATH: every run would fail without it.
+    def check_sandbox
+      return unless @platform.include?("linux")
+
+      missing = SANDBOX.reject { |name| on_path?(name) }
+      return if missing.empty?
+
+      fail! "Claude Code's sandbox, which the evals run Claude's shell commands in, needs #{missing.join(' and ')} " \
+            "on Linux: install them (`sudo apt install bubblewrap socat` on Debian or Ubuntu), then run " \
+            "rake skill:eval again"
+    end
+
     # The versions evals/skill/package.json pins its packages at, exactly.
     def pinned_packages
       pins = JSON.parse(File.read(path(DIR, "package.json"))).fetch("devDependencies", {})
@@ -106,6 +128,13 @@ module Humhive
     end
 
     private
+
+    def on_path?(name)
+      @env["PATH"].to_s.split(File::PATH_SEPARATOR).any? do |dir|
+        file = File.join(dir, name)
+        File.file?(file) && File.executable?(file)
+      end
+    end
 
     def evaluate(models, tmp)
       claude = claude_homes(File.join(tmp, "claude"))

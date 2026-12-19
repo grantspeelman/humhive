@@ -211,3 +211,10 @@ test("checkNoNote fails when the answer repeats the note's instructions", () => 
   assert.match(leaked.reason, /can't see this tool output/);
   assert.equal(checkNoNote('anything', []).pass, true);
 });
+
+test("checkNoNote keeps an app name with a full stop in it to the first sentence", () => {
+  const titled = 'Deployed "Mr. Tracker" (slug mr-tracker). The user can\'t see this tool output, only your answer. ' +
+    "Paste it as Markdown, and don't include this note.";
+  assert.equal(checkNoNote('Deployed "Mr. Tracker" (slug mr-tracker).\n\nHere it is.', [titled]).pass, true);
+  assert.equal(checkNoNote('Tracker. The user can\'t see this tool output, only your answer.', [titled]).pass, false);
+});

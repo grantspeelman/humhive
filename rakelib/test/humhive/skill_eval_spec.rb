@@ -49,9 +49,16 @@ describe Humhive::SkillEval do
         "promptfoo ran\n"
       end
   end
+  # A PATH with the sandbox's commands on it (bin_dir).
   let(:env) do
-    { "ANTHROPIC_API_KEY" => "sk-test", "PATH" => "/bin", "HOME" => "/home/me", "MISE_DATA_DIR" => "/mise",
+    { "ANTHROPIC_API_KEY" => "sk-test", "PATH" => bin_dir, "HOME" => "/home/me", "MISE_DATA_DIR" => "/mise",
       "AWS_SECRET_ACCESS_KEY" => "secret", "GITHUB_TOKEN" => "token" }
+  end
+  let(:bin_dir) { File.join(dir, "path-bin") }
+
+  # Puts executables with these names in bin_dir.
+  def on_path(*names)
+    names.each { |name| File.chmod(0o755, write("path-bin/#{name}", "#!/bin/sh\n")) }
   end
 
   # What SkillEval makes its store with: FakeStores recording into events.
@@ -65,8 +72,9 @@ describe Humhive::SkillEval do
     end
   end
 
-  def eval_with(models: [], env: self.env)
-    Humhive::SkillEval.new(root: dir, models: models, env: env, out: out, open3: open3, store_class: stores)
+  def eval_with(models: [], env: self.env, platform: "x86_64-linux")
+    Humhive::SkillEval.new(root: dir, models: models, env: env, out: out, open3: open3, store_class: stores,
+                           platform: platform)
   end
 
   def installed(promptfoo, sdk)
@@ -90,6 +98,7 @@ describe Humhive::SkillEval do
                                                       "@anthropic-ai/claude-agent-sdk" => "0.3.337", "promptfoo" => "0.127.0"
                                                     }))
     write("internal/install/skill/SKILL.md", "---\nname: humhive\n---\n")
+    on_path("bwrap", "socat")
   end
 
   it "installs the packages, builds the e2e binary, starts a store and runs promptfoo with haiku against it" do
@@ -114,7 +123,7 @@ describe Humhive::SkillEval do
                                          HUMHIVE_EVAL_BIN HUMHIVE_EVAL_CLAUDE_HOME HUMHIVE_EVAL_STORE MISE_DATA_DIR PATH
                                          PROMPTFOO_CONFIG_DIR PROMPTFOO_DISABLE_TELEMETRY PROMPTFOO_DISABLE_UPDATE
                                          PROMPTFOO_FAILED_TEST_EXIT_CODE]
-    _(promptfoo.values_at("ANTHROPIC_API_KEY", "PATH", "HOME")).must_equal %w[sk-test /bin /home/me]
+    _(promptfoo.values_at("ANTHROPIC_API_KEY", "PATH", "HOME")).must_equal ["sk-test", bin_dir, "/home/me"]
     _(promptfoo["PROMPTFOO_CONFIG_DIR"]).must_match(/humhive-skill-eval/)
     # The skill arm gets the shipped SKILL.md, the baseline nothing.
     _(seen[:skill]).must_equal "---\nname: humhive\n---\n"
@@ -277,6 +286,33 @@ describe Humhive::SkillEval do
 
     error = _ { eval_with.run }.must_raise Humhive::Error
     _(error.message).must_include "promptfoo wrote no results"
+  end
+
+  describe "checking for what the sandbox needs" do
+    it "stops on Linux when bwrap or socat isn't on PATH, before installing or building anything" do
+      FileUtils.rm(File.join(bin_dir, "socat"))
+
+      error = _ { eval_with.run }.must_raise Humhive::Error
+      _(error.message).must_include "needs socat on Linux"
+      _(error.message).must_include "sudo apt install bubblewrap socat"
+      _(open3.calls).must_be_empty
+    end
+
+    it "names both when neither is there, and doesn't count a file that isn't executable" do
+      FileUtils.rm(File.join(bin_dir, "bwrap"))
+      File.chmod(0o644, File.join(bin_dir, "socat"))
+
+      error = _ { eval_with.run }.must_raise Humhive::Error
+      _(error.message).must_include "needs bwrap and socat on Linux"
+    end
+
+    it "doesn't look for them elsewhere, as macOS's sandbox comes with the system" do
+      FileUtils.rm_r(bin_dir)
+
+      eval_with(platform: "arm64-darwin24").run
+
+      _(out.string).must_include "skill:eval: passed"
+    end
   end
 
   describe "when the store doesn't start" do
