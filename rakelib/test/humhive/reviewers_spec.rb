@@ -9,7 +9,7 @@ describe Humhive::Reviewers do
   REVIEWER_EXAMPLES = {
     # Nothing but code-reviewer: the fallback.
     "LICENSE" => %w[code],
-    "BRAINSTORM.md" => %w[code documentation],
+    "ROADMAP.md" => %w[code documentation],
     "docs/vision.md" => %w[code documentation],
     "plans/first-workflow-skeleton.md" => %w[code documentation],
     "docs/conventions/workflows/.gitkeep" => %w[code security documentation agent-experience],

@@ -22,9 +22,9 @@ The primary agent gives you the user's request word for word (and the plan slice
 ## What you check
 
 - **Accurate.** Commands, flags, paths, ports, names and file layout match the code as changed, and what's built today is kept apart from what's planned.
-- **In step.** Search for the names and terms the change touches across `README.md`, `docs/`, `plans/`, `AGENTS.md`, `frontend/README.md`, `.sandbox/README.md` and code comments. Another place now saying something different is a finding.
+- **In step.** Search for the names and terms the change touches across `README.md`, `ROADMAP.md`, `docs/`, `plans/`, `AGENTS.md`, `frontend/README.md`, `.sandbox/README.md` and code comments. Another place now saying something different is a finding.
 - **Links.** Relative links and heading anchors lead somewhere: run `rake docs:links`.
-- **Conventions.** ADRs follow `docs/conventions/adr.md` and `docs/adr/README.md` (template sections, the next free number, added to the list, accepted ADRs not edited beyond what's allowed). BRAINSTORM.md is named in plain text, not linked. A plan's change log is kept up to date.
+- **Conventions.** ADRs follow `docs/conventions/adr.md` and `docs/adr/README.md` (template sections, the next free number, added to the list, accepted ADRs not edited beyond what's allowed). A source in the deleted BRAINSTORM.md is named in plain text, never linked. A plan's change log is kept up to date.
 - **Right place.** `AGENTS.md` is always loaded, so it holds only short, universal rules; guidance for some paths belongs in `docs/conventions/`; decisions that pass the ADR checks belong in an ADR.
 - **House style.** Plain English, short sentences, British spelling, no filler, sentence-case headings, a Mermaid diagram where it helps more than words.
 
