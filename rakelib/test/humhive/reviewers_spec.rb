@@ -3,12 +3,13 @@ require_relative "../../lib/humhive/reviewers"
 require "stringio"
 
 describe Humhive::Reviewers do
-  # Each example path and every reviewer it calls for. Every pattern in
-  # RULES must match at least one of these (checked below), so a new rule
-  # comes with its example.
+  # Each example path and every reviewer the repository's REVIEWOWNERS calls
+  # for on it. Every pattern there must match at least one of these
+  # (checked below), so a new rule comes with its example.
   REVIEWER_EXAMPLES = {
     # Nothing but code-reviewer: the fallback.
     "LICENSE" => %w[code],
+    "REVIEWOWNERS" => %w[code security agent-experience],
     "ROADMAP.md" => %w[code documentation],
     "docs/vision.md" => %w[code documentation],
     "plans/first-workflow-skeleton.md" => %w[code documentation],
@@ -96,35 +97,39 @@ describe Humhive::Reviewers do
     def outputs = { "diff" => FakeGit.nul(changed), "ls-files" => FakeGit.nul(untracked) }
   end
 
+  # The repository's own rules.
+  OWNERS = Humhive::ReviewOwners.load(File.expand_path("../../..", __dir__))
+
   let(:git) { ReviewersFakeGit.new }
   let(:out) { StringIO.new }
 
-  def reviewers(base: nil) = Humhive::Reviewers.new(root: dir, base: base, out: out, open3: git.open3)
+  def reviewers(base: nil) = Humhive::Reviewers.new(root: dir, base: base, out: out, open3: git.open3,
+                                                                 owners: OWNERS)
 
-  describe ".required" do
+  describe "REVIEWOWNERS" do
     it "calls for the reviewers each path's rules name" do
       REVIEWER_EXAMPLES.each do |path, want|
-        _(Humhive::Reviewers.required([path]).keys.sort).must_equal names(want).sort, path
+        _(OWNERS.required([path]).keys.sort).must_equal names(want).sort, path
       end
     end
 
-    it "has an example path for every pattern in the table" do
-      Humhive::Reviewers::RULES.flat_map { |rule| rule.paths + rule.except }.uniq.each do |pattern|
-        _(REVIEWER_EXAMPLES.keys.any? { |path| Humhive::Reviewers.any_match?([pattern], path) }).must_equal true, pattern
+    it "has an example path for every pattern" do
+      OWNERS.lines.map(&:pattern).uniq.each do |pattern|
+        _(REVIEWER_EXAMPLES.keys.any? { |path| Humhive::ReviewOwners.match?(pattern, path) }).must_equal true, pattern
       end
     end
 
-    it "lists every reviewer, each once, in the table's order" do
-      _(Humhive::Reviewers::REVIEWERS).must_equal names(%w[code security test feature ui ux documentation
-                                                           dependency architecture agent-experience skill-and-agent])
-      _(Humhive::Reviewers.required(REVIEWER_EXAMPLES.keys).keys).must_equal Humhive::Reviewers::REVIEWERS
+    it "lists every reviewer, each once, in the file's order" do
+      _(OWNERS.reviewers).must_equal names(%w[code security test feature ui ux documentation
+                                             dependency architecture agent-experience skill-and-agent])
+      _(OWNERS.required(REVIEWER_EXAMPLES.keys).keys).must_equal OWNERS.reviewers
     end
 
-    it "gives each reviewer the paths its targeted rules matched, sorted, once, and its catch-all reasons" do
+    it "gives each reviewer the paths its lines without a reason matched, sorted, once, and its reasons" do
       paths = %w[internal/mcpserver/server.go README.md AGENTS.md README.md]
-      need = ->(reasons, paths) { Humhive::Reviewers::Need.new(reasons, paths) }
+      need = ->(reasons, paths) { Humhive::ReviewOwners::Need.new(reasons, paths) }
 
-      _(Humhive::Reviewers.required(paths)).must_equal(
+      _(OWNERS.required(paths)).must_equal(
         "code-reviewer" => need.(["every change"], []),
         "security-reviewer" => need.(["code, configuration or tooling changed"], %w[AGENTS.md]),
         "test-reviewer" => need.([], %w[internal/mcpserver/server.go]),
@@ -135,21 +140,13 @@ describe Humhive::Reviewers do
       )
     end
 
-    it "calls for security-reviewer by its targeted rule only when no code changed" do
-      _(Humhive::Reviewers.required(%w[docs/adr/0001-x.md README.md])["security-reviewer"])
-        .must_equal Humhive::Reviewers::Need.new([], %w[docs/adr/0001-x.md])
-    end
-
-    it "matches any file under a directory, at any depth, and a file at the root for **/" do
-      _(Humhive::Reviewers.any_match?(%w[docs/**/*], "docs/a/b/c.txt")).must_equal true
-      _(Humhive::Reviewers.any_match?(%w[**/*.md], "README.md")).must_equal true
-      _(Humhive::Reviewers.any_match?(%w[**/*.md], "a/b/c.md")).must_equal true
-      _(Humhive::Reviewers.any_match?(%w[docs/**/*], "docsx/a.md")).must_equal false
-      _(Humhive::Reviewers.any_match?(%w[go.mod], "tools/go.mod")).must_equal false
+    it "calls for security-reviewer by its path lines only when no code changed" do
+      _(OWNERS.required(%w[docs/adr/0001-x.md README.md])["security-reviewer"])
+        .must_equal Humhive::ReviewOwners::Need.new([], %w[docs/adr/0001-x.md])
     end
 
     it "calls for nothing without paths" do
-      _(Humhive::Reviewers.required([])).must_equal({})
+      _(OWNERS.required([])).must_equal({})
     end
   end
 

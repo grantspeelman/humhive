@@ -1,6 +1,6 @@
 ---
 name: agent-experience-reviewer
-description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, docs/conventions/, docs/review-process.md). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, docs/conventions/, docs/review-process.md, REVIEWOWNERS). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -25,7 +25,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **MCP tools** (`internal/mcpserver/`). Replies follow `docs/conventions/mcp_output.md` and [ADR 0021](../../docs/adr/0021-mcp-tools-reply-with-text-only.md): text only, checked by `TestToolsReplyWithTextOnly`. Tool names, descriptions and input schemas tell an agent when and how to call each tool; errors say what to do next (run `humhive install`, log in to Tailscale, pass the slug).
 - **What Claude learns** ([ADR 0014](../../docs/adr/0014-claude-learns-the-rules-from-the-mcp-server-and-one-skill.md)). The MCP server's instructions and the skill (`internal/install/skill/SKILL.md`) agree with each other and with the tools, and the skill tells Claude what Humhive needs it to do.
 - **What Claude passes on.** The message for the user is plain, has what they need (the link, the QR code, the store page's address) and still reads right pasted as Markdown; the note to the agent is kept apart from it.
-- **Agent instructions.** `AGENTS.md` (short and universal, as it's always loaded), `CLAUDE.md`, everything in `.claude/` but `agents/` and `skills/` (settings, hooks, commands and the like), `docs/review-process.md` and `docs/conventions/` (frontmatter as `docs/conventions/README.md` says, one concern per file): clear, consistent with each other, and possible to follow without guessing. Run `agent-apropos lint --strict` and `agent-apropos generate --check` where they're installed.
+- **Agent instructions.** `AGENTS.md` (short and universal, as it's always loaded), `CLAUDE.md`, everything in `.claude/` but `agents/` and `skills/` (settings, hooks, commands and the like), `docs/review-process.md`, `REVIEWOWNERS` (which reviewers a change gets) and `docs/conventions/` (frontmatter as `docs/conventions/README.md` says, one concern per file): clear, consistent with each other, and possible to follow without guessing. Run `agent-apropos lint --strict` and `agent-apropos generate --check` where they're installed.
 
 Checks that may help: `go test ./internal/mcpserver/...`, `agent-apropos lint --strict` or `agent-apropos generate --check`.
 

@@ -17,14 +17,18 @@ Each reviewer is defined in `.claude/agents/`, with what it checks and how it re
 | `documentation-reviewer` | Docs accurate against the code, kept in step, linked, following `docs/conventions/` |
 | `dependency-reviewer` | Each new or updated dependency: needed, maintained, licence, what upstream changed, pinned |
 | `architecture-reviewer` | Hexagonal layout, one GraphQL API, the [ADRs](adr/README.md), and whether the change needs a new one |
-| `agent-experience-reviewer` | What AI agents meet: the MCP tools and their replies, what the installed skill tells Claude, and agent instructions: `AGENTS.md`, `docs/conventions/` and everything in `.claude/` except `agents/` and `skills/` |
+| `agent-experience-reviewer` | What AI agents meet: the MCP tools and their replies, what the installed skill tells Claude, and agent instructions: `AGENTS.md`, `REVIEWOWNERS`, `docs/conventions/` and everything in `.claude/` except `agents/` and `skills/` |
 | `skill-and-agent-reviewer` | How skill files (SKILL.md, `.claude/skills/`) and subagent definitions in `.claude/agents/` (the reviewers themselves) are written, against Anthropic's [Agent Skills best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) |
 
 CI workflows, Rake tasks, lefthook and the sandbox kit are covered by the code and security reviewers.
 
 ## Which reviewers run
 
-`rake review:reviewers` lists the reviewers a change needs, each with the changed paths that call for it. It compares the working tree, uncommitted and untracked files included, with the merge-base of `HEAD` and `origin/main`; give another base as `rake "review:reviewers[<commit>]"` or `REVIEW_BASE`. The table of paths and reviewers is `RULES` in `rakelib/lib/humhive/reviewers.rb`, with a spec for each rule. `code-reviewer` matches every path, so nothing goes unreviewed. A catch-all rule is listed by its reason rather than by every path it matches: `code-reviewer (every change)`, and `security-reviewer (code, configuration or tooling changed)` above the docs that also call for it.
+`rake review:reviewers` lists the reviewers a change needs, each with the changed paths that call for it. It compares the working tree, uncommitted and untracked files included, with the merge-base of `HEAD` and `origin/main`; give another base as `rake "review:reviewers[<commit>]"` or `REVIEW_BASE`. The rules are in [`REVIEWOWNERS`](../REVIEWOWNERS) at the repository root, with a spec example for each pattern.
+
+`REVIEWOWNERS` looks like a `CODEOWNERS` file: each line is a path pattern and the reviewers it calls for, `pattern reviewer [reviewer...]`, with an optional trailing `# reason`. Unlike `CODEOWNERS`, where the last matching line wins, every matching line adds its reviewers, and a `!pattern reviewer...` line takes them off again; lines apply in order, as in `.gitignore`, so a later line can add back what a `!` took off. A pattern matches the whole path with Ruby's `File.fnmatch` (`**/` is any number of directories), so, unlike `.gitignore`, a pattern without a slash matches at the root only. Every reviewer must have a definition in `.claude/agents/`, and the picker fails, naming the line, on one that doesn't. The existing gems (`codeowners`, `codeowners-checker`, `code_ownership`) don't fit: they give each path the last matching line's owners or a single owning team, not a set of reviewers built up line by line.
+
+`code-reviewer` matches every path, and no line may take it off, so nothing goes unreviewed. A reviewer added by a line with a `# reason`, such as a catch-all, is listed by that reason rather than by every path it matches: `code-reviewer (every change)`, and `security-reviewer (code, configuration or tooling changed)` above the docs that also call for it.
 
 The primary agent runs every reviewer the task lists. It may add others, with a reason, but never drops one.
 

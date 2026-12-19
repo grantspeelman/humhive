@@ -96,6 +96,7 @@ jobs:
               - "Rakefile"
               - "rakelib/**"
               - ".claude/agents/**"
+              - "REVIEWOWNERS"
               - "go.mod"
               - "mise.toml"
               - "mise.lock"

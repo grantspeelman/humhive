@@ -1,6 +1,6 @@
 # The review step's rule (docs/review-process.md): which reviewer sub-agents
-# a change needs, from the paths it changes. The table of paths and
-# reviewers is in lib/humhive/reviewers.rb.
+# a change needs, from the paths it changes. The rules are in REVIEWOWNERS
+# at the repository root; lib/humhive/reviewers.rb applies them.
 
 require_relative "lib/humhive/error"
 require_relative "lib/humhive/reviewers"

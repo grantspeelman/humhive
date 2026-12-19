@@ -1,0 +1,142 @@
+# Which reviewer sub-agents a change needs, by the paths it changes.
+# `rake review:reviewers` reads this file (rakelib/lib/humhive/reviewers.rb,
+# review_owners.rb); docs/review-process.md describes the review.
+#
+# Each line is `pattern reviewer [reviewer...]`, optionally followed by
+# `# reason`. Blank lines and lines starting with `#` are ignored. Each
+# reviewer is the name of a definition in .claude/agents/<name>.md.
+#
+# It looks like CODEOWNERS but differs:
+# - The rules add up. Every line that matches a path adds its reviewers;
+#   CODEOWNERS uses only the last match.
+# - `!pattern reviewer...` takes those reviewers off the paths it matches.
+#   Lines apply in order, as in gitignore, so a later line can add one back.
+# - A pattern is matched with Ruby's File.fnmatch against the whole path:
+#   `**/` is any number of directories (none included), `*` doesn't cross
+#   `/` and matches dotfiles too. Unlike gitignore and CODEOWNERS, a pattern
+#   without a slash matches at the root only: write `**/name` for any depth.
+# - A line with a `# reason` calls for its reviewers for that reason, and
+#   the reviewer is listed by it ("code-reviewer (every change)"). Without
+#   one, the reviewer is listed with the paths it matched.
+#
+# code-reviewer must have a `**/*` line and can't be taken off a path, so
+# nothing goes unreviewed. The order in which reviewers first appear here
+# is the order they're listed in. The Ruby gems for CODEOWNERS (codeowners,
+# codeowners-checker, code_ownership) use last-match or team ownership, so
+# none fits these rules.
+
+# Every change: does it do what was asked, and is it right.
+**/*  code-reviewer  # every change
+
+# Everything that runs, configures or instructs, which is every file but
+# plain docs, plus the docs that steer agents, the threat model, the ADRs
+# (serving and identity rules among them) and the conventions agents follow.
+**/*  security-reviewer  # code, configuration or tooling changed
+!**/*.md  security-reviewer
+!LICENSE  security-reviewer
+AGENTS.md  security-reviewer
+CLAUDE.md  security-reviewer
+.claude/**/*  security-reviewer
+.sandbox/**/*  security-reviewer
+internal/install/skill/**/*  security-reviewer
+docs/threat-model.md  security-reviewer
+docs/review-process.md  security-reviewer
+docs/adr/**/*  security-reviewer
+docs/conventions/**/*  security-reviewer
+
+# The tests and the code they prove (Go, Dart, TypeScript and JavaScript,
+# Ruby for the Rake tasks, and the godog features), and the apps they load.
+**/*.go  test-reviewer
+**/*.dart  test-reviewer
+**/*.ts  test-reviewer
+**/*.js  test-reviewer
+**/*.rb  test-reviewer
+**/*.rake  test-reviewer
+Rakefile  test-reviewer
+**/*.feature  test-reviewer
+testdata/**/*  test-reviewer
+
+# Business behaviour: the scenarios, the API they run through, the core.
+features/**/*  feature-reviewer
+schema.graphql  feature-reviewer
+internal/core/**/*  feature-reviewer
+internal/gql/**/*  feature-reviewer
+
+# Anything rendered for a person: the store page's Flutter app, its embedded
+# build, and the pages the store serves around apps; not their docs, nor the
+# store page's dependency files (pubspec.yaml, pubspec.lock,
+# pubspec_overrides.yaml), which are dependency-reviewer's.
+frontend/**/*  ui-reviewer  ux-reviewer
+internal/storepage/**/*  ui-reviewer  ux-reviewer
+internal/web/**/*  ui-reviewer  ux-reviewer
+!**/*.md  ui-reviewer  ux-reviewer
+!frontend/pubspec*  ui-reviewer  ux-reviewer
+
+# What people use besides the pages: the CLI and installer, the API's names,
+# and the install and UX docs.
+internal/cli/**/*  ux-reviewer
+internal/install/**/*  ux-reviewer
+cmd/**/*  ux-reviewer
+schema.graphql  ux-reviewer
+README.md  ux-reviewer
+docs/ux.md  ux-reviewer
+
+**/*.md  documentation-reviewer
+docs/**/*  documentation-reviewer
+plans/**/*  documentation-reviewer
+
+# Manifests, lockfiles and pins: Go, Dart, npm, mise, GitHub Actions, the
+# sandbox image, and the plugins and tools a session installs.
+go.mod  dependency-reviewer
+go.sum  dependency-reviewer
+**/pubspec.yaml  dependency-reviewer
+**/pubspec.lock  dependency-reviewer
+**/pubspec_overrides.yaml  dependency-reviewer
+**/package.json  dependency-reviewer
+**/package-lock.json  dependency-reviewer
+**/aube-lock.yaml  dependency-reviewer
+mise.toml  dependency-reviewer
+mise.lock  dependency-reviewer
+.mise/**/*  dependency-reviewer
+.github/workflows/**/*  dependency-reviewer
+.sandbox/**/*.dockerfile  dependency-reviewer
+.sandbox/**/*.sha256  dependency-reviewer
+.claude/settings.json  dependency-reviewer
+.claude/hooks/**/*  dependency-reviewer
+
+# The store's structure: its Go packages and commands, the schema, the store
+# page's code, the ADRs and the architecture docs. Tests, generated code and
+# the page's build don't change it.
+internal/**/*  architecture-reviewer
+cmd/**/*  architecture-reviewer
+schema.graphql  architecture-reviewer
+frontend/lib/**/*  architecture-reviewer
+!**/*_test.go  architecture-reviewer
+!**/*.md  architecture-reviewer
+!internal/storepage/dist/**/*  architecture-reviewer
+!internal/gql/generated/**/*  architecture-reviewer
+!frontend/lib/**/*.graphql.dart  architecture-reviewer
+docs/adr/**/*  architecture-reviewer
+docs/architecture.md  architecture-reviewer
+docs/code-design.md  architecture-reviewer
+
+# How agents use Humhive and the instructions they follow: the MCP server,
+# what the skill it installs tells Claude, the agent instructions,
+# conventions and these rules, and everything in .claude/ but the subagent
+# definitions and skills, which are skill-and-agent-reviewer's.
+internal/mcpserver/**/*  agent-experience-reviewer
+internal/install/skill/**/*  agent-experience-reviewer
+AGENTS.md  agent-experience-reviewer
+CLAUDE.md  agent-experience-reviewer
+REVIEWOWNERS  agent-experience-reviewer
+.claude/**/*  agent-experience-reviewer
+!.claude/agents/**/*  agent-experience-reviewer
+!.claude/skills/**/*  agent-experience-reviewer
+docs/conventions/**/*  agent-experience-reviewer
+docs/review-process.md  agent-experience-reviewer
+
+# How skill files and subagent definitions are written.
+**/SKILL.md  skill-and-agent-reviewer
+.claude/skills/**/*  skill-and-agent-reviewer
+internal/install/skill/**/*  skill-and-agent-reviewer
+.claude/agents/**/*  skill-and-agent-reviewer
