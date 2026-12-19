@@ -1,4 +1,4 @@
-# 26. How per-app names work
+# 25. How per-app names work
 
 Date: 16 Dec 2026
 
@@ -10,7 +10,7 @@ The family plan's Spike S4 decides between the candidates below; this ADR is the
 
 ## Context
 
-Each app is served on a name of its own ([ADR 0024](0024-each-app-is-served-on-its-future-frame-name.md); in the target, two names per app, [ADR 0002](0002-each-app-has-its-own-https-names.md)). How to get them with HTTPS on a real tailnet is not proven yet ([step 6](../architecture.md#the-original-target-drop-an-html-file)); the skeleton runs one tsnet node ([ADR 0013](0013-one-tsnet-node-and-one-origin-for-now.md), [tsnet results](../spike-findings.md#tsnet-spike)). No Tailscale API credentials are stored on the laptop, unless the spike picks an option that needs one and the owner agrees to it.
+Each app is served on a name of its own ([ADR 0023](0023-each-app-is-served-on-its-future-frame-name.md); in the target, two names per app, [ADR 0002](0002-each-app-has-its-own-https-names.md)). How to get them with HTTPS on a real tailnet is not proven yet ([step 6](../architecture.md#the-original-target-drop-an-html-file)); the skeleton runs one tsnet node ([ADR 0013](0013-one-tsnet-node-and-one-origin-for-now.md), [tsnet results](../spike-findings.md#tsnet-spike)). No Tailscale API credentials are stored on the laptop, unless the spike picks an option that needs one and the owner agrees to it.
 
 ## Decision
 
@@ -28,7 +28,7 @@ Two stores on one tailnet would ask for the same names, so the code must use the
 
 Per-app names may need a credential (an OAuth client to mint auth keys) on the laptop; the port-per-app fallback needs none. Under the fallback the store sets no cookies at all (the family plan's S7).
 
-The spike also checks that an invited user reaches the app's name through the one grant, and that WhoIs still identifies them there ([ADR 0025](0025-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
+The spike also checks that an invited user reaches the app's name through the one grant, and that WhoIs still identifies them there ([ADR 0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
 
 ## Source
 

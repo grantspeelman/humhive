@@ -11,11 +11,11 @@ A good rule of thumb is to write an ADR whenever a decision has a high cost of c
 - **System structure and topology:** choosing between a monolith and microservices, adopting an event-driven architecture, or adding a message broker. In Humhive: one binary with a local MCP server (0012).
 - **Data storage and management:** picking a primary database (for example PostgreSQL or MongoDB), how data is partitioned, or adding a caching layer. In Humhive: SQLite through modernc.org/sqlite (0006), app data in browser storage (0003), offline caching (0011).
 - **Core frameworks and libraries:** adopting a major dependency that dictates how code is written (for example React or Vue, or an ORM). In Humhive: the store page as a Flutter web build (0017).
-- **Cross-cutting concerns:** authentication and authorisation mechanisms (OAuth2, JWTs), logging and observability pipelines, or error-handling standards. In Humhive: who callers are (0018, 0025), separate wrapper and frame origins (0008).
+- **Cross-cutting concerns:** authentication and authorisation mechanisms (OAuth2, JWTs), logging and observability pipelines, or error-handling standards. In Humhive: who callers are (0018, 0024), separate wrapper and frame origins (0008).
 - **External integrations and APIs:** the API style (REST, GraphQL, gRPC), versioning, or lock-in to a third-party vendor (for example Stripe or Adyen). In Humhive: one GraphQL schema as the API contract (0005), Tailscale built in with tsnet (0001), MCP tools replying with text only (0021).
 - **Infrastructure and deployment:** a cloud provider, container orchestration (for example Kubernetes or serverless), or how CI/CD deploys. In Humhive: no public deploy endpoint (0004), `humhive install` and its systemd user service (0015).
 - **Non-functional trade-offs:** giving up strict consistency for high availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0010).
-- **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0024 superseding 0013.
+- **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0023 superseding 0013.
 
 ### What not to log
 
@@ -57,7 +57,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | # | Title | Date | Status | Source |
 | --- | --- | --- | --- | --- |
 | [0001](0001-tailscale-built-into-the-store-with-tsnet.md) | Tailscale built into the store with tsnet | 3 Dec 2026 | Accepted | BRAINSTORM row "Tailscale on the host" |
-| [0002](0002-each-app-has-its-own-https-names.md) | Each app has its own HTTPS names | 3 Dec 2026 | Accepted | BRAINSTORM row "App addresses" (how: 0026) |
+| [0002](0002-each-app-has-its-own-https-names.md) | Each app has its own HTTPS names | 3 Dec 2026 | Accepted | BRAINSTORM row "App addresses" (how: 0025) |
 | [0003](0003-app-data-stays-in-browser-storage.md) | App data stays in browser storage | 3 Dec 2026 | Accepted | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
 | [0004](0004-no-public-deploy-endpoint.md) | No public deploy endpoint | 3 Dec 2026 | Accepted | BRAINSTORM row "Deploy paths" |
 | [0005](0005-one-graphql-schema-is-the-api-contract.md) | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | Accepted | BRAINSTORM "Libraries" section (GraphQL server and typed client rows); first plan D7 (its GraphQL part) |
@@ -68,20 +68,19 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0010](0010-accept-tailnet-wide-cookies-with-mitigations.md) | Accept tailnet-wide cookies, with mitigations | 9 Dec 2026 | Accepted | BRAINSTORM row "Cookies" |
 | [0011](0011-offline-cache-first-then-refresh.md) | Offline: cache first, then refresh | 9 Dec 2026 | Accepted | BRAINSTORM row "Offline caching" |
 | [0012](0012-one-binary-store-and-local-mcp-server-for-now.md) | One binary: the store and a local MCP server, on the Claude Code machine, for now | 13 Dec 2026 | Accepted (for now) | First plan D2 + D11; BRAINSTORM rows "Where the store runs", "How the assistant deploys" (its D11 part) |
-| [0013](0013-one-tsnet-node-and-one-origin-for-now.md) | Apps are reached through one tsnet node and one origin, for now | 13 Dec 2026 | Accepted (for now: 0024 will supersede it, 0026 says how) | First plan D3 + D13; BRAINSTORM row "How apps are reached, for now" |
+| [0013](0013-one-tsnet-node-and-one-origin-for-now.md) | Apps are reached through one tsnet node and one origin, for now | 13 Dec 2026 | Accepted (for now: 0023 will supersede it, 0025 says how) | First plan D3 + D13; BRAINSTORM row "How apps are reached, for now" |
 | [0014](0014-claude-learns-the-rules-from-the-mcp-server-and-one-skill.md) | Claude learns the rules from the MCP server and one skill | 13 Dec 2026 | Accepted | First plan D5 + D36; BRAINSTORM rows "How the assistant deploys" (its D5 part), "The skill" |
 | [0015](0015-humhive-install-sets-up-a-systemd-user-service.md) | `humhive install` sets up a systemd user service | 13 Dec 2026 | Accepted | First plan D6 + D35; BRAINSTORM row "Install" (its D6 and D35 parts) |
 | [0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md) | Ports and adapters with fakes, and the testing bar | 13 Dec 2026 | Accepted | First plan D7 (D14 stays; the GraphQL part is in 0005); BRAINSTORM row "Code bar" |
 | [0017](0017-the-store-page-is-a-flutter-web-build.md) | The store page is a Flutter web build embedded in the store | 13 Dec 2026 | Accepted | First plan D8 + D27; BRAINSTORM rows "Frontend", "Install" (its D27 part) |
-| [0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) | `localhost` and tailnet callers are the owner, for now | 13 Dec 2026 | Accepted (for now: 0025 will supersede it) | First plan D10; BRAINSTORM row "Who callers are" |
+| [0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) | `localhost` and tailnet callers are the owner, for now | 13 Dec 2026 | Accepted (for now: 0024 will supersede it) | First plan D10; BRAINSTORM row "Who callers are" |
 | [0019](0019-the-store-sends-no-logs-to-tailscale.md) | The store sends no logs to Tailscale | 13 Dec 2026 | Accepted | First plan D26 |
 | [0020](0020-the-store-page-loads-code-and-fonts-only-from-the-store.md) | The store page loads code and fonts only from the store | 15 Dec 2026 | Accepted | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
 | [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Accepted | Family plan D4 |
-| [0023](0023-the-person-who-deploys-an-app-owns-it-just-me-by-default.md) | The person who deploys an app owns it; Just me by default | 16 Dec 2026 | Accepted | Family plan D5 + D10 |
-| [0024](0024-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Accepted (will supersede 0013) | Family plan D7 |
-| [0025](0025-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
-| [0026](0026-how-per-app-names-work.md) | How per-app names work | 16 Dec 2026 | Proposed | Family plan D11 |
+| [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Accepted (will supersede 0013) | Family plan D7 |
+| [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
+| [0025](0025-how-per-app-names-work.md) | How per-app names work | 16 Dec 2026 | Proposed | Family plan D11 |
 
 Notes:
 
@@ -107,6 +106,7 @@ These were on the first proposed list but fail the "what not to log" checks or a
 - First plan D12 (with D31 and D33, "App identity"): a naming rule, clear from the code. It stays D12.
 - First plan D30 (with D32): easy to reverse, and nothing is built on it yet. It stays.
 - Family plan D1: a product requirement. It stays.
+- Family plan D5 (with D10, "The person who deploys an app owns it; Just me by default"): easy to reverse, a check in the store's core and a default value. The store's enforcement of ownership and sharing is in [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md). They stay D5 and D10.
 
 ### Not architecture
 
@@ -115,4 +115,4 @@ These keep their D-number, or move as scope:
 - First plan: D1, D4, D9, D12, D14, D15, D16, D17, D18, D19, D20, D21, D22, D23, D24, D25, D29, D30, D31, D32, D33, D34, D39, D40.
 - BRAINSTORM rows that move to the first plan: "First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity".
 - BRAINSTORM row that moves to the [vision](../vision.md#overview): "v1 scope".
-- Family plan: D1, D2 (its open question), D3, D6.
+- Family plan: D1, D2 (its open question), D3, D5, D6, D10.

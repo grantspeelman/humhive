@@ -18,7 +18,7 @@ Family are invited to the owner's tailnet, with Tailscale on their phones.
 
 ## Consequences
 
-Each family member signs in to Tailscale with their own account, so the store can tell them apart ([ADR 0025](0025-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)). They reach the store's nodes through one fixed grant in the owner's policy file, and the store's nodes are tagged so they can't start connections to family devices; the docs for this come with the family plan's S8.
+Each family member signs in to Tailscale with their own account, so the store can tell them apart ([ADR 0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)). They reach the store's nodes through one fixed grant in the owner's policy file, and the store's nodes are tagged so they can't start connections to family devices; the docs for this come with the family plan's S8.
 
 That invited users show up in WhoIs as their own login, and that the one grant lets them reach every node the store runs, is still to check on a real tailnet, in the family plan's Spike S4 (its A2).
 

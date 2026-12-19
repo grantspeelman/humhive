@@ -1,4 +1,4 @@
-# 25. Callers are identified by listener and WhoIs, and the store enforces sharing
+# 24. Callers are identified by listener and WhoIs, and the store enforces sharing
 
 Date: 16 Dec 2026
 
@@ -10,7 +10,7 @@ It will supersede [ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-fo
 
 ## Context
 
-The skeleton treats every caller, on `localhost` or the tailnet, as the owner ([ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md)). Once family join the owner's tailnet ([ADR 0022](0022-family-join-the-owners-tailnet.md)), the store must know who each caller is to apply ownership and sharing ([ADR 0023](0023-the-person-who-deploys-an-app-owns-it-just-me-by-default.md)) on every request, apps and API alike.
+The skeleton treats every caller, on `localhost` or the tailnet, as the owner ([ADR 0018](0018-localhost-and-tailnet-callers-are-the-owner-for-now.md)). Once family join the owner's tailnet ([ADR 0022](0022-family-join-the-owners-tailnet.md)), the store must know who each caller is to apply ownership and sharing (the family plan's D5 and D10) on every request, apps and API alike.
 
 ## Decision
 

@@ -6,7 +6,7 @@ Date: 13 Dec 2026
 
 Accepted
 
-This is a "for now" decision. ADR 0025 (callers identified by listener and WhoIs, with the store enforcing sharing) will supersede it.
+This is a "for now" decision. ADR 0024 (callers identified by listener and WhoIs, with the store enforcing sharing) will supersede it.
 
 ## Context
 

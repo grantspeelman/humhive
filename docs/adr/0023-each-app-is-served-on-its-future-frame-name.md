@@ -1,4 +1,4 @@
-# 24. Each app is served on its future frame name
+# 23. Each app is served on its future frame name
 
 Date: 16 Dec 2026
 
@@ -22,7 +22,7 @@ Each app is served on its future frame name (for example `budget-app`), and link
 
 Apps no longer share `localStorage`, and since `/graphql` and the store page answer only on the store's own name ([the family plan's Interfaces](../../plans/family-security-layers.md#interfaces)), an app's script can't reach the store's API. That closes the two risks ADR 0013 accepts.
 
-How each app gets its name on a real tailnet is [ADR 0026](0026-how-per-app-names-work.md), decided by the family plan's Spike S4.
+How each app gets its name on a real tailnet is [ADR 0025](0025-how-per-app-names-work.md), decided by the family plan's Spike S4.
 
 Apps already deployed lose their saved data when they move off the shared origin; only the owner's test apps are affected. The old `/apps/<slug>/` links redirect to the new ones (the family plan's A1).
 
