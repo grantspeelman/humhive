@@ -26,7 +26,7 @@ Building the real binary needs Flutter. Flutter has no Linux arm64 SDK (first pl
 
 Flutter web draws onto a canvas, so the test build enables Flutter's accessibility layer (semantics) and every control gets a label, for Playwright to find controls by role and name.
 
-Where the page loads its code and fonts from is ADR 0020.
+Where the page loads its code and fonts from is [ADR 0020](0020-the-store-page-loads-code-and-fonts-only-from-the-store.md).
 
 ## Source
 
