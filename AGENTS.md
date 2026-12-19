@@ -5,7 +5,7 @@ Humhive is a private, safe home for the apps people build with AI. A first runni
 ## Rules
 
 - The primary agent coordinates and delegates every repository change (code, docs, configuration, anything else) to sub-agents, rather than making it itself.
-- Review every change with the reviewers `rake review:reviewers` lists (never the sub-agent that implemented it), following [the review process](docs/review-process.md).
+- Review every change with the reviewers `rake review:reviewers` lists (never the sub-agent that implemented or fixed it), following [the review process](docs/review-process.md).
 - Give every new business behaviour a godog scenario in `features/`, in the store's own language and run through the GraphQL API (see [Testing levels](docs/code-design.md#testing-levels)), alongside its unit tests (and Flutter or Playwright tests where the change reaches the page).
 - Keep pull request titles and descriptions simple and high level. Add a Mermaid diagram where it helps explain the change.
 - When deciding what an MCP tool returns, read and follow `docs/conventions/mcp_output.md`.
