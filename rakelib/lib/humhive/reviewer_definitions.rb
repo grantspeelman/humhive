@@ -14,14 +14,15 @@ module Humhive
     TEMPLATE_HEADING = /^## .+ review · round N$/
     OWN_LINES = /^- (Blocking is |If nothing in the change |You review every change)/
 
-    # The shared text of one definition, or nil if it lacks a shared section.
+    # The shared text of one definition, by section, or nil if it lacks a
+    # shared section.
     def self.shared(markdown)
       found = sections(markdown)
       return nil unless SECTIONS.all? { |name| found.key?(name) }
 
       report = found["Your report"].sub(TEMPLATE_HEADING, "## <Name> review · round N")
-      report = report.lines.reject { |line| line.match?(OWN_LINES) }.join
-      [*found.values_at(*SECTIONS.first(2)), report].map(&:strip).join("\n## \n")
+      found["Your report"] = report.lines.reject { |line| line.match?(OWN_LINES) }.join
+      SECTIONS.to_h { |name| [name, found[name].strip] }
     end
 
     # Each `## ` section's body, by heading. A `## ` line inside a fenced
@@ -42,11 +43,16 @@ module Humhive
     end
 
     # The files (paths) whose shared text is missing or differs from the
-    # first file's, empty when they all match.
+    # text most of them have, each with what's wrong; empty when all match.
     def self.mismatched(paths)
       texts = paths.to_h { |path| [path, shared(File.read(path, encoding: Encoding::UTF_8))] }
-      first = texts.values.first
-      texts.reject { |_path, text| text && text == first }.keys
+      common = texts.values.compact.tally.max_by(&:last)&.first
+      texts.filter_map do |path, text|
+        next if text && text == common
+
+        [path, text ? "differs in #{SECTIONS.reject { |name| text[name] == common[name] }.join(', ')}"
+                    : "lacks a section of #{SECTIONS.join(', ')}"]
+      end.to_h
     end
   end
 end

@@ -41,7 +41,7 @@ describe Humhive::ReviewerDefinitions do
     end
 
     it "keeps the shared sections' text, the template heading as a placeholder" do
-      text = Humhive::ReviewerDefinitions.shared(definition("ui"))
+      text = Humhive::ReviewerDefinitions.shared(definition("ui")).values.join("\n")
 
       _(text).must_include "You get the base."
       _(text).must_include "1. Read it."
@@ -62,18 +62,30 @@ describe Humhive::ReviewerDefinitions do
   end
 
   describe ".mismatched" do
-    it "names the files whose shared text differs from the first, or is missing" do
-      paths = [write("a.md", definition("a")), write("b.md", definition("b")),
-               write("c.md", definition("c", how: "1. Skim it.\n")), write("d.md", "no sections\n")]
+    it "names the files that differ from what most have, and the sections that differ" do
+      paths = [write("a.md", definition("a", how: "1. Skim it.\n")), write("b.md", definition("b")),
+               write("c.md", definition("c")), write("d.md", definition("d", get: "You get nothing.\n")),
+               write("e.md", "no sections\n")]
 
-      _(Humhive::ReviewerDefinitions.mismatched(paths)).must_equal paths.last(2)
+      _(Humhive::ReviewerDefinitions.mismatched(paths)).must_equal(
+        paths[0] => "differs in How you review",
+        paths[3] => "differs in What you get",
+        paths[4] => "lacks a section of What you get, How you review, Your report"
+      )
+    end
+
+    it "finds nothing to compare without a definition" do
+      _(Humhive::ReviewerDefinitions.mismatched([write("x.md", "")])).must_equal(
+        File.join(dir, "x.md") => "lacks a section of What you get, How you review, Your report"
+      )
     end
   end
 
   it "finds the reviewers in .claude/agents/ all share the same text" do
     paths = Dir[File.expand_path("../../../.claude/agents/*-reviewer.md", __dir__)].sort
 
+    # Update this count when a reviewer is added or removed.
     _(paths.size).must_equal 11
-    _(Humhive::ReviewerDefinitions.mismatched(paths)).must_equal []
+    _(Humhive::ReviewerDefinitions.mismatched(paths)).must_equal({})
   end
 end
