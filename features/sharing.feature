@@ -11,6 +11,7 @@ Feature: Apps are just for me until I share them with the family
     Given I am signed in as "Sam"
     When I add an app titled "Budget"
     Then "Budget" is shared with "Just me"
+    And I can open "Budget"
 
   # "an app the caller can't open gets a plain "not shared with you" page"
   @heard @pending @s3
@@ -18,7 +19,7 @@ Feature: Apps are just for me until I share them with the family
     Given "Gman" has added an app titled "Budget"
     And I am signed in as "Sam"
     When I open "Budget"
-    Then I'm told it's not shared with me
+    Then I'm told "not shared with you"
     And "Budget" isn't listed in my apps
 
   @heard @pending @s3
@@ -28,6 +29,7 @@ Feature: Apps are just for me until I share them with the family
     When I share "Chores" with "Family"
     Then "Chores" is shared with "Family"
     And "Sam" can open "Chores"
+    And "Chores" is listed in "Sam"'s apps
 
   # "The store refuses to serve a Just me app to anyone but its owner and the admin"
   @heard @pending @s3
@@ -35,9 +37,9 @@ Feature: Apps are just for me until I share them with the family
     Given "Sam" has added an app titled "Budget"
     And I am signed in as "Gman"
     When I open "Budget"
-    Then it shows "Budget"
+    Then I see "Budget"
 
-  @heard @pending @s3
+  @assumed @pending @s3
   Scenario: Someone else can't change who my app is shared with
     Given "Gman" has added an app titled "Chores"
     And "Gman" has shared "Chores" with "Family"
@@ -45,3 +47,11 @@ Feature: Apps are just for me until I share them with the family
     When I try to share "Chores" with "Just me"
     Then I'm told "that app isn't yours; only its owner or the admin can change it"
     And "Chores" is shared with "Family"
+
+  # "The admin can do all of that on any app"
+  @heard @pending @s3
+  Scenario: The admin can change who any app is shared with
+    Given "Sam" has added an app titled "Chores"
+    And I am signed in as "Gman"
+    When I share "Chores" with "Family"
+    Then "Chores" is shared with "Family"

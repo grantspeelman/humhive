@@ -21,7 +21,7 @@ Feature: Apps get their own address
   Scenario: Each app gets an address of its own, apart from the store's
     Given I have added an app titled "Notes"
     When I add an app titled "Todo list"
-    Then "Todo list" has an address of its own
+    Then "Todo list" has an address apart from the store's and from "Notes"'s
     And opening "Todo list" at its own address shows "Todo list"
 
   # "the old /apps/<slug>/ links redirect"
@@ -35,5 +35,5 @@ Feature: Apps get their own address
   @heard @pending @s5
   Scenario: An app's address can't be used to manage the store
     Given I have added an app titled "Todo list"
-    When I try to list my apps at "Todo list"'s own address
+    When I try to manage the store from "Todo list"'s own address
     Then the store isn't found there

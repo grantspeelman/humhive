@@ -29,3 +29,9 @@ Feature: Add an app
     Then the app is not added
     And I am told which library was blocked
 ```
+
+## Tags
+
+- `@pending` marks a scenario that's written but not built; godog skips it (`Tags: "~@pending"` in `features/features_test.go`).
+- `@sN` names the plan slice that builds it; that slice removes `@pending` and defines the steps.
+- `@heard` means the user made the decision, with a `# "quote"` above the scenario; `@assumed` means it was inferred.

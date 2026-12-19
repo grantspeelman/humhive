@@ -78,19 +78,19 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Areas: `internal/tailnet` (WhoIs behind the tailnet port), `internal/fake` (identities, "Given I am signed in as …"), `internal/core`, `internal/sqlite` (admin login, owner column and migration), `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/` (who you're signed in as), `features/`.
   - Done check: new godog scenarios pass under `go test ./...`, including one where a tailnet caller sending `Host: localhost` is not the admin, and one where the store, restarted after its node is tagged, still knows the admin; `rake go:cover` and `rake flutter:cover` at 100%; on a real tailnet, the store page on the owner's phone shows the owner's name.
   - Depends on: none · rests on [A2], [A3]
-  - Scenarios: `features/who_is_calling.feature` (all five), and the `@s1` scenario in `features/app_owners.feature` (apps added before owners belong to the admin).
+  - Scenarios: `features/who_is_calling.feature` (all six; the outline with two examples counts as one), and the `@s1` scenario in `features/app_owners.feature` (apps added before owners belong to the admin). The existing scenarios (no one signed in) run as the admin, so they keep passing.
 - [ ] **S2: Owner-only changes**
   - Aim: updating, removing and redeploying an app by slug work only for its owner or the admin; anyone else is told the app isn't theirs. A new deploy from an identified caller makes them the owner.
   - Areas: `internal/core`, `internal/gql`, `features/`, `internal/mcpserver` (error wording), `internal/storeclient` and `internal/fake` (`fake.StoreAPI`) for the new "not your app" error.
   - Done check: godog scenarios for owner, admin and another family member pass; `rake go:cover` at 100%.
   - Depends on: S1
-  - Scenarios: `features/app_owners.feature`, the four `@s2` scenarios.
+  - Scenarios: `features/app_owners.feature`, the seven `@s2` scenarios.
 - [ ] **S3: Just me / Family**
   - Aim: each app has a sharing setting, Just me by default. The store refuses to serve a Just me app to anyone but its owner and the admin, with a plain "not shared with you" page; `apps` lists only apps the caller can open; the owner switches sharing with a toggle on the store page. With identity (S1), owner-only changes (S2) and sharing built, [ADR 0018](../docs/adr/0018-localhost-and-tailnet-callers-are-the-owner-for-now.md) is marked Superseded by ADR 0024.
   - Areas: `internal/core`, `internal/sqlite`, `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/`, `e2e/`, `internal/fake` (a second identity in the e2e fake tailnet), `docs/adr/` (ADR 0018's status).
   - Done check: godog scenarios; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test with two identities in `rake e2e` shows the toggle working and the "not shared with you" page.
   - Depends on: S2
-  - Scenarios: `features/sharing.feature` (all five).
+  - Scenarios: `features/sharing.feature` (all six).
 - [ ] **Spike S4: per-app names** (timebox: one day)
   - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11; ADRs 0023 and 0025): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
   - Output: a written finding in [`docs/spike-findings.md`](../docs/spike-findings.md) and a decision recorded here and in [ADR 0025](../docs/adr/0025-how-per-app-names-work.md), which becomes Accepted with the chosen option; no code kept.
@@ -144,4 +144,4 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 - 16 Dec 2026: review fixes (credentials wording, cookies under the port fallback, frame-only gaps, loopback admin, admin recorded at first join, areas and godog checks).
 - 19 Dec 2026: revised by S5 of [the split plan](split-brainstorm-into-docs.md): D4, D7, D8 + D9 and D11 are recorded as ADRs 0022–0025 (0025 Proposed until Spike S4), and the plan cites them; D5 and D10 keep their D-numbers, since they are easy to reverse; a note says the D-numbers collide with the first plan's. S3 now marks ADR 0018 Superseded by 0024, and S5 marks ADR 0013 Superseded by 0023. The Done-when, S6 and S8 point at the threat model, the architecture and UX docs and ADR 0009 instead of BRAINSTORM, and S8's checklist pointer names `ROADMAP.md`. Slices and decisions are unchanged.
 - 19 Dec 2026: S8's `ROADMAP.md` pointer is now a link (split plan S9).
-- 19 Dec 2026: the scenarios are written as pending godog features in `features/` (see the [discovery doc](../docs/discovery/family-security-layers.md)), and each slice names the ones it builds.
+- 19 Dec 2026: the scenarios are written as pending godog features in `features/` (see the [discovery doc](../docs/discovery/family-security-layers.md)), and each slice names the ones it builds. Review fixes the same day split the owner scenarios and added the admin's, the unidentified caller and the admin re-sharing, and updated the counts.

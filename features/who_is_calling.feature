@@ -29,10 +29,22 @@ Feature: The store knows who is calling
 
   # "never by the Host header or the remote address"
   @heard @pending @s1
-  Scenario: Someone on the tailnet who claims to be on the store's laptop isn't the admin
+  Scenario Outline: Someone on the tailnet isn't the admin just because their request looks local
     Given I am signed in as "Sam"
-    When I open the store over the tailnet, claiming to be on its own laptop
+    When I open the store over the tailnet, <looking local>
     Then I am not the admin
+
+    Examples:
+      | looking local                                |
+      | naming the store's laptop as its address     |
+      | coming from the laptop's own network address |
+
+  @assumed @pending @s1
+  Scenario: A caller the store can't identify gets nothing
+    Given I am on the tailnet but the store can't tell who I am
+    When I open the store
+    Then I'm told "the store can't tell who you are"
+    And I am not the admin
 
   # "so the store still knows the admin once its node ... are tagged"
   @heard @pending @s1
