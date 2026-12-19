@@ -13,11 +13,11 @@ describe Humhive::Reviewers do
     "docs/vision.md" => %w[code documentation],
     "plans/first-workflow-skeleton.md" => %w[code documentation],
     "docs/conventions/workflows/.gitkeep" => %w[code security documentation agent-experience],
-    "docs/conventions/cucumber_style.md" => %w[code documentation agent-experience],
+    "docs/conventions/cucumber_style.md" => %w[code security documentation agent-experience],
     "docs/threat-model.md" => %w[code security documentation],
     "docs/review-process.md" => %w[code security documentation agent-experience],
     "docs/ux.md" => %w[code ux documentation],
-    "docs/adr/0022-family-join-the-owners-tailnet.md" => %w[code documentation architecture],
+    "docs/adr/0022-family-join-the-owners-tailnet.md" => %w[code security documentation architecture],
     "docs/architecture.md" => %w[code documentation architecture],
     "docs/code-design.md" => %w[code documentation architecture],
     "README.md" => %w[code ux documentation],
@@ -54,8 +54,8 @@ describe Humhive::Reviewers do
     "internal/gql/schema.resolvers.go" => %w[code security test feature architecture],
     "internal/gql/gqlgen.yml" => %w[code security feature architecture],
     "internal/gql/generated/generated.go" => %w[code security test feature],
-    "frontend/pubspec.yaml" => %w[code security ui ux dependency],
-    "frontend/pubspec.lock" => %w[code security ui ux dependency],
+    "frontend/pubspec.yaml" => %w[code security dependency],
+    "frontend/pubspec.lock" => %w[code security dependency],
     "frontend/README.md" => %w[code documentation],
     "frontend/web/index.html" => %w[code security ui ux],
     "frontend/lib/src/store_page.dart" => %w[code security test ui ux architecture],
@@ -115,18 +115,24 @@ describe Humhive::Reviewers do
       _(Humhive::Reviewers.required(REVIEWER_EXAMPLES.keys).keys).must_equal Humhive::Reviewers::REVIEWERS
     end
 
-    it "gives each reviewer the paths that called for it, sorted, once" do
+    it "gives each reviewer the paths its targeted rules matched, sorted, once, and its catch-all reasons" do
       paths = %w[internal/mcpserver/server.go README.md AGENTS.md README.md]
+      need = ->(reasons, paths) { Humhive::Reviewers::Need.new(reasons, paths) }
 
       _(Humhive::Reviewers.required(paths)).must_equal(
-        "code-reviewer" => %w[AGENTS.md README.md internal/mcpserver/server.go],
-        "security-reviewer" => %w[AGENTS.md internal/mcpserver/server.go],
-        "test-reviewer" => %w[internal/mcpserver/server.go],
-        "ux-reviewer" => %w[README.md],
-        "documentation-reviewer" => %w[AGENTS.md README.md],
-        "architecture-reviewer" => %w[internal/mcpserver/server.go],
-        "agent-experience-reviewer" => %w[AGENTS.md internal/mcpserver/server.go]
+        "code-reviewer" => need.(["every change"], []),
+        "security-reviewer" => need.(["code, configuration or tooling changed"], %w[AGENTS.md]),
+        "test-reviewer" => need.([], %w[internal/mcpserver/server.go]),
+        "ux-reviewer" => need.([], %w[README.md]),
+        "documentation-reviewer" => need.([], %w[AGENTS.md README.md]),
+        "architecture-reviewer" => need.([], %w[internal/mcpserver/server.go]),
+        "agent-experience-reviewer" => need.([], %w[AGENTS.md internal/mcpserver/server.go])
       )
+    end
+
+    it "calls for security-reviewer by its targeted rule only when no code changed" do
+      _(Humhive::Reviewers.required(%w[docs/adr/0001-x.md README.md])["security-reviewer"])
+        .must_equal Humhive::Reviewers::Need.new([], %w[docs/adr/0001-x.md])
     end
 
     it "matches any file under a directory, at any depth, and a file at the root for **/" do
@@ -143,21 +149,19 @@ describe Humhive::Reviewers do
   end
 
   describe "run" do
-    it "lists each required reviewer with the paths that called for it" do
-      git.changed = %w[schema.graphql]
+    it "lists each required reviewer with its catch-all reasons and the paths its other rules matched" do
+      git.changed = %w[schema.graphql docs/threat-model.md]
       git.untracked = %w[docs/ux.md]
 
       reviewers.run
 
       _(out.string).must_equal <<~OUT
-        6 reviewers for the 2 files changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+        6 reviewers for the 3 files changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
 
-        code-reviewer
-          docs/ux.md
-          schema.graphql
+        code-reviewer (every change)
 
-        security-reviewer
-          schema.graphql
+        security-reviewer (code, configuration or tooling changed)
+          docs/threat-model.md
 
         feature-reviewer
           schema.graphql
@@ -167,6 +171,7 @@ describe Humhive::Reviewers do
           schema.graphql
 
         documentation-reviewer
+          docs/threat-model.md
           docs/ux.md
 
         architecture-reviewer
@@ -181,7 +186,7 @@ describe Humhive::Reviewers do
       reviewers.run
 
       _(out.string).must_equal "1 reviewer for the 1 file changed since bbbbbbbbbbbb, the merge-base of " \
-                               "origin/main and HEAD:\n\ncode-reviewer\n  LICENSE\n"
+                               "origin/main and HEAD:\n\ncode-reviewer (every change)\n"
     end
 
     it "says so when nothing changed" do
@@ -259,7 +264,8 @@ describe Humhive::Reviewers do
 
     it "fails for a base that isn't a commit here" do
       error = _ { reviewers(base: "deadbeef").resolve_base }.must_raise Humhive::Error
-      _(error.message).must_equal "FAIL: deadbeef isn't a commit in this clone"
+      _(error.message).must_equal "FAIL: deadbeef isn't a commit in this clone " \
+                                  "(fetch it first, or give a commit `git log` shows)"
     end
   end
 

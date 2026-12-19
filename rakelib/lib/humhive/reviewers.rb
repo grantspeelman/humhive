@@ -14,9 +14,10 @@
 # RULES is the one table of which paths call for which reviewer. A path is
 # matched with File.fnmatch, where `**/` is any number of directories (none
 # included) and `*` matches dotfiles too. code-reviewer matches every path,
-# so nothing goes unreviewed.
+# so nothing goes unreviewed. A catch-all row (one with a reason) is listed
+# by its reason rather than by every path it matches; the other rows list
+# the paths that called for them.
 
-require "open3"
 require_relative "error"
 require_relative "git_base"
 
@@ -26,9 +27,11 @@ module Humhive
 
     FNMATCH = File::FNM_PATHNAME | File::FNM_DOTMATCH | File::FNM_EXTGLOB
 
-    # A path calls for reviewer if it matches one of paths and none of except.
-    Rule = Data.define(:reviewer, :paths, :except) do
-      def initialize(reviewer:, paths:, except: [])
+    # A path calls for reviewer if it matches one of paths and none of
+    # except. A catch-all row gives the reason it calls for the reviewer,
+    # listed instead of the many paths it matches.
+    Rule = Data.define(:reviewer, :paths, :except, :reason) do
+      def initialize(reviewer:, paths:, except: [], reason: nil)
         super
       end
 
@@ -41,27 +44,37 @@ module Humhive
     # Anything rendered for a person: the store page's Flutter app, its
     # embedded build, and the pages the store serves around apps.
     PAGES = %w[frontend/**/* internal/storepage/**/* internal/web/**/*].freeze
+    # What the pages rows leave out: docs, and the store page's dependencies
+    # (dependency-reviewer's).
+    NOT_PAGES = %w[**/*.md frontend/pubspec.*].freeze
+
+    # Why a reviewer runs: the reasons of the catch-all rows that matched,
+    # and the paths (sorted) that the other rows matched.
+    Need = Data.define(:reasons, :paths)
 
     # The table, in the order the reviewers are listed. A reviewer may have
     # more than one row.
     RULES = [
       # Every change: does it do what was asked, and is it right.
-      Rule.new(reviewer: "code-reviewer", paths: %w[**/*]),
+      Rule.new(reviewer: "code-reviewer", paths: %w[**/*], reason: "every change"),
       # Everything that runs, configures or instructs, which is every file
-      # but plain docs, plus the docs that steer agents or the threat model.
-      Rule.new(reviewer: "security-reviewer", paths: %w[**/*], except: %w[**/*.md LICENSE]),
+      # but plain docs, plus the docs that steer agents, the threat model,
+      # the ADRs (serving and identity rules among them) and the conventions
+      # agents follow.
+      Rule.new(reviewer: "security-reviewer", paths: %w[**/*], except: %w[**/*.md LICENSE],
+               reason: "code, configuration or tooling changed"),
       Rule.new(reviewer: "security-reviewer",
                paths: %w[AGENTS.md CLAUDE.md .claude/**/* .sandbox/**/* internal/install/skill/**/*
-                         docs/threat-model.md docs/review-process.md]),
+                         docs/threat-model.md docs/review-process.md docs/adr/**/* docs/conventions/**/*]),
       # The tests and the code they prove, and the apps they load.
       Rule.new(reviewer: "test-reviewer", paths: CODE + %w[testdata/**/*]),
       # Business behaviour: the scenarios, the API they run through, the core.
       Rule.new(reviewer: "feature-reviewer",
                paths: %w[features/**/* schema.graphql internal/core/**/* internal/gql/**/*]),
-      Rule.new(reviewer: "ui-reviewer", paths: PAGES, except: %w[**/*.md]),
+      Rule.new(reviewer: "ui-reviewer", paths: PAGES, except: NOT_PAGES),
       # What people use: the pages, the CLI and installer, the API's names,
       # and the install and UX docs.
-      Rule.new(reviewer: "ux-reviewer", paths: PAGES, except: %w[**/*.md]),
+      Rule.new(reviewer: "ux-reviewer", paths: PAGES, except: NOT_PAGES),
       Rule.new(reviewer: "ux-reviewer",
                paths: %w[internal/cli/**/* internal/install/**/* cmd/**/* schema.graphql README.md docs/ux.md]),
       Rule.new(reviewer: "documentation-reviewer", paths: %w[**/*.md docs/**/* plans/**/*]),
@@ -100,27 +113,28 @@ module Humhive
 
       required = self.class.required(paths)
       @out.puts "#{count(required.size, 'reviewer')} for the #{count(paths.size, 'file')} changed since #{label}:"
-      required.each do |reviewer, triggers|
-        @out.puts "", reviewer
-        triggers.each { |path| @out.puts "  #{path}" }
+      required.each do |reviewer, need|
+        @out.puts "", [reviewer, *("(#{need.reasons.join('; ')})" unless need.reasons.empty?)].join(" ")
+        need.paths.each { |path| @out.puts "  #{path}" }
       end
     end
 
-    # The reviewers paths call for, in REVIEWERS order, each with the paths
-    # (sorted) that called for it.
+    # The reviewers paths call for, in REVIEWERS order, each with its Need.
     def self.required(paths)
       paths = paths.uniq.sort
       REVIEWERS.filter_map do |reviewer|
-        rules = RULES.select { |rule| rule.reviewer == reviewer }
-        triggers = paths.select { |path| rules.any? { |rule| rule.match?(path) } }
-        [reviewer, triggers] unless triggers.empty?
+        catch_all, targeted = RULES.select { |rule| rule.reviewer == reviewer }.partition(&:reason)
+        reasons = catch_all.select { |rule| paths.any? { |path| rule.match?(path) } }.map(&:reason)
+        triggers = paths.select { |path| targeted.any? { |rule| rule.match?(path) } }
+        [reviewer, Need.new(reasons, triggers)] unless reasons.empty? && triggers.empty?
       end.to_h
     end
 
     def self.any_match?(patterns, path) = patterns.any? { |pattern| File.fnmatch?(pattern, path, FNMATCH) }
 
     # The commit to compare the working tree with, and how to name it.
-    def resolve_base = merge_base_with(@base, usage: "rake \"review:reviewers[<commit>]\" or REVIEW_BASE=<commit>")
+    def resolve_base = merge_base_with(@base, usage: "rake \"review:reviewers[<commit>]\" or REVIEW_BASE=<commit>",
+                                              hint: "fetch it first, or give a commit `git log` shows")
 
     # The paths changed since base, tracked or not, sorted. --no-renames
     # lists a rename as its old path deleted and its new one added; -z keeps

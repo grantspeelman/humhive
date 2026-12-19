@@ -24,11 +24,12 @@ module Humhive
 
     # The merge-base of HEAD and name, or of HEAD and origin/main (else
     # main) when name is nil, and how to name it. usage says how to give a
-    # base, for the message when there's no default.
-    def merge_base_with(name, usage:, hint: nil)
+    # base, for the message when there's no default; hint says what to do
+    # when name isn't a commit.
+    def merge_base_with(name, usage:, hint:)
       name ||= DEFAULT_BASES.find { |candidate| commit(candidate) }
       fail! "no #{DEFAULT_BASES.join(' or ')} to compare with; give a base: #{usage}" unless name
-      fail! "#{name} isn't a commit in this clone#{" (#{hint})" if hint}" unless commit(name)
+      fail! "#{name} isn't a commit in this clone (#{hint})" unless commit(name)
       base = git!("merge-base", name, "HEAD").strip
       [base, "#{short(base)}, the merge-base of #{name} and HEAD"]
     end
