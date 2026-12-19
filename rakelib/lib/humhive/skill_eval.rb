@@ -7,8 +7,11 @@
 # It:
 #   1. stops unless ANTHROPIC_API_KEY is set, and checks the models asked
 #      for (haiku when none are; `all` for haiku, sonnet and opus);
-#   2. installs evals/skill's packages (npm ci) when the pinned versions
-#      aren't installed;
+#   2. installs evals/skill's packages (npm ci) when the pinned versions,
+#      or the rest of the lockfile, aren't what's installed. The tree is
+#      large: promptfoo's many optional providers' packages come with it, and
+#      --omit=optional can't trim them, as the Agent SDK's Claude Code binary
+#      for each platform is an optional package too;
 #   3. builds bin/humhive-e2e (the e2e build, as rake e2e does);
 #   4. makes a Claude config directory for each arm in a new temporary
 #      directory: the skill arm's with skills/humhive/SKILL.md copied from
@@ -16,7 +19,9 @@
 #   5. starts a throwaway store (LocalStore) for `humhive mcp` to call;
 #   6. runs promptfoo on evals/skill/promptfooconfig.yaml, one test at a
 #      time (the tests share the store), for the models asked for, writing
-#      the results to evals/skill/results/;
+#      the results to evals/skill/results/. It starts promptfoo with only
+#      the environment it needs (PASS_ENV and its own variables), as the
+#      agent under test inherits it;
 #   7. stops the store and removes the temporary directory, whatever
 #      happened;
 #   8. prints each arm's pass rates (SkillEvalReport), and fails when a run
@@ -43,6 +48,11 @@ module Humhive
     RESULTS = "results/results.json"
     REPORT = "results/results.html"
     LABEL = "skill:eval"
+    # The variables of your environment promptfoo, and the agent it runs,
+    # get (with MISE_* for mise's shims); every other one is left out.
+    PASS_ENV = %w[PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
+                  HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy
+                  NODE_EXTRA_CA_CERTS SSL_CERT_FILE].freeze
 
     # root is the repository. models are the models to run (haiku when
     # empty; "all" for every one). env is where ANTHROPIC_API_KEY is read.
@@ -68,8 +78,8 @@ module Humhive
       @out.puts "#{LABEL}: running the evals with #{models.join(', ')}; they call the Anthropic API and cost money"
       report = Dir.mktmpdir("humhive-skill-eval") { |tmp| evaluate(models, tmp) }
       report.lines.each { |line| @out.puts line }
-      @out.puts "#{LABEL}: results in #{File.join(DIR, RESULTS)} and #{File.join(DIR, REPORT)}"
-      fail! "a run with the skill failed a check (above)" unless report.passed?
+      @out.puts "#{LABEL}: results in #{File.join(DIR, REPORT)} (and #{File.join(DIR, RESULTS)})"
+      fail! "a run with the skill failed a check (above; details in #{File.join(DIR, REPORT)})" unless report.passed?
       @out.puts "#{LABEL}: passed"
     end
 
@@ -88,7 +98,9 @@ module Humhive
       pins = JSON.parse(File.read(path(DIR, "package.json"))).fetch("devDependencies", {})
       PACKAGES.to_h do |name|
         version = pins[name]
-        fail! "#{DIR}/package.json must pin #{name} at an exact version, not #{version.inspect}" unless version.to_s.match?(/\A\d+\.\d+\.\d+\z/)
+        unless version.to_s.match?(/\A\d+\.\d+\.\d+\z/)
+          fail! "#{DIR}/package.json must pin #{name} at an exact version, not #{version.inspect}"
+        end
         [name, version]
       end
     end
@@ -105,7 +117,7 @@ module Humhive
         store.start
         @out.puts "#{LABEL}: a throwaway store is at #{store.url} (its store page at #{store.page})"
         env = promptfoo_env(store.url, claude, File.join(tmp, "promptfoo"))
-        command!(env, *promptfoo_command(models), chdir: path(DIR), capture: false)
+        command!(env, *promptfoo_command(models), chdir: path(DIR), capture: false, unsetenv_others: true)
       ensure
         store.stop
       end
@@ -122,11 +134,16 @@ module Humhive
       dir
     end
 
+    # promptfoo's whole environment: PASS_ENV and MISE_* from yours, and its
+    # own settings.
     def promptfoo_env(store, claude, state)
-      {
+      passed = @env.to_h.select { |name, _| PASS_ENV.include?(name) || name.start_with?("MISE_") }
+      passed.merge(
         "HUMHIVE_EVAL_BIN" => path(E2E_BINARY),
         "HUMHIVE_EVAL_STORE" => store,
         "HUMHIVE_EVAL_CLAUDE_HOME" => claude,
+        # Claude Code sends no telemetry or other traffic it can do without.
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" => "1",
         # promptfoo's own files, out of your home directory.
         "PROMPTFOO_CONFIG_DIR" => state,
         "PROMPTFOO_DISABLE_TELEMETRY" => "1",
@@ -134,11 +151,11 @@ module Humhive
         # Failed checks are for the report to judge (the baseline's are
         # expected), so promptfoo only fails when it can't run.
         "PROMPTFOO_FAILED_TEST_EXIT_CODE" => "0"
-      }
+      )
     end
 
     def promptfoo_command(models)
-      ["npx", "promptfoo", "eval", "-c", "promptfooconfig.yaml",
+      ["npx", "--no-install", "promptfoo", "eval", "-c", "promptfooconfig.yaml",
        "--filter-providers", "^(#{models.join('|')})/",
        "-j", "1", "--no-cache", "--no-write", "--no-share", "--no-table", "--no-progress-bar",
        "-o", RESULTS, REPORT]

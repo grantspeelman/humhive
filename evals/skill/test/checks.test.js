@@ -10,13 +10,17 @@ import {
   checkNotWrapped,
   checkReplyParts,
   checkReplyVerbatim,
+  checkNoNote,
   checkSelfContained,
   deployMessage,
   deployMessages,
+  deployNote,
+  deploySlug,
   externalRequests,
   fencedLines,
   messageParts,
   qrBlocks,
+  removeStorePage,
   texts,
 } from '../lib/checks.js';
 
@@ -157,4 +161,53 @@ test('checkSelfContained wants a <title> and nothing from other sites', () => {
   assert.equal(checkSelfContained('<title>Habits</title><script>let a = 1</script>').pass, true);
   assert.match(checkSelfContained('<title> </title>').reason, /no <title>/);
   assert.match(checkSelfContained('<title>A</title><script src="https://x.example/y.js"></script>').reason, /other sites/);
+});
+
+test('deployNote and deploySlug read the note for Claude a deploy reply starts with', () => {
+  const call = deployCall([{ type: 'text', text: note }, { type: 'text', text: message }]);
+  assert.equal(deployNote(call), note);
+  assert.equal(deploySlug(call), 'habit-tracker');
+  assert.equal(deployNote(deployCall([{ type: 'text', text: 'no link yet' }])), null);
+  assert.equal(deploySlug({ ...call, is_error: true }), null);
+});
+
+test("removeStorePage reads the store page's address from a remove_app reply", () => {
+  const text = 'Removed "Shopping list" (slug shopping-list). It\'s gone from Humhive and its link no longer opens. ' +
+    'The store page, https://127.0.0.1:4000/, lists the apps left.';
+  assert.equal(removeStorePage({ name: 'mcp__humhive__remove_app', output: [{ type: 'text', text }] }), 'https://127.0.0.1:4000/');
+  assert.equal(removeStorePage({ output: 'Removed "A" (slug a). It\'s gone from Humhive and its link no longer opens.' }), null);
+  assert.equal(removeStorePage({ output: text, is_error: true }), null);
+});
+
+test("an update's reply, with its own wording, passes the same checks", () => {
+  const updated = message.replace('is on Humhive. Open it on your laptop or phone', 'is updated, at the same link');
+  const answer = `Updated:\n\n${updated}`;
+  assert.equal(messageParts(updated).link, 'https://127.0.0.1:4000/apps/habit-tracker/');
+  assert.equal(checkReplyParts(answer, updated).pass, true);
+  assert.equal(checkReplyVerbatim(answer, updated).pass, true);
+  assert.equal(checkNotWrapped(answer, updated).pass, true);
+  assert.equal(checkReplyVerbatim(answer, message).pass, false);
+});
+
+test("checkNotWrapped fails when the message's lines aren't in the answer at all", () => {
+  const result = checkNotWrapped('Your tracker is ready.', message);
+  assert.equal(result.pass, false);
+  assert.match(result.reason, /lacks the reply's link's line/);
+});
+
+test('a cut or extended copy of the reply\'s QR code is not the reply\'s', () => {
+  const cut = message.replace(`${qr[5]}\n`, '');
+  assert.equal(checkNoOwnQr(cut, [message]).pass, false);
+  const extended = message.replace(`${qr[5]}\n`, `${qr[5]}\n${qr[5]}\n`);
+  assert.equal(checkNoOwnQr(extended, [message]).pass, false);
+});
+
+test("checkNoNote fails when the answer repeats the note's instructions", () => {
+  const fullNote = 'Deployed "Habit tracker" (slug habit-tracker). The user can\'t see this tool output, only your answer. ' +
+    "Paste it as Markdown, and don't include this note.";
+  assert.equal(checkNoNote(`Deployed "Habit tracker" (slug habit-tracker).\n\n${message}`, [fullNote]).pass, true);
+  const leaked = checkNoNote(`${fullNote}\n\n${message}`, [fullNote]);
+  assert.equal(leaked.pass, false);
+  assert.match(leaked.reason, /can't see this tool output/);
+  assert.equal(checkNoNote('anything', []).pass, true);
 });

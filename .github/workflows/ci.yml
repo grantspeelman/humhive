@@ -92,10 +92,12 @@ jobs:
             # The Rake tasks, their specs and the toolchain pins, go.mod,
             # whose tool block a spec checks the smoke test against, the
             # reviewer definitions, whose shared text a spec checks, and
-            # REVIEWOWNERS, which a spec checks against those definitions.
+            # REVIEWOWNERS, which a spec checks against those definitions, and
+            # the skill evals, whose checks rake skill:test tests.
             tooling:
               - "Rakefile"
               - "rakelib/**"
+              - "evals/**"
               - ".claude/agents/**"
               - "REVIEWOWNERS"
               - "go.mod"

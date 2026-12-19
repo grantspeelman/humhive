@@ -55,7 +55,9 @@ describe Humhive::LocalStore do
   it "keeps reading what the store prints after it has joined" do
     store = Humhive::LocalStore.new(binary: binary("#{STARTED}\nprintf 'more\\n' >&2\nexec sleep 30"), home: home)
     store.start
-    sleep 0.2 until store.log.include?("more")
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    sleep 0.05 until store.log.include?("more") || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    _(store.log).must_include "more"
 
     store.stop
   end
@@ -85,6 +87,27 @@ describe Humhive::LocalStore do
     store.stop
 
     _(running?(pid)).must_equal false
+  end
+
+  it "stops a store that has already ended and been reaped" do
+    store = Humhive::LocalStore.new(binary: binary("#{STARTED}\nexec sleep 30"), home: home)
+    store.start
+    pid = pid_of(store)
+    Process.kill("KILL", pid)
+    Process.wait(pid)
+
+    store.stop # signals a process that's gone, and finds no child to reap
+
+    _(pid_of(store)).must_be_nil
+  end
+
+  it "fails when the store joins without saying its local address" do
+    joined = 'echo "humhive: on the local test tailnet; the store page is at https://127.0.0.1:4848/" >&2'
+    store = Humhive::LocalStore.new(binary: binary("#{joined}\nexec sleep 30"), home: home)
+
+    error = _ { store.start }.must_raise Humhive::Error
+    _(error.message).must_include "didn't say its local address"
+    _(pid_of(store)).must_be_nil
   end
 
   it "fails clearly when the binary can't be started" do

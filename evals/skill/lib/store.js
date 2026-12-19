@@ -1,5 +1,5 @@
-// A small client of the throwaway store's GraphQL API, the one `rake
-// skill:eval` starts (its address is in HUMHIVE_EVAL_STORE), for the hooks
+// A small client of the throwaway store's GraphQL API (and its app pages),
+// the one `rake skill:eval` starts (its address is in HUMHIVE_EVAL_STORE), for the hooks
 // that reset and seed it before each run (hooks.js) and the assertions that
 // look at it after (assertions.js). It speaks the API as `humhive mcp` does
 // (internal/storeclient): every request carries X-Humhive: 1, and files go
@@ -41,6 +41,14 @@ export async function deployApp(store, html) {
   form.append('map', JSON.stringify({ 0: ['variables.file'] }));
   form.append('0', new Blob([html], { type: 'text/html' }), 'app.html');
   return (await graphql(store, form)).deployApp;
+}
+
+// The HTML the store serves for the app with the slug: what was deployed,
+// with the store's home screen tags (relative links) added.
+export async function appHTML(store, slug) {
+  const response = await fetch(`${store}/apps/${encodeURIComponent(slug)}/`);
+  if (!response.ok) throw new Error(`the store at ${store} has no app ${slug} (HTTP ${response.status})`);
+  return response.text();
 }
 
 // Removes every app, so each run starts from an empty store.

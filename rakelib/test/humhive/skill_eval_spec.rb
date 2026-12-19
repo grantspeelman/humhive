@@ -40,7 +40,7 @@ describe Humhive::SkillEval do
         installed("0.127.0", "0.3.337")
         "added 500 packages\n"
       end
-      .on("npx", "promptfoo") do |call|
+      .on("npx", "--no-install", "promptfoo") do |call|
         home = call.env["HUMHIVE_EVAL_CLAUDE_HOME"]
         seen[:skill] = File.read(File.join(home, "skill/skills/humhive/SKILL.md"))
         seen[:baseline] = Dir.children(File.join(home, "baseline"))
@@ -49,7 +49,10 @@ describe Humhive::SkillEval do
         "promptfoo ran\n"
       end
   end
-  let(:env) { { "ANTHROPIC_API_KEY" => "sk-test" } }
+  let(:env) do
+    { "ANTHROPIC_API_KEY" => "sk-test", "PATH" => "/bin", "HOME" => "/home/me", "MISE_DATA_DIR" => "/mise",
+      "AWS_SECRET_ACCESS_KEY" => "secret", "GITHUB_TOKEN" => "token" }
+  end
 
   # What SkillEval makes its store with: FakeStores recording into events.
   def stores
@@ -95,15 +98,23 @@ describe Humhive::SkillEval do
     _(open3.calls.map { |c| [c.method, c.command, c.options] }).must_equal [
       [:capture2e, %w[npm ci --ignore-scripts --no-audit --no-fund], { chdir: File.join(dir, "evals/skill") }],
       [:capture2e, %w[go build -tags e2e -o bin/humhive-e2e ./cmd/humhive], { chdir: dir }],
-      [:popen2e, ["npx", "promptfoo", "eval", "-c", "promptfooconfig.yaml", "--filter-providers", "^(haiku)/",
+      [:popen2e, ["npx", "--no-install", "promptfoo", "eval", "-c", "promptfooconfig.yaml", "--filter-providers", "^(haiku)/",
                   "-j", "1", "--no-cache", "--no-write", "--no-share", "--no-table", "--no-progress-bar",
-                  "-o", "results/results.json", "results/results.html"], { chdir: File.join(dir, "evals/skill") }]
+                  "-o", "results/results.json", "results/results.html"],
+       { chdir: File.join(dir, "evals/skill"), unsetenv_others: true }]
     ]
     promptfoo = open3.calls.last.env
     _(promptfoo["HUMHIVE_EVAL_BIN"]).must_equal File.join(dir, "bin/humhive-e2e")
     _(promptfoo["HUMHIVE_EVAL_STORE"]).must_equal "http://localhost:4747"
-    _(promptfoo.values_at("PROMPTFOO_DISABLE_TELEMETRY", "PROMPTFOO_DISABLE_UPDATE", "PROMPTFOO_FAILED_TEST_EXIT_CODE"))
-      .must_equal %w[1 1 0]
+    _(promptfoo.values_at("PROMPTFOO_DISABLE_TELEMETRY", "PROMPTFOO_DISABLE_UPDATE", "PROMPTFOO_FAILED_TEST_EXIT_CODE",
+                          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")).must_equal %w[1 1 0 1]
+    # Only what it needs of the environment: the rest is unset
+    # (unsetenv_others, above).
+    _(promptfoo.keys.sort).must_equal %w[ANTHROPIC_API_KEY CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC HOME
+                                         HUMHIVE_EVAL_BIN HUMHIVE_EVAL_CLAUDE_HOME HUMHIVE_EVAL_STORE MISE_DATA_DIR PATH
+                                         PROMPTFOO_CONFIG_DIR PROMPTFOO_DISABLE_TELEMETRY PROMPTFOO_DISABLE_UPDATE
+                                         PROMPTFOO_FAILED_TEST_EXIT_CODE]
+    _(promptfoo.values_at("ANTHROPIC_API_KEY", "PATH", "HOME")).must_equal %w[sk-test /bin /home/me]
     _(promptfoo["PROMPTFOO_CONFIG_DIR"]).must_match(/humhive-skill-eval/)
     # The skill arm gets the shipped SKILL.md, the baseline nothing.
     _(seen[:skill]).must_equal "---\nname: humhive\n---\n"
@@ -166,6 +177,63 @@ describe Humhive::SkillEval do
     _(open3.commands.first.first(2)).must_equal %w[npm ci]
   end
 
+  describe "with a lockfile" do
+    # A lockfile locking promptfoo and two other packages, one optional.
+    def lock(promptfoo: "0.127.0", optional: "1.0.0")
+      write("evals/skill/package-lock.json", JSON.generate("packages" => {
+                                                             "" => { "name" => "humhive-skill-evals" },
+                                                             "node_modules/promptfoo" => { "version" => promptfoo },
+                                                             "node_modules/js-yaml" => { "version" => "4.1.0" },
+                                                             "node_modules/sdk-darwin" => { "version" => optional, "optional" => true }
+                                                           }))
+    end
+
+    # npm's record of what it installed.
+    def record(packages)
+      write("evals/skill/node_modules/.package-lock.json",
+            JSON.generate("packages" => packages.transform_values { |version| { "version" => version } }))
+    end
+
+    before do
+      installed("0.127.0", "0.3.337")
+      lock
+    end
+
+    it "doesn't reinstall when what's installed is what's locked, other platforms' optional packages aside" do
+      record("node_modules/promptfoo" => "0.127.0", "node_modules/js-yaml" => "4.1.0")
+
+      eval_with.run
+
+      _(open3.commands.map(&:first)).must_equal %w[go npx]
+    end
+
+    it "reinstalls when the lockfile changed a package that isn't pinned" do
+      record("node_modules/promptfoo" => "0.127.0", "node_modules/js-yaml" => "4.0.0")
+
+      eval_with.run
+
+      _(open3.commands.first.first(2)).must_equal %w[npm ci]
+    end
+
+    it "reinstalls when an installed optional package isn't at its locked version" do
+      record("node_modules/promptfoo" => "0.127.0", "node_modules/js-yaml" => "4.1.0", "node_modules/sdk-darwin" => "0.9.0")
+
+      eval_with.run
+
+      _(open3.commands.first.first(2)).must_equal %w[npm ci]
+    end
+
+    it "reinstalls when npm's record is missing or unreadable" do
+      eval_with.run
+      _(open3.commands.first.first(2)).must_equal %w[npm ci]
+
+      write("evals/skill/node_modules/.package-lock.json", "{")
+      open3.calls.clear
+      eval_with.run
+      _(open3.commands.first.first(2)).must_equal %w[npm ci]
+    end
+  end
+
   it "fails when package.json doesn't pin a package exactly" do
     write("evals/skill/package.json", JSON.generate("devDependencies" => { "promptfoo" => "^0.127.0" }))
 
@@ -174,29 +242,30 @@ describe Humhive::SkillEval do
   end
 
   it "fails when a run with the skill fails, listing why, but not for the baseline's" do
-    open3.on("npx", "promptfoo") do
+    open3.on("npx", "--no-install", "promptfoo") do
       write("evals/skill/results/results.json", results_json([["haiku/skill", false], ["haiku/baseline", false]]))
       ""
     end
 
     error = _ { eval_with.run }.must_raise Humhive::Error
-    _(error.message).must_equal "FAIL: a run with the skill failed a check (above)"
+    _(error.message).must_equal "FAIL: a run with the skill failed a check (above; details in " \
+                                "evals/skill/results/results.html)"
     _(out.string).must_include "Failed with the skill:\n  haiku/skill: builds a new app\n    skill-used humhive: no skill\n"
     _(out.string).wont_include "haiku/baseline: builds"
     _(events.last).must_equal [:stop]
   end
 
   it "stops the store and fails when promptfoo fails" do
-    open3.on("npx", "promptfoo", output: "Error: bad config\n", status: 1)
+    open3.on("npx", "--no-install", "promptfoo", output: "Error: bad config\n", status: 1)
 
     error = _ { eval_with.run }.must_raise Humhive::Error
-    _(error.message).must_match(/\AFAIL: npx promptfoo eval .* failed\z/)
+    _(error.message).must_match(/\AFAIL: npx --no-install promptfoo eval .* failed\z/)
     _(out.string).must_include "Error: bad config\n"
     _(events.last).must_equal [:stop]
   end
 
   it "fails when promptfoo writes no results" do
-    open3.on("npx", "promptfoo", output: "")
+    open3.on("npx", "--no-install", "promptfoo", output: "")
 
     error = _ { eval_with.run }.must_raise Humhive::Error
     _(error.message).must_equal "FAIL: promptfoo wrote no results (evals/skill/results/results.json)"
@@ -204,7 +273,7 @@ describe Humhive::SkillEval do
 
   it "removes the last run's results before running, so they can't pass for this run's" do
     write("evals/skill/results/results.json", results_json([["haiku/skill", true]]))
-    open3.on("npx", "promptfoo", output: "")
+    open3.on("npx", "--no-install", "promptfoo", output: "")
 
     error = _ { eval_with.run }.must_raise Humhive::Error
     _(error.message).must_include "promptfoo wrote no results"

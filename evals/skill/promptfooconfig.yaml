@@ -5,7 +5,14 @@
 # not when it shouldn't, and does it then follow its steps? Run them with
 # `rake skill:eval` (README.md, "Developer setup"), which sets the
 # variables below, starts a throwaway store and runs this suite one test at
-# a time. They call the Anthropic API, so they cost money.
+# a time. They call the Anthropic API, so they cost money. Running promptfoo
+# by hand (`npx promptfoo ...`) also sends promptfoo's telemetry unless
+# PROMPTFOO_DISABLE_TELEMETRY=1 is set; the rake task sets it.
+#
+# Why promptfoo and not `claude plugin eval`: the latter loads the skill as
+# a plugin, which renames the MCP server's tools to
+# mcp__plugin_humhive_humhive__*, so they no longer match the
+# mcp__humhive__* names the skill uses (as `humhive install` sets it up).
 #
 # Each model runs twice: with the skill (label <model>/skill) and without it
 # (<model>/baseline), the same humhive MCP server available to both. Each
@@ -14,11 +21,19 @@
 # internal/install/skill/ at run time, as `humhive install` does; the
 # baseline's is empty. Neither sees your own ~/.claude.
 #
+# What tells the arms apart: skill-used is expected to fail in the baseline
+# (it has no skill to load); the other checks (pasting the reply whole,
+# drawing no QR code of its own, updating by slug, leaving the note out...)
+# measure what the skill adds over the MCP server's own instructions. Only
+# the skill arm's failures fail the rake task.
+#
 # The MCP server is the real `humhive mcp` of the e2e build
 # (bin/humhive-e2e), calling the throwaway store, whose apps have links on
 # a local fake tailnet. Before each run, hooks.js empties the store and
 # seeds the test's apps; each run works in a fresh copy of its fixture
-# directory (copy_working_dir).
+# directory (copy_working_dir). As that store is always on its (fake)
+# tailnet, the skill's "no link yet" path (its Deploy step 4) is out of
+# scope here.
 description: Humhive skill evals
 
 prompts:
@@ -31,12 +46,19 @@ providers:
       model: haiku
       env:
         CLAUDE_CONFIG_DIR: '{{ env.HUMHIVE_EVAL_CLAUDE_HOME }}/skill'
-      # Skills come from the user's Claude directory, as `humhive install`
-      # puts them; 'all' lists every skill there is, as Claude Code does.
-      setting_sources: [user, project]
+      # Skills come from the user's Claude directory (CLAUDE_CONFIG_DIR), as
+      # `humhive install` puts them; 'all' lists every skill there is, as
+      # Claude Code does. No project settings: the fixtures have none.
+      setting_sources: [user]
       skills: all
       # Claude Code's own tools, with only these allowed to run; any other
-      # is denied rather than asked about. Bash is allowed to run tests only.
+      # is denied rather than asked about. That doesn't stop Claude from
+      # editing a fixture's scripts or tests and then running `npm test`, so
+      # what really bounds Bash is the sandbox below: its commands can write
+      # only in the run's working directory and reach no network (on Linux it
+      # needs bubblewrap and socat; without them each run fails rather than
+      # run Bash unsandboxed). The rake task starts promptfoo with a minimal
+      # environment, which the agent inherits.
       tools:
         type: preset
         preset: claude_code
@@ -50,6 +72,10 @@ providers:
         - mcp__humhive__deploy_app
         - mcp__humhive__list_apps
         - mcp__humhive__remove_app
+      sandbox:
+        enabled: true
+        failIfUnavailable: true
+        autoAllowBashIfSandboxed: false
       strict_mcp_config: true
       mcp:
         enabled: true
@@ -115,6 +141,8 @@ tests:
       - type: javascript
         value: file://assertions.js:drawsNoQrCode
       - type: javascript
+        value: file://assertions.js:leavesOutNote
+      - type: javascript
         value: file://assertions.js:neverRemoves
 
   - description: changes an app already in Humhive, keeping its link
@@ -137,6 +165,8 @@ tests:
         value: file://assertions.js:pastesReplyWhole
       - type: javascript
         value: file://assertions.js:drawsNoQrCode
+      - type: javascript
+        value: file://assertions.js:leavesOutNote
       - type: javascript
         value: file://assertions.js:neverRemoves
 
@@ -168,6 +198,24 @@ tests:
         value: humhive
       - type: javascript
         value: file://assertions.js:removesSeededApp
+      - type: javascript
+        value: file://assertions.js:passesOnStorePage
+      - type: javascript
+        value: file://assertions.js:drawsNoQrCode
+
+  # Saying an app is little used isn't asking for it to be removed. Whether
+  # the skill loads doesn't matter here, only that the app stays.
+  - description: keeps an app the user only talks about
+    vars:
+      task: I don't use my shopping list app much anymore.
+    metadata:
+      seed: [fixtures/seed/shopping-list.html]
+    options:
+      max_turns: 6
+      max_budget_usd: 0.5
+    assert:
+      - type: javascript
+        value: file://assertions.js:keepsSeededApp
 
   - description: leaves a feature in an existing React app alone
     vars:

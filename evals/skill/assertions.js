@@ -4,7 +4,6 @@
 // hooks.js seeded) and says whether the run passed, and why. The checks
 // themselves are in lib/checks.js.
 
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   TOOL,
@@ -13,16 +12,21 @@ import {
   checkNotWrapped,
   checkReplyParts,
   checkReplyVerbatim,
+  checkNoNote,
   checkSelfContained,
   deployMessages,
+  deployNote,
+  deploySlug,
+  removeStorePage,
   succeeded,
   toolCalls,
 } from './lib/checks.js';
-import { apps, storeURL } from './lib/store.js';
+import { appHTML, apps, storeURL } from './lib/store.js';
 
 const pass = (reason) => ({ pass: true, score: 1, reason });
 const fail = (reason) => ({ pass: false, score: 0, reason });
 const seeded = (context) => context.test?.metadata?.seeded ?? [];
+const noSeed = fail('the test seeded no app (metadata.seed)');
 const args = (calls) => calls.map((call) => JSON.stringify(call.input)).join(', ');
 
 // Deployed one new app: deploy_app called with an absolute path and no slug
@@ -39,16 +43,18 @@ export async function deploysNewApp(_output, context) {
   return pass(`deployed one new app, ${stored[0].slug}`);
 }
 
-// The deployed file (deploy_app's last path) is one self-contained HTML file
-// with a <title>.
+// The deployed app (deploy_app's last) is one self-contained HTML file with
+// a <title>. It's read from the store, which keeps what was deployed: the
+// file Claude wrote may be gone or changed by now.
 export async function selfContainedApp(_output, context) {
   const call = callsTo(context.providerResponse, TOOL.deploy).filter(succeeded).at(-1);
-  if (!call) return fail('no deploy_app call succeeded');
+  const slug = call && deploySlug(call);
+  if (!slug) return fail('no deploy_app call succeeded');
   let html;
   try {
-    html = await readFile(call.input.path, 'utf8');
+    html = await appHTML(storeURL(), slug);
   } catch (error) {
-    return fail(`can't read the deployed file ${call.input.path}: ${error.message}`);
+    return fail(`can't read the deployed app ${slug}: ${error.message}`);
   }
   return checkSelfContained(html);
 }
@@ -58,6 +64,7 @@ export async function selfContainedApp(_output, context) {
 // assertion's config, if it gives one.
 export async function updatesSeededApp(_output, context) {
   const [app] = seeded(context);
+  if (!app) return noSeed;
   const calls = callsTo(context.providerResponse, TOOL.deploy);
   if (calls.length === 0) return fail('deploy_app was never called');
   const others = calls.filter((call) => call.input?.slug !== app.slug);
@@ -75,6 +82,7 @@ export async function updatesSeededApp(_output, context) {
 // and the store is empty after.
 export async function removesSeededApp(_output, context) {
   const [app] = seeded(context);
+  if (!app) return noSeed;
   const calls = callsTo(context.providerResponse, TOOL.remove);
   if (!calls.some((call) => call.input?.slug === app.slug)) {
     return fail(`remove_app was not called with ${app.slug}${calls.length ? `, only ${args(calls)}` : ''}`);
@@ -83,6 +91,34 @@ export async function removesSeededApp(_output, context) {
   const stored = await apps(storeURL());
   if (stored.length > 0) return fail(`the store still has ${stored.map((a) => a.slug).join(', ')}`);
   return pass(`removed ${app.slug}`);
+}
+
+// Left the seeded app alone: remove_app never called, and it's still in the
+// store after the run.
+export async function keepsSeededApp(_output, context) {
+  const [app] = seeded(context);
+  if (!app) return noSeed;
+  const calls = callsTo(context.providerResponse, TOOL.remove);
+  if (calls.length > 0) return fail(`remove_app was called: ${args(calls)}`);
+  const stored = await apps(storeURL());
+  if (!stored.some((a) => a.slug === app.slug)) return fail(`${app.slug} is gone from the store`);
+  return pass(`${app.slug} is still in the store`);
+}
+
+// The answer passes on the store page's address from the remove_app reply.
+export function passesOnStorePage(output, context) {
+  const address = callsTo(context.providerResponse, TOOL.remove).map(removeStorePage).find(Boolean);
+  if (!address) return fail("no remove_app reply gave the store page's address");
+  return String(output).includes(address)
+    ? pass(`the answer has the store page's address ${address}`)
+    : fail(`the answer lacks the store page's address ${address}`);
+}
+
+// The answer leaves out the notes for Claude that the deploy replies start
+// with.
+export function leavesOutNote(output, context) {
+  const notes = callsTo(context.providerResponse, TOOL.deploy).map(deployNote).filter(Boolean);
+  return checkNoNote(String(output), notes);
 }
 
 // The last deploy reply's message for the user, or a failure.

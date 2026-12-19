@@ -7,8 +7,7 @@ require_relative "lib/humhive/error"
 require_relative "lib/humhive/skill_eval"
 
 namespace :skill do
-  desc "Run the skill evals (evals/skill/) with haiku, or the models given (rake \"skill:eval[all]\" for " \
-       "haiku, sonnet and opus; rake \"skill:eval[sonnet,opus]\"); they need ANTHROPIC_API_KEY and cost money"
+  desc "Run the skill evals (haiku; models: all, or sonnet,opus); needs ANTHROPIC_API_KEY, costs money"
   task :eval, [:models] do |_task, args|
     models = [args[:models], *args.extras].compact
     Humhive::SkillEval.new(root: File.expand_path("..", __dir__), models: models).run
