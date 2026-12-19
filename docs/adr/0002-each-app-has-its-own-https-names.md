@@ -12,7 +12,7 @@ A static app runs in the user's browser, and the browser isolates storage (`loca
 
 ## Decision
 
-Two HTTPS names per app (wrapper and `-app` frame, for example `budget` and `budget-app`, for setup (b)). How, for example two tailnet nodes or Tailscale Services, is for [step 6](../architecture.md#the-original-target-drop-an-html-file) and ADR 0026.
+Two HTTPS names per app (wrapper and `-app` frame, for example `budget` and `budget-app`, for setup (b)). How, for example two tailnet nodes or Tailscale Services, is for [step 6](../architecture.md#the-original-target-drop-an-html-file) and ADR 0025.
 
 **Chosen over:** every app as a path on one origin, where apps share `localStorage` (the skeleton does this for now, [ADR 0013](0013-one-tsnet-node-and-one-origin-for-now.md)); one name with a port per app, where even host-only cookies are shared between ports ([storage isolation](../spike-findings.md#storage-isolation)).
 

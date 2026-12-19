@@ -6,7 +6,7 @@ Date: 13 Dec 2026
 
 Accepted
 
-This is a "for now" decision. ADR 0024 (each app served on its future frame name) will supersede it, and ADR 0026 will settle how per-app names work.
+This is a "for now" decision. ADR 0023 (each app served on its future frame name) will supersede it, and ADR 0025 will settle how per-app names work.
 
 ## Context
 
