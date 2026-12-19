@@ -1,0 +1,297 @@
+require_relative "../spec_helper"
+require_relative "../../lib/humhive/reviewers"
+require "stringio"
+
+describe Humhive::Reviewers do
+  # Each example path and every reviewer it calls for. Every pattern in
+  # RULES must match at least one of these (checked below), so a new rule
+  # comes with its example.
+  REVIEWER_EXAMPLES = {
+    # Nothing but code-reviewer: the fallback.
+    "LICENSE" => %w[code],
+    "BRAINSTORM.md" => %w[code documentation],
+    "docs/vision.md" => %w[code documentation],
+    "plans/first-workflow-skeleton.md" => %w[code documentation],
+    "docs/conventions/workflows/.gitkeep" => %w[code security documentation agent-experience],
+    "docs/conventions/cucumber_style.md" => %w[code documentation agent-experience],
+    "docs/threat-model.md" => %w[code security documentation],
+    "docs/review-process.md" => %w[code security documentation agent-experience],
+    "docs/ux.md" => %w[code ux documentation],
+    "docs/adr/0022-family-join-the-owners-tailnet.md" => %w[code documentation architecture],
+    "docs/architecture.md" => %w[code documentation architecture],
+    "docs/code-design.md" => %w[code documentation architecture],
+    "README.md" => %w[code ux documentation],
+    "AGENTS.md" => %w[code security documentation agent-experience],
+    "CLAUDE.md" => %w[code security documentation agent-experience],
+    ".claude/agents/code-reviewer.md" => %w[code security documentation agent-experience],
+    ".claude/settings.json" => %w[code security dependency agent-experience],
+    ".claude/hooks/session-start.sh" => %w[code security dependency agent-experience],
+    ".github/workflows/ci.yml" => %w[code security dependency],
+    "lefthook.yml" => %w[code security],
+    ".sandbox/start.sh" => %w[code security],
+    ".sandbox/README.md" => %w[code security documentation],
+    ".sandbox/humhive/humhive.dockerfile" => %w[code security dependency],
+    ".sandbox/humhive/playwright/browsers-amd64.sha256" => %w[code security dependency],
+    "Rakefile" => %w[code security test],
+    "rakelib/review.rake" => %w[code security test],
+    "rakelib/lib/humhive/reviewers.rb" => %w[code security test],
+    "rakelib/sandbox/launch_chromium.js" => %w[code security test],
+    "go.mod" => %w[code security dependency],
+    "go.sum" => %w[code security dependency],
+    "mise.toml" => %w[code security dependency],
+    "mise.lock" => %w[code security dependency],
+    ".mise/locks/npm-jscpd/5.4.3/aube-lock.yaml" => %w[code security dependency],
+    "e2e/package.json" => %w[code security dependency],
+    "e2e/package-lock.json" => %w[code security dependency],
+    "tools/remark/package.json" => %w[code security dependency],
+    "e2e/tests/store-page.spec.ts" => %w[code security test],
+    "testdata/malicious/exfiltrate.html" => %w[code security test],
+    "features/apps.feature" => %w[code security test feature],
+    "features/features_test.go" => %w[code security test feature],
+    "schema.graphql" => %w[code security feature ux architecture],
+    "internal/core/service.go" => %w[code security test feature architecture],
+    "internal/core/service_test.go" => %w[code security test feature],
+    "internal/gql/schema.resolvers.go" => %w[code security test feature architecture],
+    "internal/gql/gqlgen.yml" => %w[code security feature architecture],
+    "internal/gql/generated/generated.go" => %w[code security test feature],
+    "frontend/pubspec.yaml" => %w[code security ui ux dependency],
+    "frontend/pubspec.lock" => %w[code security ui ux dependency],
+    "frontend/README.md" => %w[code documentation],
+    "frontend/web/index.html" => %w[code security ui ux],
+    "frontend/lib/src/store_page.dart" => %w[code security test ui ux architecture],
+    "frontend/lib/graphql/apps.graphql.dart" => %w[code security test ui ux],
+    "frontend/test/store_page_test.dart" => %w[code security test ui ux],
+    "internal/storepage/storepage.go" => %w[code security test ui ux architecture],
+    "internal/storepage/dist/placeholder.txt" => %w[code security ui ux],
+    "internal/web/page.go" => %w[code security test ui ux architecture],
+    "internal/web/web_test.go" => %w[code security test ui ux],
+    "internal/cli/cli.go" => %w[code security test ux architecture],
+    "internal/install/install.go" => %w[code security test ux architecture],
+    "internal/install/skill/SKILL.md" => %w[code security ux documentation agent-experience],
+    "cmd/humhive/main.go" => %w[code security test ux architecture],
+    "cmd/humhive/main_test.go" => %w[code security test ux],
+    "internal/mcpserver/server.go" => %w[code security test architecture agent-experience],
+    "internal/mcpserver/server_test.go" => %w[code security test agent-experience],
+    "internal/sqlite/store.go" => %w[code security test architecture],
+    "internal/fake/fake.go" => %w[code security test architecture]
+  }.freeze
+
+  def names(short) = short.map { |name| "#{name}-reviewer" }
+
+  # A fake git (FakeGit): diff answers changed and ls-files untracked.
+  class ReviewersFakeGit < FakeGit
+    attr_accessor :changed, :untracked
+
+    def initialize
+      super
+      @changed = []
+      @untracked = []
+    end
+
+    def outputs = { "diff" => FakeGit.nul(changed), "ls-files" => FakeGit.nul(untracked) }
+  end
+
+  let(:git) { ReviewersFakeGit.new }
+  let(:out) { StringIO.new }
+
+  def reviewers(base: nil) = Humhive::Reviewers.new(root: dir, base: base, out: out, open3: git.open3)
+
+  describe ".required" do
+    it "calls for the reviewers each path's rules name" do
+      REVIEWER_EXAMPLES.each do |path, want|
+        _(Humhive::Reviewers.required([path]).keys.sort).must_equal names(want).sort, path
+      end
+    end
+
+    it "has an example path for every pattern in the table" do
+      Humhive::Reviewers::RULES.flat_map { |rule| rule.paths + rule.except }.uniq.each do |pattern|
+        _(REVIEWER_EXAMPLES.keys.any? { |path| Humhive::Reviewers.any_match?([pattern], path) }).must_equal true, pattern
+      end
+    end
+
+    it "lists every reviewer, each once, in the table's order" do
+      _(Humhive::Reviewers::REVIEWERS).must_equal names(%w[code security test feature ui ux documentation
+                                                           dependency architecture agent-experience])
+      _(Humhive::Reviewers.required(REVIEWER_EXAMPLES.keys).keys).must_equal Humhive::Reviewers::REVIEWERS
+    end
+
+    it "gives each reviewer the paths that called for it, sorted, once" do
+      paths = %w[internal/mcpserver/server.go README.md AGENTS.md README.md]
+
+      _(Humhive::Reviewers.required(paths)).must_equal(
+        "code-reviewer" => %w[AGENTS.md README.md internal/mcpserver/server.go],
+        "security-reviewer" => %w[AGENTS.md internal/mcpserver/server.go],
+        "test-reviewer" => %w[internal/mcpserver/server.go],
+        "ux-reviewer" => %w[README.md],
+        "documentation-reviewer" => %w[AGENTS.md README.md],
+        "architecture-reviewer" => %w[internal/mcpserver/server.go],
+        "agent-experience-reviewer" => %w[AGENTS.md internal/mcpserver/server.go]
+      )
+    end
+
+    it "matches any file under a directory, at any depth, and a file at the root for **/" do
+      _(Humhive::Reviewers.any_match?(%w[docs/**/*], "docs/a/b/c.txt")).must_equal true
+      _(Humhive::Reviewers.any_match?(%w[**/*.md], "README.md")).must_equal true
+      _(Humhive::Reviewers.any_match?(%w[**/*.md], "a/b/c.md")).must_equal true
+      _(Humhive::Reviewers.any_match?(%w[docs/**/*], "docsx/a.md")).must_equal false
+      _(Humhive::Reviewers.any_match?(%w[go.mod], "tools/go.mod")).must_equal false
+    end
+
+    it "calls for nothing without paths" do
+      _(Humhive::Reviewers.required([])).must_equal({})
+    end
+  end
+
+  describe "run" do
+    it "lists each required reviewer with the paths that called for it" do
+      git.changed = %w[schema.graphql]
+      git.untracked = %w[docs/ux.md]
+
+      reviewers.run
+
+      _(out.string).must_equal <<~OUT
+        6 reviewers for the 2 files changed since bbbbbbbbbbbb, the merge-base of origin/main and HEAD:
+
+        code-reviewer
+          docs/ux.md
+          schema.graphql
+
+        security-reviewer
+          schema.graphql
+
+        feature-reviewer
+          schema.graphql
+
+        ux-reviewer
+          docs/ux.md
+          schema.graphql
+
+        documentation-reviewer
+          docs/ux.md
+
+        architecture-reviewer
+          schema.graphql
+      OUT
+    end
+
+    it "counts one reviewer and one file, and a path both changed and untracked once" do
+      git.changed = %w[LICENSE]
+      git.untracked = %w[LICENSE]
+
+      reviewers.run
+
+      _(out.string).must_equal "1 reviewer for the 1 file changed since bbbbbbbbbbbb, the merge-base of " \
+                               "origin/main and HEAD:\n\ncode-reviewer\n  LICENSE\n"
+    end
+
+    it "says so when nothing changed" do
+      reviewers.run
+
+      _(out.string).must_equal "No changes since bbbbbbbbbbbb, the merge-base of origin/main and HEAD, so no reviewers.\n"
+    end
+
+    it "asks git for the paths changed since the base, renames split, and the untracked ones" do
+      reviewers.run
+
+      commands = git.commands
+      _(commands).must_include ["git", "diff", "--name-only", "--no-renames", "-z", "b" * 40, "--"]
+      _(commands).must_include %w[git ls-files --others --exclude-standard -z]
+    end
+
+    it "runs every command in the repository, with no input" do
+      reviewers.run
+
+      _(git.open3.calls.map { |c| [c.method, c.env, c.options] }.uniq).must_equal [
+        [:capture3, nil, { chdir: dir, stdin_data: "" }]
+      ]
+    end
+
+    it "keeps git's stderr out of the paths" do
+      git.changed = %w[LICENSE]
+      git.git_stderr = "warning: AGENTS.md\0"
+
+      _(reviewers.changed_paths("b" * 40)).must_equal %w[LICENSE]
+    end
+
+    it "fails when a git command fails, with its stdout and stderr" do
+      git.failing << "diff"
+
+      error = _ { reviewers.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: git diff --name-only --no-renames -z #{'b' * 40} -- failed:\n" \
+                                  "diff out\ndiff broke\n"
+    end
+
+    it "fails when git can't start, saying why" do
+      git.open3.on("git", "merge-base") { raise Errno::ENOENT, "git" }
+
+      error = _ { reviewers.run }.must_raise Humhive::Error
+      _(error.message).must_include "No such file or directory - git"
+    end
+  end
+
+  describe "resolve_base" do
+    it "is the merge-base of HEAD and origin/main by default" do
+      _(reviewers.resolve_base).must_equal ["b" * 40, "bbbbbbbbbbbb, the merge-base of origin/main and HEAD"]
+      _(git.commands).must_include %w[git merge-base origin/main HEAD]
+    end
+
+    it "falls back to main without origin/main" do
+      git.commits = { "main" => "a" * 40 }
+
+      _(reviewers.resolve_base.last).must_include "the merge-base of main and HEAD"
+    end
+
+    it "fails without origin/main or main" do
+      git.commits = {}
+
+      error = _ { reviewers.resolve_base }.must_raise Humhive::Error
+      _(error.message).must_include "no origin/main or main to compare with; give a base: " \
+                                    "rake \"review:reviewers[<commit>]\" or REVIEW_BASE=<commit>"
+    end
+
+    it "uses the base given, ignoring blank ones" do
+      git.commits["1234abc"] = "1" * 40
+
+      _(reviewers(base: " 1234abc\n").resolve_base.last).must_include "the merge-base of 1234abc and HEAD"
+      _(git.commands).must_include %w[git merge-base 1234abc HEAD]
+      _(reviewers(base: "").resolve_base.last).must_include "the merge-base of origin/main and HEAD"
+    end
+
+    it "fails for a base that isn't a commit here" do
+      error = _ { reviewers(base: "deadbeef").resolve_base }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: deadbeef isn't a commit in this clone"
+    end
+  end
+
+  describe "with real git" do
+    def git_in_dir(*args) = system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args,
+                                   out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed")
+
+    it "finds committed, staged, unstaged, deleted, renamed and untracked paths, not ignored ones" do
+      git_in_dir("init", "-q", "-b", "main")
+      write("LICENSE", "l\n")
+      write("go.mod", "module x\n")
+      write("docs/old.md", "old\n")
+      write("README.md", "r\n")
+      write("AGENTS.md", "a\n")
+      git_in_dir("add", ".")
+      git_in_dir("commit", "-q", "-m", "base")
+      git_in_dir("checkout", "-q", "-b", "topic")
+      write("README.md", "r2\n")
+      git_in_dir("commit", "-q", "-am", "committed")
+      git_in_dir("mv", "docs/old.md", "docs/new.md")
+      write("go.mod", "module y\n")
+      git_in_dir("add", "go.mod")
+      write("AGENTS.md", "a2\n")
+      File.delete(File.join(dir, "LICENSE"))
+      write("café notes.txt", "n\n")
+      write(".gitignore", "ignored.txt\n")
+      write("ignored.txt", "i\n")
+      found = Humhive::Reviewers.new(root: dir, out: out)
+
+      base, = found.resolve_base
+      _(found.changed_paths(base)).must_equal [".gitignore", "AGENTS.md", "LICENSE", "README.md", "café notes.txt",
+                                               "docs/new.md", "docs/old.md", "go.mod"]
+    end
+  end
+end

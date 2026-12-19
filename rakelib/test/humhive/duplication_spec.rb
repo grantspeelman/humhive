@@ -4,45 +4,23 @@ require "json"
 require "stringio"
 
 describe Humhive::Duplication do
-  # A fake git and jscpd, for FakeOpen3 to answer with. git rev-parse
-  # resolves the names in commits, merge-base answers merge_base, diff
-  # answers diff and ls-files untracked (NUL-separated); each git command
-  # also writes git_stderr to stderr. jscpd writes report (a list of clones,
-  # each [[path, first, last], [path, first, last]]) as its JSON report,
-  # unless jscpd_fails. Fails the git subcommands in failing.
-  class FakeTools
-    attr_reader :open3
-    attr_accessor :commits, :merge_base, :diff, :untracked, :report, :jscpd_fails, :no_report, :git_stderr, :failing
+  # A fake git (FakeGit) and jscpd. git diff answers diff, ls-files
+  # untracked (NUL-separated) and hash-object the empty tree. jscpd writes
+  # report (a list of clones, each [[path, first, last], [path, first,
+  # last]]) as its JSON report, unless jscpd_fails.
+  class FakeTools < FakeGit
+    attr_accessor :diff, :untracked, :report, :jscpd_fails, :no_report
 
     def initialize
-      @open3 = FakeOpen3.new.on("git") { |call| git(call.command) }.on("jscpd") { |call| jscpd(call.command) }
-      @commits = { "origin/main" => "a" * 40, "HEAD" => "c" * 40 }
-      @merge_base = "b" * 40
+      super
+      open3.on("jscpd") { |call| jscpd(call.command) }
       @diff = ""
       @untracked = []
       @report = []
-      @git_stderr = ""
-      @failing = []
     end
 
-    def commands = open3.commands
-
-    def git(command)
-      return ["#{command[1]} out\n", 128, "#{command[1]} broke\n"] if failing.include?(command[1])
-
-      if command[1] == "rev-parse"
-        sha = commits[command.last.delete_suffix("^{commit}")]
-        return sha ? ["#{sha}\n", 0, git_stderr] : ["", 1, git_stderr]
-      end
-
-      output = case command[1]
-               when "merge-base" then "#{merge_base}\n"
-               when "diff" then diff
-               when "ls-files" then untracked.map { |path| "#{path}\0" }.join
-               when "hash-object" then "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n"
-               end
-      [output, 0, git_stderr]
-    end
+    def outputs = { "diff" => diff, "ls-files" => FakeGit.nul(untracked),
+                    "hash-object" => "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n" }
 
     def jscpd(command)
       return ["jscpd: starting\n", 1, "jscpd: boom\n"] if jscpd_fails
@@ -57,8 +35,6 @@ describe Humhive::Duplication do
       File.write(File.join(output, "jscpd-report.json"), JSON.generate("duplicates" => duplicates, "statistics" => {}))
       ""
     end
-
-    def git_commands = commands.select { |c| c.first == "git" }
   end
 
   let(:tools) { FakeTools.new }
