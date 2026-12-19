@@ -138,14 +138,14 @@ func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] 
 	}
 }
 
-// deployReply is deploy_app's reply for app, which was just added, or
-// updated when updated is true. With a link, it's two text blocks (D37): a
-// note for the assistant saying to put the second into its answer as it is,
-// since the user can't see tool output, then that message for the user, in
+// deployReply is deploy_app's reply for app, which was just added, or updated
+// when updated is true. With a link, it's two text blocks (ADR 0021): a note
+// for the assistant saying to put the second into its answer as it is, since
+// the user can't see tool output, then that message for the user, in
 // Markdown, with the link, a QR code of it in a fenced code block, and the
 // store page's address. Without a link (D23), it's one block saying what to
-// do (noLink). A link too long for a QR code (thousands of characters, which a
-// store's links never are) gets no QR code.
+// do (noLink). A link too long for a QR code (thousands of characters, which
+// a store's links never are) gets no QR code.
 func deployReply(app App, updated bool, noLink string) *mcp.CallToolResult {
 	done, ready := "Deployed", "is on Humhive. Open it on your laptop or phone"
 	if updated {

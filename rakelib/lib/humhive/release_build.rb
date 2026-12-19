@@ -1,7 +1,7 @@
-# The work behind `rake build` (rakelib/build.rake): the humhive binary to
-# run or install, bin/humhive, with the store page built in (D27 in
-# plans/first-workflow-skeleton.md). The task runs rake page:build first;
-# this then builds the binary, which embeds internal/storepage/dist/.
+# The work behind `rake build` (rakelib/build.rake): the humhive binary to run
+# or install, bin/humhive, with the store page built in (ADR 0017). The task
+# runs rake page:build first; this then builds the binary, which embeds
+# internal/storepage/dist/.
 #
 # A plain `go build` works too, but without the page built it embeds only
 # the placeholder, and the store answers / with a 404. CI's go job builds

@@ -126,7 +126,7 @@ func (s *Service) LoginLink() string {
 }
 
 // Link returns where the app with the slug opens: on the tailnet, at
-// https://<domain>/apps/<slug>/ (D13). Until the store has joined the
+// https://<domain>/apps/<slug>/ (ADR 0013). Until the store has joined the
 // tailnet there's no link to give, so it returns "". It doesn't check that
 // the app exists.
 func (s *Service) Link(slug string) string {

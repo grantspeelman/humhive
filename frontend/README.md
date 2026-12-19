@@ -2,8 +2,8 @@
 
 The Flutter web page that lists the apps in the store, each with its link and
 a QR code of the link. `humhive serve` serves it at `/`, built into the binary
-(D27 in `plans/first-workflow-skeleton.md`), and it talks to the store over
-GraphQL at `/graphql` on the same origin.
+([ADR 0017](../docs/adr/0017-the-store-page-is-a-flutter-web-build.md)), and it
+talks to the store over GraphQL at `/graphql` on the same origin.
 
 Run these from this directory, with the Flutter that `mise.toml` pins:
 
@@ -30,9 +30,10 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 - `web/flutter_bootstrap.js` loads the page without a service worker, tells
   every browser to use the full CanvasKit (the only one the store ships), and
   points Flutter's fallback fonts at the store instead of
-  `fonts.gstatic.com` (D28). The store has none, so characters the bundled
-  Roboto lacks (emoji, other scripts) show as boxes. The page makes no
-  request to another host.
+  `fonts.gstatic.com`
+  ([ADR 0020](../docs/adr/0020-the-store-page-loads-code-and-fonts-only-from-the-store.md)).
+  The store has none, so characters the bundled Roboto lacks (emoji, other
+  scripts) show as boxes. The page makes no request to another host.
 - `main.dart` turns the semantics tree on, so screen readers and Playwright
   find the links by role and label ("Open <name>").
 - Without `rake page:build`, `go build` embeds only a placeholder, and the
