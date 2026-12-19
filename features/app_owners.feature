@@ -51,7 +51,7 @@ Feature: Only an app's owner can change it
     Then "Chores" is listed in my apps
 
   @heard @pending @s2
-  Scenario: The admin can change anyone's app
+  Scenario: The admin can remove anyone's app
     Given "Sam" has added an app titled "Todo list"
     And I am signed in as "Gman"
     When I remove the app with the slug "todo-list"
