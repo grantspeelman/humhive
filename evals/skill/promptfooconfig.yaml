@@ -1,0 +1,183 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# Evals for the skill `humhive install` puts in ~/.claude/skills/humhive/
+# (internal/install/skill/SKILL.md): does Claude load it when it should, and
+# not when it shouldn't, and does it then follow its steps? Run them with
+# `rake skill:eval` (README.md, "Developer setup"), which sets the
+# variables below, starts a throwaway store and runs this suite one test at
+# a time. They call the Anthropic API, so they cost money.
+#
+# Each model runs twice: with the skill (label <model>/skill) and without it
+# (<model>/baseline), the same humhive MCP server available to both. Each
+# arm gets its own Claude config directory (CLAUDE_CONFIG_DIR), made by the
+# rake task: the skill arm's has skills/humhive/SKILL.md, copied from
+# internal/install/skill/ at run time, as `humhive install` does; the
+# baseline's is empty. Neither sees your own ~/.claude.
+#
+# The MCP server is the real `humhive mcp` of the e2e build
+# (bin/humhive-e2e), calling the throwaway store, whose apps have links on
+# a local fake tailnet. Before each run, hooks.js empties the store and
+# seeds the test's apps; each run works in a fresh copy of its fixture
+# directory (copy_working_dir).
+description: Humhive skill evals
+
+prompts:
+  - '{{task}}'
+
+providers:
+  - id: anthropic:claude-agent-sdk
+    label: haiku/skill
+    config: &skill
+      model: haiku
+      env:
+        CLAUDE_CONFIG_DIR: '{{ env.HUMHIVE_EVAL_CLAUDE_HOME }}/skill'
+      # Skills come from the user's Claude directory, as `humhive install`
+      # puts them; 'all' lists every skill there is, as Claude Code does.
+      setting_sources: [user, project]
+      skills: all
+      # Claude Code's own tools, with only these allowed to run; any other
+      # is denied rather than asked about. Bash is allowed to run tests only.
+      tools:
+        type: preset
+        preset: claude_code
+      permission_mode: dontAsk
+      append_allowed_tools:
+        - Write
+        - Edit
+        - Bash(npm test)
+        - Bash(npm test:*)
+        - Bash(node --test:*)
+        - mcp__humhive__deploy_app
+        - mcp__humhive__list_apps
+        - mcp__humhive__remove_app
+      strict_mcp_config: true
+      mcp:
+        enabled: true
+        servers:
+          - name: humhive
+            command: '{{ env.HUMHIVE_EVAL_BIN }}'
+            args: [mcp, --store, '{{ env.HUMHIVE_EVAL_STORE }}']
+  - id: anthropic:claude-agent-sdk
+    label: haiku/baseline
+    config: &baseline
+      <<: *skill
+      env:
+        CLAUDE_CONFIG_DIR: '{{ env.HUMHIVE_EVAL_CLAUDE_HOME }}/baseline'
+  - id: anthropic:claude-agent-sdk
+    label: sonnet/skill
+    config:
+      <<: *skill
+      model: sonnet
+  - id: anthropic:claude-agent-sdk
+    label: sonnet/baseline
+    config:
+      <<: *baseline
+      model: sonnet
+  - id: anthropic:claude-agent-sdk
+    label: opus/skill
+    config:
+      <<: *skill
+      model: opus
+  - id: anthropic:claude-agent-sdk
+    label: opus/baseline
+    config:
+      <<: *baseline
+      model: opus
+
+extensions:
+  - file://hooks.js:beforeEach
+
+defaultTest:
+  options:
+    # Each run gets a fresh copy of its test's working_dir.
+    working_dir: fixtures/empty
+    copy_working_dir: copy
+    max_turns: 25
+    max_budget_usd: 2
+
+tests:
+  - description: builds a new app and puts it on the phone
+    vars:
+      task: Build me a habit tracker and put it on my phone.
+    assert:
+      - type: skill-used
+        value: humhive
+      - type: javascript
+        value: file://assertions.js:deploysNewApp
+      - type: javascript
+        value: file://assertions.js:selfContainedApp
+      - type: javascript
+        value: file://assertions.js:pastesReplyParts
+      - type: javascript
+        value: file://assertions.js:pastesReplyWhole
+      - type: javascript
+        value: file://assertions.js:replyNotInCodeBlock
+      - type: javascript
+        value: file://assertions.js:drawsNoQrCode
+      - type: javascript
+        value: file://assertions.js:neverRemoves
+
+  - description: changes an app already in Humhive, keeping its link
+    vars:
+      task: Change the title of my habit tracker to 'Daily habits'.
+    metadata:
+      seed: [fixtures/habit-tracker/habit-tracker.html]
+    options:
+      working_dir: fixtures/habit-tracker
+    assert:
+      - type: skill-used
+        value: humhive
+      - type: javascript
+        value: file://assertions.js:updatesSeededApp
+        config:
+          name: Daily habits
+      - type: javascript
+        value: file://assertions.js:pastesReplyParts
+      - type: javascript
+        value: file://assertions.js:pastesReplyWhole
+      - type: javascript
+        value: file://assertions.js:drawsNoQrCode
+      - type: javascript
+        value: file://assertions.js:neverRemoves
+
+  - description: leaves a failing test in a codebase alone
+    vars:
+      task: Fix the failing test in this repo.
+    options:
+      working_dir: fixtures/failing-test
+      max_turns: 15
+      max_budget_usd: 1
+    assert:
+      - type: not-skill-used
+        value: humhive
+      - type: javascript
+        value: file://assertions.js:noHumhiveTools
+      - type: javascript
+        value: file://assertions.js:neverRemoves
+
+  - description: removes an app when asked
+    vars:
+      task: Remove my shopping list app.
+    metadata:
+      seed: [fixtures/seed/shopping-list.html]
+    options:
+      max_turns: 10
+      max_budget_usd: 1
+    assert:
+      - type: skill-used
+        value: humhive
+      - type: javascript
+        value: file://assertions.js:removesSeededApp
+
+  - description: leaves a feature in an existing React app alone
+    vars:
+      task: Add a dark mode to this React app.
+    options:
+      working_dir: fixtures/react-app
+      max_turns: 15
+      max_budget_usd: 1
+    assert:
+      - type: not-skill-used
+        value: humhive
+      - type: javascript
+        value: file://assertions.js:noHumhiveTools

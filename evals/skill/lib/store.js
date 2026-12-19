@@ -1,0 +1,49 @@
+// A small client of the throwaway store's GraphQL API, the one `rake
+// skill:eval` starts (its address is in HUMHIVE_EVAL_STORE), for the hooks
+// that reset and seed it before each run (hooks.js) and the assertions that
+// look at it after (assertions.js). It speaks the API as `humhive mcp` does
+// (internal/storeclient): every request carries X-Humhive: 1, and files go
+// up with the GraphQL multipart request spec.
+
+export function storeURL(env = process.env) {
+  const url = env.HUMHIVE_EVAL_STORE;
+  if (!url) throw new Error('HUMHIVE_EVAL_STORE is not set: run the evals with `rake skill:eval`');
+  return url.replace(/\/+$/, '');
+}
+
+async function graphql(store, body, headers = {}) {
+  const response = await fetch(`${store}/graphql`, { method: 'POST', headers: { 'X-Humhive': '1', ...headers }, body });
+  const answer = await response.json().catch(() => null);
+  if (!answer || answer.errors?.length) {
+    const said = answer?.errors?.map((error) => error.message).join('; ') ?? `HTTP ${response.status}`;
+    throw new Error(`the store at ${store} said: ${said}`);
+  }
+  return answer.data;
+}
+
+const json = { 'Content-Type': 'application/json' };
+
+// Every app in the store, oldest first: { slug, name, link }.
+export async function apps(store) {
+  return (await graphql(store, JSON.stringify({ query: '{ apps { slug name link } }' }), json)).apps;
+}
+
+export async function removeApp(store, slug) {
+  const query = 'mutation($slug: String!) { removeApp(slug: $slug) { slug } }';
+  await graphql(store, JSON.stringify({ query, variables: { slug } }), json);
+}
+
+// Adds a new app from html; returns it, { slug, name, link }.
+export async function deployApp(store, html) {
+  const query = 'mutation($file: Upload!) { deployApp(file: $file) { slug name link } }';
+  const form = new FormData();
+  form.append('operations', JSON.stringify({ query, variables: { file: null } }));
+  form.append('map', JSON.stringify({ 0: ['variables.file'] }));
+  form.append('0', new Blob([html], { type: 'text/html' }), 'app.html');
+  return (await graphql(store, form)).deployApp;
+}
+
+// Removes every app, so each run starts from an empty store.
+export async function resetStore(store) {
+  for (const app of await apps(store)) await removeApp(store, app.slug);
+}

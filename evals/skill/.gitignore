@@ -1,0 +1,3 @@
+node_modules/
+# What rake skill:eval writes: the last run's results.
+results/

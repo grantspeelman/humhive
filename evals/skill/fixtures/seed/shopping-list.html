@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopping list</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 1.5rem; }
+  .bought { opacity: .5; }
+</style>
+</head>
+<body>
+<h1>Shopping list</h1>
+<input id="item" placeholder="Milk, bread…"> <button id="add">Add</button>
+<ol id="list"></ol>
+<script>
+  let items = JSON.parse(localStorage.getItem('shopping') || '[]');
+  const list = document.getElementById('list');
+  const store = () => localStorage.setItem('shopping', JSON.stringify(items));
+  const draw = () => {
+    list.replaceChildren(...items.map((item, index) => {
+      const row = document.createElement('li');
+      row.textContent = item.text;
+      row.className = item.bought ? 'bought' : '';
+      row.onclick = () => { items[index].bought = !items[index].bought; store(); draw(); };
+      return row;
+    }));
+  };
+  document.getElementById('add').onclick = () => {
+    const field = document.getElementById('item');
+    if (field.value.trim()) items.push({ text: field.value.trim(), bought: false });
+    field.value = '';
+    store();
+    draw();
+  };
+  draw();
+</script>
+</body>
+</html>

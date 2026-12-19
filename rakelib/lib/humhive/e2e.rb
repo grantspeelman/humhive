@@ -27,14 +27,16 @@ require "io/console"
 require "json"
 require "open3"
 require "tmpdir"
+require_relative "commands"
 require_relative "error"
 require_relative "mise_pins"
-require_relative "streaming"
 
 module Humhive
   class E2e
+    include Commands
+
     PACKAGE = "@playwright/test"
-    BINARY = "bin/humhive-e2e"
+    BINARY = E2E_BINARY
     INDEX = "internal/storepage/dist/index.html"
     CONFIG = "e2e/playwright.config.ts"
     # The project names that are Playwright browsers. Each project in the
@@ -57,10 +59,9 @@ module Humhive
     def run
       want = pinned_playwright
       fail! "the store page isn't built (no #{INDEX}); run rake page:build first" unless File.file?(path(INDEX))
-      install(want)
+      npm_ci("e2e", { PACKAGE => want }, "e2e")
       check_browsers
-      @out.puts "e2e: building #{BINARY} with -tags e2e"
-      command!({}, "go", "build", "-tags", "e2e", "-o", BINARY, "./cmd/humhive", chdir: @root)
+      build_e2e("e2e")
       Dir.mktmpdir("humhive-e2e") do |home|
         env = { "HUMHIVE_E2E_BIN" => path(BINARY), "HUMHIVE_E2E_HOME" => home }.merge(force_tty)
         projects = @projects.flat_map { |project| ["--project", project] }
@@ -183,16 +184,6 @@ module Humhive
     # "a", "a and b", "a, b and c".
     def sentence(words) = words.size > 1 ? "#{words[0...-1].join(', ')} and #{words.last}" : words.first
 
-    def install(want)
-      installed = path("e2e/node_modules", PACKAGE, "package.json")
-      return if File.file?(installed) && JSON.parse(File.read(installed))["version"] == want
-
-      @out.puts "e2e: installing e2e's packages (npm ci)"
-      command!({}, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", chdir: path("e2e"))
-    end
-
-    def path(*parts) = File.join(@root, *parts)
-
     # Playwright's output reaches out through a pipe, so on a terminal it's
     # told it has one (PLAYWRIGHT_FORCE_TTY, with the terminal's size, or "1"
     # when that can't be read), to keep its colours and live progress. A
@@ -207,23 +198,5 @@ module Humhive
       end
       { "PLAYWRIGHT_FORCE_TTY" => cols.to_i.positive? && rows.to_i.positive? ? "#{cols}x#{rows}" : "1" }
     end
-
-    def command!(env, *command, chdir:, capture: true)
-      output, ok = execute(env, *command, chdir: chdir, capture: capture)
-      fail! "#{command.join(' ')} failed#{":\n#{output}" unless output.empty?}" unless ok
-    end
-
-    # The command's combined output and whether it succeeded; with capture:
-    # false the output goes to out as it arrives, and is "".
-    def execute(env, *command, chdir:, capture:)
-      if capture
-        output, status = @open3.capture2e(env, *command, chdir: chdir)
-        [output, status.success?]
-      else
-        ["", Streaming.run(@open3, @out, env, *command, chdir: chdir)]
-      end
-    end
-
-    def fail!(message) = raise(Error, "FAIL: #{message}")
   end
 end

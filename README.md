@@ -110,6 +110,16 @@ Install them once with `cd e2e && npm ci && npx playwright install chromium webk
 `npx playwright install-deps chromium webkit` for their system libraries). On a machine without
 WebKit, `rake "e2e[chromium]"` runs the tests in Chromium only.
 
+`rake skill:eval` runs the evals of the skill `humhive install` adds to Claude Code
+(`evals/skill/`, with [promptfoo](https://www.promptfoo.dev)): does Claude load it when it should, and
+not when it shouldn't, and does it then build, deploy and paste the reply as the skill says? Each test
+runs with the skill and without it (the baseline, for comparison), against the real `humhive mcp` and a
+throwaway store. They call the Anthropic API with your `ANTHROPIC_API_KEY`, so they cost money and
+only run when you ask, never in CI. They use Haiku; `rake "skill:eval[all]"` runs Haiku, Sonnet and
+Opus (or name some: `rake "skill:eval[sonnet,opus]"`). The task fails when a run with the skill fails a
+check; the results are in `evals/skill/results/`. `rake skill:test` tests the evals' own checks, for
+free.
+
 CI fails a change that adds or extends copied code. To check yours first, run `rake duplication`:
 [jscpd](https://github.com/kucherenko/jscpd) scans the whole tree (settings in `.jscpd.json`) and
 it fails for a clone on a line you added or edited since `origin/main`, uncommitted ones included.

@@ -49,6 +49,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | Flutter widget tests | Every screen | A fake GraphQL client generated from the schema | 100% lines |
 | End-to-end (Playwright) | 5–8 core workflows across UI, backend and served apps in a real browser | Flutter web build, real backend, mock services | Workflows, not coverage |
 | Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Humhive | Desktop build | The shell-only features |
+| Skill evals (promptfoo) | Claude loads the installed skill when it should, and follows it, compared with a baseline without it | Real Claude models, the e2e build's `humhive mcp` and a throwaway store; run on demand (`rake skill:eval`), never in CI | Pass rates, not coverage |
 | Mock services (Go) | The mocks behave as their control API promises | Unit tests | 100% statements and branches |
 
 The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing that its attempts to send data out are blocked wherever the CSP and sandbox can block them (WebRTC and host-name lookups are known gaps; see the [threat table](threat-model.md#threat-table)).
