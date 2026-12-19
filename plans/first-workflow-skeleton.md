@@ -285,7 +285,7 @@ These were the first build's scope rows in BRAINSTORM's decisions table, moved h
 
 ## First workflow moved from BRAINSTORM
 
-BRAINSTORM's "First workflow" section and the last paragraph of its "What the iPhone showed" (the skeleton's own iPhone checks) moved here on 19 Dec 2026. This plan already says most of them: the loop and its done check are the [Outcome](#outcome), Claude Code on Linux first is D1, how the loop was proven is in the S2, S8 and S9 results, and the iPhone checks are in the S4, S5 and S6b results. What it didn't have:
+BRAINSTORM's "First workflow" section and the last paragraph of its "What the iPhone showed" (the skeleton's own iPhone checks) moved here on 19 Dec 2026. This plan already says most of them: the loop and its done check are the [Outcome](#outcome), Claude Code on Linux first is D1, how the loop was proven is in S2's done check and the S8 and S9 results, and the iPhone checks are in the S4, S5 and S6b results. What it didn't have:
 
 ```
  The assistant deploys; the phone opens the app over the tailnet

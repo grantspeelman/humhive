@@ -1,6 +1,6 @@
 # Agent instructions
 
-Humhive is a private, safe home for the apps people build with AI. A first running skeleton exists; read `README.md` for the idea, `docs/README.md` for the design (vision, architecture, threat model, code design, ADRs), `ROADMAP.md` for what comes next, and `plans/` for the plans.
+Humhive is a private, safe home for the apps people build with AI. A first running skeleton exists; read `README.md` for the idea, `docs/README.md` for the design (vision, architecture, UX, threat model, code design, ADRs), `ROADMAP.md` for what comes next, and `plans/` for the plans.
 
 ## Rules
 
