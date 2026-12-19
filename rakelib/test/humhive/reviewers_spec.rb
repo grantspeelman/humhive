@@ -56,6 +56,7 @@ describe Humhive::Reviewers do
     "internal/gql/generated/generated.go" => %w[code security test feature],
     "frontend/pubspec.yaml" => %w[code security dependency],
     "frontend/pubspec.lock" => %w[code security dependency],
+    "frontend/pubspec_overrides.yaml" => %w[code security dependency],
     "frontend/README.md" => %w[code documentation],
     "frontend/web/index.html" => %w[code security ui ux],
     "frontend/lib/src/store_page.dart" => %w[code security test ui ux architecture],

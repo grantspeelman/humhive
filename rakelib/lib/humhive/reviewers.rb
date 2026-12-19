@@ -44,9 +44,10 @@ module Humhive
     # Anything rendered for a person: the store page's Flutter app, its
     # embedded build, and the pages the store serves around apps.
     PAGES = %w[frontend/**/* internal/storepage/**/* internal/web/**/*].freeze
-    # What the pages rows leave out: docs, and the store page's dependencies
-    # (dependency-reviewer's).
-    NOT_PAGES = %w[**/*.md frontend/pubspec.*].freeze
+    # What the pages rows leave out: docs, and the store page's dependency
+    # files (pubspec.yaml, pubspec.lock, pubspec_overrides.yaml), which are
+    # dependency-reviewer's.
+    NOT_PAGES = %w[**/*.md frontend/pubspec*].freeze
 
     # Why a reviewer runs: the reasons of the catch-all rows that matched,
     # and the paths (sorted) that the other rows matched.
@@ -81,7 +82,7 @@ module Humhive
       # Manifests, lockfiles and pins: Go, Dart, npm, mise, GitHub Actions,
       # the sandbox image, and the plugins and tools a session installs.
       Rule.new(reviewer: "dependency-reviewer",
-               paths: %w[go.mod go.sum **/pubspec.yaml **/pubspec.lock **/package.json **/package-lock.json
+               paths: %w[go.mod go.sum **/pubspec.yaml **/pubspec.lock **/pubspec_overrides.yaml **/package.json **/package-lock.json
                          **/aube-lock.yaml mise.toml mise.lock .mise/**/* .github/workflows/**/*
                          .sandbox/**/*.dockerfile .sandbox/**/*.sha256 .claude/settings.json
                          .claude/hooks/**/*]),
