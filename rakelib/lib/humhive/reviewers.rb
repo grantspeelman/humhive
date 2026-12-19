@@ -13,9 +13,9 @@
 #
 # The rules are in REVIEWOWNERS at the repository root, read by
 # ReviewOwners (review_owners.rb). code-reviewer matches every path, so
-# nothing goes unreviewed. A change needs the reviewers both its own
-# REVIEWOWNERS and the base commit's call for, so it can add reviewers to
-# its own review but can't take any off. When the base has no REVIEWOWNERS,
+# nothing goes unreviewed. A change needs every reviewer that either its
+# own REVIEWOWNERS or the base commit's calls for, so it can add reviewers
+# to its own review but can't take any off. When the base has no REVIEWOWNERS,
 # or one that doesn't parse, a note says so and the change's own rules
 # apply alone.
 
