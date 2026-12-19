@@ -49,8 +49,6 @@ A "for now" decision is an ADR too. It names the ADR that will supersede it, and
 
 These changes to an accepted ADR don't count as edits: repairing a link whose target moved, turning a plain-text section name or step number into a link to its new home, and marking it Superseded.
 
-Until slice S5 of [the split plan](../../plans/split-brainstorm-into-docs.md) merges, its slices S3 and S4 may still add a D-decision that folds into an ADR written in S2.
-
 ## Numbering
 
 Files are named `NNNN-kebab-title.md`. The first list below is numbered in the order the decisions were made, and each ADR keeps its original decision date. Within one day, BRAINSTORM decisions-table rows come first, in table order, then other BRAINSTORM sections (the "Libraries" section, for 0005 and 0006), then plan D-numbers (the first plan, then the family plan). An ADR added later takes the next free number, whatever its date. Add every new ADR to the list.
@@ -91,7 +89,6 @@ ADRs not yet written have no link. Their text is still in their source until it 
 Notes:
 
 - 0004: Undoing it needs sign-in for callers off the tailnet and reopens the risks 0007, 0010 and 0013 accept.
-- 0026: Two stores on one tailnet would ask for the same names, so the code must use the name Tailscale gives, as the store's own name does today.
 
 "First plan" is [the first workflow plan](../../plans/first-workflow-skeleton.md) and "family plan" is [the family security plan](../../plans/family-security-layers.md). A "+" joins sources that fold into one ADR. BRAINSTORM rows are rows of the decisions table in BRAINSTORM.md. BRAINSTORM sources are named in plain text because that file is going away.
 
