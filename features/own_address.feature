@@ -20,11 +20,13 @@ Feature: Each app has its own private address
     Then "Todo list" isn't there
 
   # "the old `/apps/<slug>/` links redirect"
-  @heard
+  # (that the old link never shows the app at the store's own address is assumed: discovery assumption 10)
+  @assumed
   Scenario: An old link to an app leads to its own address
     Given I have added an app titled "Budget"
     When I follow the old link to "Budget"
     Then I end up at "Budget"'s own address
+    And "Budget" isn't shown at the store's own address
 
   # "`/graphql` and the store page answer only on the store's own name"
   @heard
