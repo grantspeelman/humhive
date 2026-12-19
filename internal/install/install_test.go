@@ -488,19 +488,27 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 	if !ok {
 		t.Fatal("SKILL.md's frontmatter doesn't end")
 	}
-	for _, want := range []string{"build", "app", "phone", "change", "remove"} {
+	for _, want := range []string{
+		"Builds small single-page web apps", "hosts them privately with Humhive", "put an app on their phone",
+		"change, fix or remove", "Not for work on an existing codebase or project.",
+	} {
 		if !strings.Contains(front, want) {
 			t.Errorf("SKILL.md's description doesn't mention %q, so Claude Code may not load it for that", want)
 		}
 	}
 	for _, want := range []string{
 		"self-contained HTML file", "no requests to other sites", "localStorage", "<title>",
+		"mcp__humhive__deploy_app", "mcp__humhive__list_apps", "mcp__humhive__remove_app",
 		"absolute path", "deploy_app", "slug", "list_apps", "remove_app", "only when the user asks",
 		"message for the user", "QR code", "code block", "never draw one yourself",
 		"The user doesn't see tool output in Claude Code, only your answer",
-		"Paste it as Markdown, not inside a code block of its own, and leave out the note",
+		"Paste it as Markdown, not inside a code block of its own, and leave out the note to you that comes before it",
+		"one short line of your own, such as `Here's your tracker:`, then the message pasted whole, line for line",
+		"If the deploy's reply says the app has no link yet", "the store page has the QR code to scan",
 		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
 		"the store page shows the login link; the reply gives its address",
+		"Once the user has logged in, call `list_apps`", "To change or fix an app, update it",
+		"run `humhive install` and then start a new Claude Code session",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md doesn't mention %q", want)
