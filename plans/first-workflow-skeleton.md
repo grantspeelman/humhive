@@ -1,6 +1,6 @@
 # First workflow: a running skeleton
 
-**Status:** Done · **Last revised:** 18 Dec 2026
+**Status:** Done · **Last revised:** 19 Dec 2026
 
 ## Outcome
 
@@ -71,7 +71,7 @@ As when the plan was agreed (13 Dec 2026).
 | D12 | App identity | On the first deploy, the slug comes from `<title>`, made unique with a suffix if it's taken (in S1, a duplicate title gets a suffixed slug). HTML without a `<title>` is rejected, and `deploy_app` returns an error telling Claude to add one. From S7, `deploy_app` and `deployApp` take an optional `slug`: an existing one updates that app, and an unknown one is an error ("no app with that slug; omit slug to create one"). The MCP instructions tell Claude to get the slug from `list_apps`, or from the deploy reply, when it updates an app | Slug from a separate name argument; updating by matching names | Delegated |
 | D13 | Which link replies carry | Before S4, the `localhost` link. From S4, only the `ts.net` link; the laptop opens it through its own Tailscale app, which this user has. Recorded as [ADR 0013](../docs/adr/0013-one-tsnet-node-and-one-origin-for-now.md) | Both links in every reply | Delegated |
 | D14 | Layout and defaults for S1 | See "Starting S1" below | – | Delegated |
-| D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters, dropping any trailing space left by the cut (BRAINSTORM leaves the `short_name` rule open) | Asking Claude for a short name | Delegated |
+| D15 | Manifest names | `name` is the full `<title>`; `short_name` is the title cut to 12 characters, dropping any trailing space left by the cut (a better `short_name` rule is still open: see the [architecture doc](../docs/architecture.md#when-the-store-runs-on-a-laptop)) | Asking Claude for a short name | Delegated |
 | D16 | Branch coverage tool | gobco v1.3.4 in branch mode (`-branch`), pinned in `go.mod`'s `tool` block and run as `go tool gobco` by `rake go:cover`, once per package. It works with Go 1.27. It counts only a package's own tests, so the godog scenarios count toward statements (`-coverpkg=./...`) but not branches. Packages whose files are all marked `Code generated ... DO NOT EDIT.` (gqlgen's) are left out of both bars | gobco's default condition mode, which counts each operand of `&&` and `\|\|` (stricter than D7 asks) | Delegated |
 | D17 | Slug rules | The `<title>` lower-cased, compatibility forms unfolded and accents dropped (NFKD, so "ﬁle" is "file" and "Café" is "cafe"), ß, æ, œ and ø spelled out as ss, ae, oe and o, letters and digits a–z and 0–9 kept, every other run made one `-`, cut to 40 characters. A title with nothing left (for example only emoji or another script) gets the slug `app`. An empty `<title>` counts as none | Keeping non-ASCII letters in the address; rejecting such titles | Delegated |
 | D18 | MCP library and layout for `humhive mcp` | The official Go SDK, `github.com/modelcontextprotocol/go-sdk` v1.9.1, over stdio. It finds the store through `--store`, then `HUMHIVE_URL`, defaulting to `http://127.0.0.1:4747`. `internal/mcpserver` holds the server, its instructions and tools, and a `Store` port (deploy, list; from S7, deploy takes an optional slug and there is remove, D33); its real adapter, `internal/storeclient`, is a GraphQL client of the running store, and `fake.StoreAPI` is its fake. `deploy_app` takes an absolute path to a regular `.html` or `.htm` file up to 8 MiB (under the store's 10 MiB request limit). No godog scenario: the MCP is an adapter, covered by unit tests and a stdio test against the real store | mark3labs/mcp-go; calling the core directly | Delegated |
@@ -283,7 +283,43 @@ These were the first build's scope rows in BRAINSTORM's decisions table, moved h
 - **What the store does to an app, for now:** D4, with the manifest names in D15.
 - **App identity:** D12.
 
+## First workflow moved from BRAINSTORM
+
+BRAINSTORM's "First workflow" section and the last paragraph of its "What the iPhone showed" (the skeleton's own iPhone checks) moved here on 19 Dec 2026. This plan already says most of them: the loop and its done check are the [Outcome](#outcome), Claude Code on Linux first is D1, how the loop was proven is in S2's done check and the S8 and S9 results, and the iPhone checks are in the S4, S5 and S6b results. What it didn't have:
+
+```
+ The assistant deploys; the phone opens the app over the tailnet
+
+ ┌─ Laptop (Linux) ──────────────────────────┐
+ │                                           │
+ │  Claude Code                              │
+ │  "build me a todo app and put it on my    │
+ │   phone"                                  │
+ │        │ starts it, over stdio            │
+ │        ▼                                  │
+ │  humhive mcp                              │
+ │  deploy_app, list_apps, remove_app        │
+ │        │ GraphQL on localhost             │
+ │        ▼                                  │
+ │  humhive serve (systemd user service)     │
+ │  stores apps, serves them and the store   │
+ │  page, joins the tailnet as one node      │
+ │                                           │
+ └────────┬──────────────────────────────────┘
+          │ tailnet HTTPS
+          │ https://humhive.<tailnet>.ts.net/apps/<slug>/
+          ▼
+ ┌─ iPhone, and the laptop's browser ────────┐
+ │  scan the QR code, Add to Home Screen,    │
+ │  open the app                             │
+ └───────────────────────────────────────────┘
+```
+
+The skeleton serves apps at top level, with no wrapper or frame, so it does not hit the [storage finding](../docs/spike-findings.md#storage-on-iphone).
+
 ## Later slices (agreed out of scope for this plan)
+
+These are now tracked in the [roadmap](../ROADMAP.md).
 
 - **More assistants and platforms:** Claude desktop on macOS and Windows; ChatGPT, Grok and Gemini. Find out whether each can call a local tool, or needs a public deploy endpoint, which [ADR 0004](../docs/adr/0004-no-public-deploy-endpoint.md) currently defers. Claude desktop runs the same stdio `humhive mcp`; it will need an inline `html` argument besides `path`, as it can't write files out of the box, and an install route: a config entry or an `.mcpb` Desktop Extension.
 - **iPhone storage:** make the app frame's data last on iPhone once the wrapper and frame return ([storage result](../docs/spike-findings.md#storage-on-iphone)). The candidates are:
@@ -334,3 +370,4 @@ None open.
 - 16 Dec 2026: S8 is done: `humhive install`, the skill and the store page's login link. The clean-account run covered the Tailscale login from the service log; the store page's login banner wasn't checked on a real tailnet
 - 16 Dec 2026: S9 is done: the full-loop Playwright test passes in Chromium and WebKit in CI, and the README and BRAINSTORM.md describe what the skeleton runs and how to install it. This plan's slices are all done
 - 18 Dec 2026: BRAINSTORM's scope rows ("First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity") moved here as "Scope decisions moved from BRAINSTORM", each pointing to the D-number or section that already says it (split plan S3)
+- 19 Dec 2026: BRAINSTORM's "First workflow" and the skeleton's iPhone checks moved here as "First workflow moved from BRAINSTORM", where this plan didn't already say them (the loop's diagram, and that apps served at top level don't hit the iPhone storage finding); the later slices now point to `ROADMAP.md`, and D15 to the architecture doc (split plan S9)
