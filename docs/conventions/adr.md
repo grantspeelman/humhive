@@ -11,8 +11,8 @@ Start a new ADR from [`docs/adr/template.md`](../adr/template.md): the Nygard se
 **Why:** one layout lets a reader find the decision, what it beat and where it came from in any ADR, and the index stays the one list of them all.
 
 - Keep the original decision date, not the date the ADR was written.
-- Don't edit an accepted ADR. To change the decision, write a new ADR that supersedes it, and mark the old one "Superseded by NNNN" with a link. Repairing a link whose target moved, or turning a plain-text section name or step number into a link to its new home, is not an edit. Until slice S5 of [the split plan](../../plans/split-brainstorm-into-docs.md) merges, its S3 and S4 may still add a D-decision that folds into an ADR S2 wrote.
-- Name a source in BRAINSTORM.md in plain text, not as a link, since that file is going away. A plan source may be linked.
+- Don't edit an accepted ADR. To change the decision, write a new ADR that supersedes it, and mark the old one "Superseded by NNNN" with a link. Repairing a link whose target moved, or turning a plain-text section name or step number into a link to its new home, is not an edit.
+- Name a source in BRAINSTORM.md in plain text, not as a link, since that file has been deleted. A plan source may be linked.
 - Link the evidence (for example a section of `docs/spike-findings.md`) instead of copying it.
 - Move text from its source with as little rewording as possible.
 
