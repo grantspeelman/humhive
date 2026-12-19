@@ -86,7 +86,7 @@ Notes:
 
 - 0004: Undoing it needs sign-in for callers off the tailnet and reopens the risks 0007, 0010 and 0013 accept.
 
-"First plan" is [the first workflow plan](../../plans/first-workflow-skeleton.md) and "family plan" is [the family security plan](../../plans/family-security-layers.md). A "+" joins sources that fold into one ADR. BRAINSTORM rows are rows of the decisions table in BRAINSTORM.md. BRAINSTORM sources are named in plain text because that file is going away.
+"First plan" is [the first workflow plan](../../plans/first-workflow-skeleton.md) and "family plan" is [the family security plan](../../plans/family-security-layers.md). A "+" joins sources that fold into one ADR. BRAINSTORM rows were rows of the decisions table in BRAINSTORM.md. BRAINSTORM sources are named in plain text because that file has been deleted.
 
 ### Folded in after review
 
@@ -100,7 +100,7 @@ These rows were separate ADRs on the first proposed list. They now fold into ano
 These were on the first proposed list but fail the "what not to log" checks or aren't decided yet:
 
 - BRAINSTORM row "Who owns a store" (One store per household): product scope, and nothing in the code stops two stores on one tailnet. It goes to the [vision](../vision.md#overview).
-- BRAINSTORM row "CDN allowlist" (Allow only measured CDN libraries): a to-do until the allowlist is measured and built. It goes to the roadmap, and its ADR is written when the allowlist is built.
+- BRAINSTORM row "CDN allowlist" (Allow only measured CDN libraries): a to-do until the allowlist is measured and built. It goes to the [roadmap](../../ROADMAP.md#next), and its ADR is written when the allowlist is built.
 - BRAINSTORM row "v1 scope": a product requirement. It goes to the [vision](../vision.md#overview).
 - First plan D4 ("What the store does to an app, for now"): it only describes what the first slice doesn't build yet, and sets no structure or risk of its own. 0008, 0009 and 0011 record the target. It stays D4 (and D15 stays).
 - First plan D12 (with D31 and D33, "App identity"): a naming rule, clear from the code. It stays D12.
