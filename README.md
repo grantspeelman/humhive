@@ -229,9 +229,10 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md).
 
 ## Read more
 
-The full brainstorm, with the security model, decisions, open risks and the first
-workflow, is in **[BRAINSTORM.md](BRAINSTORM.md)**. The first running skeleton is planned
-in **[plans/first-workflow-skeleton.md](plans/first-workflow-skeleton.md)**.
+The design is in **[docs/](docs/README.md)**: the vision, the architecture, the UX,
+the threat model, the code design and the architecture decision records. What comes
+next is in the **[roadmap](ROADMAP.md)**. The first running skeleton is planned in
+**[plans/first-workflow-skeleton.md](plans/first-workflow-skeleton.md)**.
 
 ## License
 
