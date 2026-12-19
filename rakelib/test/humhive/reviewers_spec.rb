@@ -29,6 +29,7 @@ describe Humhive::Reviewers do
     "tools/skills/other/SKILL.md" => %w[code documentation skill-and-agent],
     ".claude/settings.json" => %w[code security dependency agent-experience],
     ".claude/hooks/session-start.sh" => %w[code security dependency agent-experience],
+    ".claude/commands/review.md" => %w[code security documentation agent-experience],
     ".github/workflows/ci.yml" => %w[code security dependency],
     "lefthook.yml" => %w[code security],
     ".sandbox/start.sh" => %w[code security],

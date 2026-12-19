@@ -96,10 +96,12 @@ module Humhive
       Rule.new(reviewer: "architecture-reviewer", paths: %w[docs/adr/**/* docs/architecture.md docs/code-design.md]),
       # How agents use Humhive and the instructions they follow: the MCP
       # server, what the skill it installs tells Claude, the agent
-      # instructions, conventions and session settings and hooks.
+      # instructions and conventions, and everything in .claude/ but the
+      # subagent definitions and skills, which are skill-and-agent-reviewer's.
       Rule.new(reviewer: "agent-experience-reviewer",
-               paths: %w[internal/mcpserver/**/* internal/install/skill/**/* AGENTS.md CLAUDE.md
-                         .claude/settings*.json .claude/hooks/**/* docs/conventions/**/* docs/review-process.md]),
+               paths: %w[internal/mcpserver/**/* internal/install/skill/**/* AGENTS.md CLAUDE.md .claude/**/*
+                         docs/conventions/**/* docs/review-process.md],
+               except: %w[.claude/agents/**/* .claude/skills/**/*]),
       # How skill files and subagent definitions are written.
       Rule.new(reviewer: "skill-and-agent-reviewer",
                paths: %w[**/SKILL.md .claude/skills/**/* internal/install/skill/**/* .claude/agents/**/*])
