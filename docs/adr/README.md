@@ -82,11 +82,11 @@ ADRs not yet written have no link. Their text is still in their source until it 
 | 0019 | The store sends no logs to Tailscale | 13 Dec 2026 | To be written | First plan D26 |
 | 0020 | The store page loads code and fonts only from the store | 15 Dec 2026 | To be written | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
-| 0022 | Family join the owner's tailnet | 16 Dec 2026 | To be written | Family plan D4 |
-| 0023 | The person who deploys an app owns it; Just me by default | 16 Dec 2026 | To be written | Family plan D5 + D10 |
-| 0024 | Each app is served on its future frame name | 16 Dec 2026 | To be written (will supersede 0013) | Family plan D7 |
-| 0025 | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | To be written (will supersede 0018) | Family plan D8 + D9 |
-| 0026 | How per-app names work | 16 Dec 2026 | To be written (Proposed, listing the candidates) | Family plan D11 |
+| [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Accepted | Family plan D4 |
+| [0023](0023-the-person-who-deploys-an-app-owns-it-just-me-by-default.md) | The person who deploys an app owns it; Just me by default | 16 Dec 2026 | Accepted | Family plan D5 + D10 |
+| [0024](0024-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Accepted (will supersede 0013) | Family plan D7 |
+| [0025](0025-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
+| [0026](0026-how-per-app-names-work.md) | How per-app names work | 16 Dec 2026 | Proposed | Family plan D11 |
 
 Notes:
 
