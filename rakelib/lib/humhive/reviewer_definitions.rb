@@ -46,6 +46,7 @@ module Humhive
     # text most of them have, each with what's wrong; empty when all match.
     def self.mismatched(paths)
       texts = paths.to_h { |path| [path, shared(File.read(path, encoding: Encoding::UTF_8))] }
+      # On a tie, max_by keeps the first in path order; that's intended.
       common = texts.values.compact.tally.max_by(&:last)&.first
       texts.filter_map do |path, text|
         next if text && text == common

@@ -86,9 +86,9 @@ A blocking finding, for example:
 - internal/web/web.go:42 — the frame's CSP allows data: scripts — drop data: from script-src
 ```
 
-`VERDICT: CHANGES` means at least one blocking finding. Earlier findings is `None.` in round 1. A reviewer with nothing in its area passes with one line, such as "No UI in this change."
+`VERDICT: CHANGES` means at least one blocking finding. Earlier findings is `None.` in round 1. A reviewer with nothing in its area and no earlier findings passes with one line, such as "No UI in this change."
 
-The "What you get", "How you review" and "Your report" sections are the same in every definition in `.claude/agents/`, apart from each reviewer's name, what it counts as blocking and its one-line pass (`code-reviewer`'s "You review every change" line). A spec in `rake test` (`rakelib/test/humhive/reviewer_definitions_spec.rb`) fails if a copy drifts, so change them all together.
+The "What you get", "How you review" and "Your report" sections are the same in every definition in `.claude/agents/`, apart from each reviewer's name, what it counts as blocking and its one-line pass (or, for `code-reviewer`, its "You review every change" line). A spec in `rake test` (`rakelib/test/humhive/reviewer_definitions_spec.rb`) fails if a copy drifts, so change them all together.
 
 The security reviewer may add a last section, `### Private to the user`, for concerns about the local environment (credentials on disk, how the sandbox or session is set up). The primary agent tells the user these privately, in the chat, and never puts them in the summary or a pull request.
 

@@ -74,7 +74,7 @@ describe Humhive::ReviewerDefinitions do
       )
     end
 
-    it "finds nothing to compare without a definition" do
+    it "names a file with no shared sections even when it is the only one" do
       _(Humhive::ReviewerDefinitions.mismatched([write("x.md", "")])).must_equal(
         File.join(dir, "x.md") => "lacks a section of What you get, How you review, Your report"
       )
