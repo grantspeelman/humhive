@@ -92,16 +92,16 @@ Notes:
 
 These rows were separate ADRs on the first proposed list. They now fold into another ADR:
 
-- BRAINSTORM row "Backup and restore": its architectural point folds into 0003. Its limits (5 MiB, 5 seconds, the file name) are implementation detail and go to the [architecture doc](../architecture.md#backup-and-restore).
+- BRAINSTORM row "Backup and restore": its architectural point folds into 0003. Its limits (5 MiB, 5 seconds, the file name) are implementation detail and went to the [architecture doc](../architecture.md#backup-and-restore).
 - BRAINSTORM row "App frame sandbox tokens": easy to revisit, so it folds into 0008.
 
 ### Dropped after review
 
 These were on the first proposed list but fail the "what not to log" checks or aren't decided yet:
 
-- BRAINSTORM row "Who owns a store" (One store per household): product scope, and nothing in the code stops two stores on one tailnet. It goes to the [vision](../vision.md#overview).
-- BRAINSTORM row "CDN allowlist" (Allow only measured CDN libraries): a to-do until the allowlist is measured and built. It goes to the [roadmap](../../ROADMAP.md#next), and its ADR is written when the allowlist is built.
-- BRAINSTORM row "v1 scope": a product requirement. It goes to the [vision](../vision.md#overview).
+- BRAINSTORM row "Who owns a store" (One store per household): product scope, and nothing in the code stops two stores on one tailnet. It went to the [vision](../vision.md#overview).
+- BRAINSTORM row "CDN allowlist" (Allow only measured CDN libraries): a to-do until the allowlist is measured and built. It went to the [roadmap](../../ROADMAP.md#next), and its ADR is written when the allowlist is built.
+- BRAINSTORM row "v1 scope": a product requirement. It went to the [vision](../vision.md#overview).
 - First plan D4 ("What the store does to an app, for now"): it only describes what the first slice doesn't build yet, and sets no structure or risk of its own. 0008, 0009 and 0011 record the target. It stays D4 (and D15 stays).
 - First plan D12 (with D31 and D33, "App identity"): a naming rule, clear from the code. It stays D12.
 - First plan D30 (with D32): easy to reverse, and nothing is built on it yet. It stays.
@@ -113,6 +113,6 @@ These were on the first proposed list but fail the "what not to log" checks or a
 These keep their D-number, or move as scope:
 
 - First plan: D1, D4, D9, D12, D14, D15, D16, D17, D18, D19, D20, D21, D22, D23, D24, D25, D29, D30, D31, D32, D33, D34, D39, D40.
-- BRAINSTORM rows that move to the first plan: "First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity".
-- BRAINSTORM row that moves to the [vision](../vision.md#overview): "v1 scope".
+- BRAINSTORM rows moved to the [first plan](../../plans/first-workflow-skeleton.md#scope-decisions-moved-from-brainstorm): "First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity".
+- BRAINSTORM row moved to the [vision](../vision.md#overview): "v1 scope".
 - Family plan: D1, D2 (its open question), D3, D5, D6, D10.

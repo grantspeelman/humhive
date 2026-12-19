@@ -22,4 +22,4 @@ What becomes easier or harder, and the risks this decision brings that something
 
 ## Source
 
-Where the decision was first made: a plan's D-number, linked to the plan, or a row of BRAINSTORM.md's decisions table, named in plain text.
+Where the decision was first made: a plan's D-number, linked to the plan. ADRs from the old BRAINSTORM.md name its decisions-table row in plain text.
