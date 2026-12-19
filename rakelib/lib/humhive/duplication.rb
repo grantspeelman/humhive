@@ -36,11 +36,12 @@ require "json"
 require "open3"
 require "tmpdir"
 require_relative "error"
+require_relative "git_base"
 
 module Humhive
   class Duplication
-    # The base to compare with when none is given, the first that exists.
-    DEFAULT_BASES = %w[origin/main main].freeze
+    include GitBase
+
     # GitHub's `before` for a push that created the branch.
     NO_COMMIT = /\A0+\z/
     HUNK = /\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
@@ -52,16 +53,6 @@ module Humhive
     Clone = Data.define(:format, :lines, :tokens, :fragments)
     # Lines first to last of path (relative to the repository), inclusive.
     Fragment = Data.define(:path, :first, :last)
-
-    # root is the repository. base is the commit to compare with (nil for the
-    # default). git and jscpd run through open3 (Open3, or a fake in the
-    # specs).
-    def initialize(root:, base: nil, out: $stdout, open3: Open3)
-      @root = root
-      @base = base.to_s.strip.empty? ? nil : base.to_s.strip
-      @out = out
-      @open3 = open3
-    end
 
     def run
       base, label = resolve_base
@@ -87,11 +78,8 @@ module Humhive
         return [empty_tree, "the empty tree (the base was all zeros and HEAD has no parent)"]
       end
 
-      name = @base || DEFAULT_BASES.find { |candidate| commit(candidate) }
-      fail! "no #{DEFAULT_BASES.join(' or ')} to compare with; give a base: rake \"duplication[<commit>]\" or DUP_BASE=<commit>" unless name
-      fail! "#{name} isn't a commit in this clone (CI needs the history: fetch-depth 0)" unless commit(name)
-      base = git!("merge-base", name, "HEAD").strip
-      [base, "#{short(base)}, the merge-base of #{name} and HEAD"]
+      merge_base_with(@base, usage: "rake \"duplication[<commit>]\" or DUP_BASE=<commit>",
+                             hint: "CI needs the history: fetch-depth 0")
     end
 
     # The lines the change adds or edits, by path: a list of line ranges for
@@ -194,32 +182,6 @@ module Humhive
 
     private
 
-    # The commit name resolves to, or nil.
-    def commit(name)
-      output, ok = capture("git", "rev-parse", "--verify", "--quiet", "#{name}^{commit}")
-      ok ? output.strip : nil
-    end
-
     def empty_tree = git!("hash-object", "-t", "tree", "--stdin").strip
-
-    def short(sha) = sha[0, 12]
-
-    # Runs git with args in the repository, failing with its output if it fails.
-    def git!(*args)
-      output, ok = capture("git", *args)
-      fail! "git #{args.join(' ')} failed:\n#{output}" unless ok
-      output
-    end
-
-    # Runs in the repository with no input. The output is stdout only, so
-    # git's warnings can't get into a diff; stderr is added when it fails.
-    def capture(*command)
-      stdout, stderr, status = @open3.capture3(*command, chdir: @root, stdin_data: "")
-      status.success? ? [stdout, true] : [stdout + stderr, false]
-    rescue SystemCallError => e
-      [e.message, false]
-    end
-
-    def fail!(message) = raise(Error, "FAIL: #{message}")
   end
 end

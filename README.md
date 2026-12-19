@@ -150,6 +150,10 @@ or put the binary on PATH; `agent-apropos doctor` checks the hook wiring. CI run
 `agent-apropos generate --check` and `agent-apropos lint --strict` on every change
 (`.github/workflows/conventions.yml`).
 
+Changes made by agents are reviewed by reviewer sub-agents (`.claude/agents/`), picked by
+`rake review:reviewers` from the paths a change touches, by the rules in `REVIEWOWNERS`;
+[the review process](docs/review-process.md) describes it.
+
 The Docker Sandboxes kit (`.sandbox/`) installs the toolchain with `mise install --locked`, which needs
 `mise.lock` and the `.mise/` sidecar committed. Its network allowlist is in `.sandbox/README.md`.
 
