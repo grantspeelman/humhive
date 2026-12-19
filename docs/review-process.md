@@ -34,7 +34,7 @@ flowchart TD
     impl["An implementer sub-agent makes the change and commits it"] --> pick["rake review:reviewers lists the required reviewers"]
     pick --> spawn["The primary agent spawns them all in parallel, plus any it adds with a reason"]
     spawn --> wait["Wait for every report; decline any minor finding not worth fixing, with a reason"]
-    wait --> any{"Any finding not yet fixed or declined?"}
+    wait --> any{"Any blocking finding open, or minor finding not fixed or declined?"}
     any -- "no" --> done["Done: summary to the user"]
     any -- "yes" --> limit{"Blocking findings still open after round 3?"}
     limit -- "yes" --> ask["Stop and ask the user, with the open findings"]
@@ -45,13 +45,13 @@ flowchart TD
 
 1. **Implement.** A sub-agent makes the change and commits it, as `AGENTS.md` says. The primary agent never commits: it runs the Rake task, spawns the reviewers and weighs their findings.
 2. **Pick.** The primary agent runs `rake review:reviewers` and notes the commit this round reviews.
-3. **Review.** It spawns every listed reviewer at once, plus any it adds with a reason. A reviewer is never the sub-agent that implemented the change.
+3. **Review.** It spawns every listed reviewer at once, plus any it adds with a reason. A reviewer is never the sub-agent that implemented or fixed the change.
 4. **Gather.** It waits for every report of the round, then reads the verdicts and findings, and declines any minor finding not worth fixing, with a reason. If no finding is left to fix, the change is done.
 5. **Round limit.** Before each fix round: if blocking findings are still open after round 3, the primary agent stops and asks the user, with the open findings.
 6. **Fix.** A sub-agent fixes the findings left, blocking and minor, and commits its work.
-7. **Review the fix.** `rake "review:reviewers[<the commit the last round reviewed>]"` lists the reviewers for the fix's diff alone. Each one it lists reviews that diff, whether it passed before or not, and each reviewer with an open blocking finding re-checks it; the primary agent may add others with a reason. This is the next round, back at step 4.
+7. **Review the fix.** `rake "review:reviewers[<the commit the last round reviewed>]"` lists the reviewers for the fix's diff alone. Each one it lists reviews that diff, whether it passed before or not, and each reviewer with an open blocking finding re-checks it; the primary agent may add others with a reason. The primary agent notes the fix commit as the commit this round reviews. This is the next round, back at step 3.
 
-The change is done when every reviewer in the latest round passes, and each finding is fixed or declined.
+The change is done when every reviewer in the latest round passes, every blocking finding is fixed, and each minor finding is fixed or declined.
 
 ## What reviewers get and give
 
