@@ -1,8 +1,7 @@
 # The checks behind `rake go:cover` (rakelib/go.rake): the root Go module's
-# tests reach 100% of statements and 100% of branches (D7 in
-# plans/first-workflow-skeleton.md), in the normal build and in the
-# end-to-end test build (`-tags e2e`, D29), whose tagged files only count
-# there.
+# tests reach 100% of statements and 100% of branches (ADR 0016), in the
+# normal build and in the end-to-end test build (`-tags e2e`, D29), whose
+# tagged files only count there.
 #
 # Statements: one `go test -coverpkg=<measured packages> ./...` run per
 # build, so a package's code counts when any package's tests reach it, the

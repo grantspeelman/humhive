@@ -1,6 +1,5 @@
 // Package storepage holds the store page, the Flutter web build from
-// frontend/, embedded into the humhive binary (D27 in
-// plans/first-workflow-skeleton.md).
+// frontend/, embedded into the humhive binary (ADR 0017).
 //
 // The build goes in dist/, which `rake page:build` fills (`rake build`
 // builds the page and then bin/humhive, the binary to run). Git tracks only

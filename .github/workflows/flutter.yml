@@ -73,7 +73,7 @@ jobs:
       # The page only ships as a web build, and the tests run on the Dart VM,
       # so code that only breaks when compiled for the web would pass the
       # steps above. rake page:build builds it as the store embeds it, with
-      # CanvasKit bundled (D28), and checks the build doesn't use the CDN.
+      # CanvasKit bundled (ADR 0020), and checks the build doesn't use the CDN.
       # The output isn't kept.
       - name: Build for the web
         run: rake page:build

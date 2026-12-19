@@ -17,7 +17,7 @@ import (
 
 // Link is the resolver for the link field.
 func (r *appResolver) Link(ctx context.Context, obj *core.App) (*string, error) {
-	// Until the store has joined the tailnet there's no link (D13).
+	// Until the store has joined the tailnet there's no link (ADR 0013).
 	return orNull(r.service.Link(obj.Slug)), nil
 }
 

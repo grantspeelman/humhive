@@ -1,14 +1,15 @@
 // Package tailnet is the real adapter for core.Tailnet: the store joins the
-// owner's tailnet as one node, named humhive, through tsnet (D3), and serves
-// the store's handler there over HTTPS on port 443 with the node's ts.net
-// certificate. Its tests run it against Tailscale's test control server.
+// owner's tailnet as one node, named humhive, through tsnet (ADR 0013), and
+// serves the store's handler there over HTTPS on port 443 with the node's
+// ts.net certificate. Its tests run it against Tailscale's test control
+// server.
 //
 // Certificates come from an injected source rather than tsnet's ListenTLS,
 // so tests can serve with their own certificate and never reach Let's
 // Encrypt (docs/spike-findings.md, tsnet spike).
 //
-// Tailscale's log upload to log.tailscale.com is turned off (D26): Humhive
-// is a private home for the owner's apps.
+// Tailscale's log upload to log.tailscale.com is turned off (ADR 0019):
+// Humhive is a private home for the owner's apps.
 package tailnet
 
 import (
@@ -32,7 +33,7 @@ import (
 )
 
 // Hostname is the store's machine name on the tailnet, the first label of
-// its ts.net name (D3).
+// its ts.net name (ADR 0013).
 const Hostname = "humhive"
 
 // ErrNoCertificates is returned by Serve when the tailnet can't give the

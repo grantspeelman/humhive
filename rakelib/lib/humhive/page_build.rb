@@ -1,7 +1,6 @@
 # The work behind `rake page:build` (rakelib/page.rake): builds the Flutter
 # store page (frontend/) for the web and puts the build where `go build`
-# embeds it, internal/storepage/dist/ (D27 in
-# plans/first-workflow-skeleton.md).
+# embeds it, internal/storepage/dist/ (ADR 0017).
 #
 # The build is JavaScript (dart2js) on CanvasKit only, and ships one
 # CanvasKit, the full one (canvaskit/canvaskit.{js,wasm}), which
@@ -11,8 +10,8 @@
 # Flutter's stub flutter_service_worker.js: the page adds about 11 MB to
 # the binary, not 33.
 #
-# It bundles its web resources with --no-web-resources-cdn, so the page
-# never loads anything from Google's CDN (D28). The checks below fail a build
+# It bundles its web resources with --no-web-resources-cdn, so the page never
+# loads anything from Google's CDN (ADR 0020). The checks below fail a build
 # that would: one whose flutter_bootstrap.js doesn't load CanvasKit locally,
 # builds anything but dart2js on CanvasKit, registers a service worker,
 # doesn't choose the full CanvasKit, or leaves fallback fonts on
