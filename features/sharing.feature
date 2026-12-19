@@ -1,0 +1,47 @@
+Feature: Apps are just for me until I share them with the family
+  So that my family can use the apps I share and nothing else,
+  I want each app to be Just me or Family, and Just me by default.
+
+  Background:
+    Given the store was joined to the tailnet by "Gman"
+
+  # "Every protection is on by default; a new app is Just me until its owner shares it"
+  @heard @pending @s3
+  Scenario: A new app is just for me
+    Given I am signed in as "Sam"
+    When I add an app titled "Budget"
+    Then "Budget" is shared with "Just me"
+
+  # "an app the caller can't open gets a plain "not shared with you" page"
+  @heard @pending @s3
+  Scenario: Someone else can't open an app that's just for its owner
+    Given "Gman" has added an app titled "Budget"
+    And I am signed in as "Sam"
+    When I open "Budget"
+    Then I'm told it's not shared with me
+    And "Budget" isn't listed in my apps
+
+  @heard @pending @s3
+  Scenario: Sharing my app with the family lets them open it
+    Given I am signed in as "Gman"
+    And I have added an app titled "Chores"
+    When I share "Chores" with "Family"
+    Then "Chores" is shared with "Family"
+    And "Sam" can open "Chores"
+
+  # "The store refuses to serve a Just me app to anyone but its owner and the admin"
+  @heard @pending @s3
+  Scenario: The admin can open an app that's just for its owner
+    Given "Sam" has added an app titled "Budget"
+    And I am signed in as "Gman"
+    When I open "Budget"
+    Then it shows "Budget"
+
+  @heard @pending @s3
+  Scenario: Someone else can't change who my app is shared with
+    Given "Gman" has added an app titled "Chores"
+    And "Gman" has shared "Chores" with "Family"
+    And I am signed in as "Sam"
+    When I try to share "Chores" with "Just me"
+    Then I'm told "that app isn't yours; only its owner or the admin can change it"
+    And "Chores" is shared with "Family"
