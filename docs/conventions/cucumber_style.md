@@ -34,12 +34,11 @@ Feature: Add an app
 
 - `@pending` marks a scenario that's written but not built; godog skips it (`Tags: "~@pending"` in `features/features_test.go`).
 - `@sN` names the plan slice that builds it; that slice removes `@pending` and defines the steps. `@sN` stays after `@pending` goes, as a record of which slice built the scenario.
-- `@heard` means the user made the decision, with a `# "quote"` above the scenario; `@assumed` means it was inferred.
+- `@heard` means the user made the decision; `@assumed` means it was inferred. The decision's source is recorded in the plan or discovery doc, not in the feature file.
 
-Tags go on the line above `Scenario:`, after the quote comment:
+Tags go on the line above `Scenario:`:
 
 ```gherkin
-  # "The admin can do all of that on any app"
   @heard @pending @s2
   Scenario: The admin can update anyone's app
 ```

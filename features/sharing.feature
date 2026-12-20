@@ -5,7 +5,6 @@ Feature: Apps are just for me until I share them with the family
   Background:
     Given the store was joined to the tailnet by "Gman"
 
-  # "Every protection is on by default; a new app is Just me until its owner shares it"
   @heard @pending @s3
   Scenario: A new app is just for me
     Given I am signed in as "Sam"
@@ -13,7 +12,6 @@ Feature: Apps are just for me until I share them with the family
     Then "Budget" is shared with "Just me"
     And I can open "Budget"
 
-  # "an app the caller can't open gets a plain "not shared with you" page"
   @heard @pending @s3
   Scenario: Someone else can't open an app that's just for its owner
     Given "Gman" has added an app titled "Budget"
@@ -31,7 +29,6 @@ Feature: Apps are just for me until I share them with the family
     And "Sam" can open "Chores"
     And "Chores" is listed in "Sam"'s apps
 
-  # "Yes, show the owner"
   @heard @pending @s3
   Scenario: A family app shows who owns it
     Given "Gman" has added an app titled "Chores"
@@ -40,7 +37,6 @@ Feature: Apps are just for me until I share them with the family
     When I look at my apps
     Then "Chores" is listed in my apps as "Chores, by Gman"
 
-  # "The store refuses to serve a Just me app to anyone but its owner and the admin"
   @heard @pending @s3
   Scenario: The admin can open an app that's just for its owner
     Given "Sam" has added an app titled "Budget"
@@ -49,8 +45,6 @@ Feature: Apps are just for me until I share them with the family
     Then I see "Budget"
     And "Budget" is listed in my apps
 
-  # "only they can update it, remove it or change its sharing"
-  # "Keep the proposal": the owner confirmed this refusal wording
   @heard @pending @s3
   Scenario: Someone else can't change who my app is shared with
     Given "Gman" has added an app titled "Chores"
@@ -60,7 +54,6 @@ Feature: Apps are just for me until I share them with the family
     Then I'm told "that app isn't yours; only its owner or the admin can change it"
     And "Chores" is shared with "Family"
 
-  # "The admin can do all of that on any app"
   @heard @pending @s3
   Scenario: The admin can change who any app is shared with
     Given "Sam" has added an app titled "Chores"

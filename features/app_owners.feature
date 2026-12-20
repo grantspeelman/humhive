@@ -5,7 +5,6 @@ Feature: Only an app's owner can change it
   Background:
     Given the store was joined to the tailnet by "Gman"
 
-  # "The person who deployed it owns it; only they can update it, remove it or change its sharing"
   @heard @pending @s2
   Scenario: An app I add belongs to me
     Given I am signed in as "Sam"
@@ -26,8 +25,6 @@ Feature: Only an app's owner can change it
     When I remove the app with the slug "todo-list"
     Then "Todo list" isn't listed in my apps
 
-  # "only they can update it, remove it or change its sharing"
-  # "Keep the proposal": the owner confirmed this refusal wording
   @heard @pending @s2
   Scenario: Someone else can't update my app
     Given "Gman" has added an app titled "Todo list"
@@ -36,8 +33,6 @@ Feature: Only an app's owner can change it
     Then I'm told "that app isn't yours; only its owner or the admin can change it"
     And "Todo list" is unchanged
 
-  # "only they can update it, remove it or change its sharing"
-  # "Keep the proposal": the owner confirmed this refusal wording
   @heard @pending @s2
   Scenario: Someone else can't remove my app
     Given "Gman" has added an app titled "Todo list"
@@ -46,7 +41,6 @@ Feature: Only an app's owner can change it
     Then I'm told "that app isn't yours; only its owner or the admin can change it"
     And "Todo list" is unchanged
 
-  # "The admin can do all of that on any app"
   @heard @pending @s2
   Scenario: The admin can update anyone's app
     Given "Sam" has added an app titled "Todo list"
@@ -61,7 +55,6 @@ Feature: Only an app's owner can change it
     When I remove the app with the slug "todo-list"
     Then "Todo list" isn't listed in my apps
 
-  # "records an owner for every app (existing apps go to the admin)"
   @heard @pending @s1
   Scenario: Apps added before the store knew who was calling belong to the admin
     Given an app titled "Todo list" was added before apps had owners
