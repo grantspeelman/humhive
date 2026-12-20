@@ -31,8 +31,8 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **Input.** Uploaded app files, GraphQL arguments, slugs and names that end up in paths, hosts, headers or HTML, file paths and command arguments. No command built as a shell string from input; no path that can escape its directory.
 - **Secrets.** No keys, tokens or credentials in code, tests, docs, logs or error messages.
 - **Workflows** (`.github/workflows/`). Least `permissions:`, set per job; every action pinned by its full commit SHA with a version comment; `persist-credentials: false` on checkout; no untrusted input (`github.event` titles, bodies, branch names) inside a `run:` script; no `pull_request_target` or secrets where a fork's code runs.
-- **Tooling that runs on developers' machines.** Rake tasks, `lefthook.yml`, `.sandbox/` and `.claude/hooks/`: downloads pinned and checked against a checksum, nothing piped from the network into a shell without a pin, nothing that widens the sandbox's network or mounts.
-- **Agent instructions.** `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `docs/review-process.md`, `internal/install/skill/SKILL.md` and MCP tool descriptions: could untrusted text steer an agent, does a change widen an agent's tools or permissions (`.claude/settings.json`, an agent's `tools:`), or weaken a review?
+- **Tooling that runs on developers' machines.** Rake tasks, `lefthook.yml`, `.sandbox/`, `.claude/hooks/` and `.cursor/` environment scripts: downloads pinned and checked against a checksum, nothing piped from the network into a shell without a pin, nothing that widens the sandbox's network or mounts.
+- **Agent instructions.** `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `docs/review-process.md`, `internal/install/skill/SKILL.md` and MCP tool descriptions: could untrusted text steer an agent, does a change widen an agent's tools or permissions (`.claude/settings.json`, an agent's `tools:`), or weaken a review?
 - **The malicious samples.** Tests that load `testdata/malicious/` must still prove its attempts are blocked.
 - New dependencies that run code at install or build time: note them; `dependency-reviewer` covers the rest.
 

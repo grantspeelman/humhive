@@ -17,7 +17,7 @@ Each reviewer is defined in `.claude/agents/`, with what it checks and how it re
 | `documentation-reviewer` | Docs accurate against the code, kept in step, linked, following `docs/conventions/` |
 | `dependency-reviewer` | Each new or updated dependency: needed, maintained, licence, what upstream changed, pinned |
 | `architecture-reviewer` | Hexagonal layout, one GraphQL API, the [ADRs](adr/README.md), and whether the change needs a new one |
-| `agent-experience-reviewer` | What AI agents meet: the MCP tools and their replies, what the installed skill tells Claude, and agent instructions: `AGENTS.md`, `REVIEWOWNERS`, `docs/conventions/` and everything in `.claude/` except `agents/` and `skills/` |
+| `agent-experience-reviewer` | What AI agents meet: the MCP tools and their replies, what the installed skill tells Claude, and agent instructions: `AGENTS.md`, `REVIEWOWNERS`, `docs/conventions/`, everything in `.claude/` except `agents/` and `skills/`, and the Grok Build environment files in `.cursor/` |
 | `skill-and-agent-reviewer` | How skill files (SKILL.md, `.claude/skills/`) and subagent definitions in `.claude/agents/` (the reviewers themselves) are written, against Anthropic's [Agent Skills best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) |
 
 CI workflows, Rake tasks, lefthook and the sandbox kit are covered by the code and security reviewers.

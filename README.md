@@ -95,6 +95,7 @@ mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
+Grok Build cloud sessions install the toolchain from `.cursor/environment.json`.
 The first run downloads agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`

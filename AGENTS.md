@@ -12,3 +12,11 @@ Humhive is a private, safe home for the apps people build with AI. A first runni
 - Record architecture decisions that pass the checks in [`docs/adr/README.md`](docs/adr/README.md) as ADRs in `docs/adr/`, following `docs/conventions/adr.md`.
 - Make use of open source: before writing our own implementation of something, research well-known open-source tools or libraries that already do it and suggest them first; build our own only when none fits.
 - Write project tooling scripts (checks, git hooks, CI steps, dev helpers) as Ruby Rake tasks (`rakelib/*.rake`, listed by `rake -T`), with the logic in classes under `rakelib/lib/humhive/` and minitest specs for them in `rakelib/test/` (`rake test`). A git hook or CI step that just runs one tool, like `gofmt` or `go vet` in `lefthook.yml`, can call it directly. Use bash only for bootstrap steps that run before mise has installed Ruby, and for host-side scripts like `.sandbox/start.sh`. This doesn't cover throwaway code written for a spike.
+
+## Grok Build cloud instructions
+
+Grok Build cloud agents get the toolchain from `.cursor/environment.json`: `baseInstall` installs mise, and `install` runs `mise install --locked` plus the test dependencies. `.claude/hooks/session-start.sh` is for Claude Code cloud sessions, not Grok Build.
+
+If `rake`, tests or builds pick the wrong tool because PATH is wrong, run them through mise, for example `mise exec -- rake test`.
+
+Do not use `humhive install`, systemd or Tailscale as the way to develop this repo in the cloud VM.
