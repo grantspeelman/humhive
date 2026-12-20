@@ -1,5 +1,5 @@
 ---
-paths: ["features/**", "quality/**"]
+paths: ["features/**"]
 ---
 
 # Cucumber style
