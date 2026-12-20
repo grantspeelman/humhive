@@ -17,7 +17,7 @@ import (
 // the store serves it, each one moves into a file of its own next to the
 // page, __inline/<hex sha256 of its text>.js, and the page's
 // Content-Security-Policy allows scripts from the app's own origin only
-// (script-src 'self', with no hash sources; ADR 0030, which superseded ADR
+// (script-src 'self', with no hash sources; ADR 0031, which superseded ADR
 // 0009). Hash sources let a page load a script from anywhere: under CSP3 a
 // <script src> to any address is allowed when its integrity attribute names
 // one of the listed hashes, so an app could send its data out in the URL

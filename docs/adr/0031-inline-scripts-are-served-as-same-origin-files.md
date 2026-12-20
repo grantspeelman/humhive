@@ -1,4 +1,4 @@
-# 30. Inline scripts are served as same-origin files
+# 31. Inline scripts are served as same-origin files
 
 Date: 20 Dec 2026
 

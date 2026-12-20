@@ -4,7 +4,7 @@ Date: 9 Dec 2026
 
 ## Status
 
-Superseded by [0030](0030-inline-scripts-are-served-as-same-origin-files.md)
+Superseded by [0031](0031-inline-scripts-are-served-as-same-origin-files.md)
 
 ## Context
 

@@ -328,7 +328,7 @@ These are now tracked in the [roadmap](../ROADMAP.md).
   - different names for the wrapper and the frame.
 - **Security layers:**
   - each app on its own origins ([step 6](../docs/architecture.md#the-original-target-drop-an-html-file): per-app names, and how they're authorised);
-  - the CSP with inline-script hashes (built in the family plan's S6, with inline scripts as same-origin files, [ADR 0030](../docs/adr/0030-inline-scripts-are-served-as-same-origin-files.md));
+  - the CSP with inline-script hashes (built in the family plan's S6, with inline scripts as same-origin files, [ADR 0031](../docs/adr/0031-inline-scripts-are-served-as-same-origin-files.md));
   - the sandboxed frame and wrapper (setup b);
   - the dependency allowlist and vendoring;
   - the upload checks (WebRTC, resource hints, cookies);

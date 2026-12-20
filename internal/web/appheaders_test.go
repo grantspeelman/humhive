@@ -12,7 +12,7 @@ import (
 const (
 	lockedCSP = "default-src 'none'; frame-ancestors 'none'"
 	// The app page's CSP, the same for every app: scripts only from its own
-	// origin, with no hash sources (ADR 0030).
+	// origin, with no hash sources (ADR 0031).
 	documentCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
 		"worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; " +

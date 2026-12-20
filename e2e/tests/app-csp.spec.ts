@@ -10,7 +10,7 @@
 //
 // The page's inline scripts are moved into files on the app's own origin as
 // the store serves it, and its CSP is script-src 'self' with no hash
-// sources (ADR 0030): with a hash source, a <script src> to anywhere whose
+// sources (ADR 0031): with a hash source, a <script src> to anywhere whose
 // integrity names that hash is allowed, and its request leaves even when the
 // bytes don't match.
 import { test, expect, type Page } from '@playwright/test';

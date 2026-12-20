@@ -41,7 +41,7 @@ var appHeaderChecklist = []struct{ name, value string }{
 const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 
 // appDocumentCSP is the Content-Security-Policy of every app's page
-// (docs/spike-findings.md, "App document headers"; ADR 0030): its own
+// (docs/spike-findings.md, "App document headers"; ADR 0031): its own
 // origin's scripts, styles, images, fonts and manifest, inline styles,
 // data: and blob: images, and requests to its own origin; nothing else: no
 // outside scripts or requests, no forms sent anywhere, no <base>, plugins,

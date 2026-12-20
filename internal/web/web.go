@@ -8,7 +8,7 @@
 // only its own origin, and headers against sniffing, framing, referrers and
 // openers. As the store serves a page it moves the page's inline scripts
 // into files of their own, at /apps/<slug>/__inline/<hash>.js
-// (inlinescripts.go; ADR 0030).
+// (inlinescripts.go; ADR 0031).
 //
 // Every request needs a caller the store can tell (core.CallerOf): the
 // listener it arrived on puts one in its context. Loopback does that for the
