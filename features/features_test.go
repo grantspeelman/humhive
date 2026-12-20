@@ -146,6 +146,11 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Given(`^I am signed in as "([^"]*)"$`, s.signIn)
 	sc.Given(`^I am on the tailnet from a device Tailscale can't place$`, func() { s.from = unknownAddress })
 	sc.Given(`^I am on the tailnet from a tagged device with no login$`, func() {
+		// In the fake a tagged device is a peer with an empty core.Person,
+		// which the fake treats like an unknown address, so this example
+		// proves the store's behaviour, not that the real adapter rejects
+		// tagged nodes. That is proved in internal/tailnet's WhoIs tests
+		// against the test control server (e.g. TestCallersAreWhoWhoIsSays).
 		s.from = taggedAddress
 		s.tailnet.AddPeer(s.from, core.Person{})
 	})
