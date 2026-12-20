@@ -111,8 +111,10 @@ test('an app goes through the whole loop: deployed, listed, opened, updated and 
   const todo = await deploy(request, `<!doctype html><title>Todo before ${browser}</title><h1>Before</h1>`);
   expect(todo.link).toBe(`${origin}/apps/${todo.slug}/`);
 
-  // The store page lists both apps.
+  // The store page lists both apps, and shows who you're signed in as: on
+  // the e2e build's local tailnet everyone is its owner, Gman.
   await page.goto(storePage());
+  await expect(page.getByText('Signed in as Gman', { exact: true })).toBeVisible({ timeout: 30_000 });
   const link = page.getByRole('link', { name: `Open ${todo.name}`, exact: true });
   await expect(link).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('link', { name: `Open ${kept.name}`, exact: true })).toBeVisible();

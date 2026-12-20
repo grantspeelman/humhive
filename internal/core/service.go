@@ -19,16 +19,22 @@ func NewService(store Store, clock Clock, ids IDs, tailnet Tailnet) *Service {
 	return &Service{store: store, clock: clock, ids: ids, tailnet: tailnet}
 }
 
-// Deploy adds a new app from its HTML. The name is the HTML's <title>
-// (ErrNoTitle without one) and the slug comes from the name, made unique
-// with a -2, -3, ... suffix. The HTML is stored as uploaded; Page adds the
-// Home Screen tags when it's served (D4).
+// Deploy adds a new app from its HTML, owned by the caller in ctx (a
+// caller on the laptop deploys as the admin); a caller the store can't tell
+// gets ErrUnidentified. The name is the HTML's <title> (ErrNoTitle without
+// one) and the slug comes from the name, made unique with a -2, -3, ...
+// suffix. The HTML is stored as uploaded; Page adds the Home Screen tags
+// when it's served (D4).
 func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
+	owner, err := s.owner(ctx)
+	if err != nil {
+		return App{}, err
+	}
 	name := title(doc)
 	if name == "" {
 		return App{}, ErrNoTitle
 	}
-	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now()}
+	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now(), Owner: owner}
 	base := slugify(name)
 	for n := 1; ; n++ {
 		app.Slug = candidate(base, n)

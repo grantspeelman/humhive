@@ -23,6 +23,14 @@ type Store interface {
 	// Remove deletes the app with the slug and every version kept of it
 	// (D32), and returns it without its HTML, or ErrNotFound.
 	Remove(ctx context.Context, slug string) (App, error)
+	// Admin returns the store's admin: the login that first joined the
+	// store to the tailnet, or an empty Person until one has (D9).
+	Admin(ctx context.Context) (Person, error)
+	// RecordAdmin records p as the admin unless there already is one (the
+	// admin never changes), then gives every app without an owner to the
+	// admin, in one step. An empty p records no one. It returns the admin
+	// as recorded.
+	RecordAdmin(ctx context.Context, p Person) (Person, error)
 }
 
 // Clock tells the time. The real one is internal/system; the fake is
@@ -51,3 +59,11 @@ type Tailnet interface {
 	// joined, or is still starting).
 	LoginLink() string
 }
+
+// Who is calling (the identity port) comes with each request instead of
+// through a method: the adapter that takes the request puts the Caller in
+// its context with WithCaller. The loopback listener's is internal/web's
+// Loopback; on the tailnet it's the node, through Tailscale's WhoIs
+// (internal/tailnet), and the fakes' (internal/fake) in tests. The node also
+// reports who it joined the tailnet as, each time it comes up, through
+// Service.Joined.

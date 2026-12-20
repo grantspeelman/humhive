@@ -1,11 +1,19 @@
 # Humhive's API: the one contract for every client (the MCP server, the
 # store page). gqlgen generates the Go side from this file (see gqlgen.yml);
 # run `go generate ./...` after changing it.
+#
+# The store answers only callers it can tell apart: someone on the store's
+# laptop (who is the admin), or someone on the tailnet whose Tailscale login
+# it gets from WhoIs. Anyone else (WhoIs failed, or a tagged device that
+# belongs to no login) gets only the error "the store can't tell who you
+# are", for every query and mutation.
 
 "A file sent with the GraphQL multipart request spec."
 scalar Upload
 
 type Query {
+  "Who is calling, and whether they're the store's admin."
+  me: Me!
   "Every app in the store, oldest first."
   apps: [App!]!
   """
@@ -51,6 +59,43 @@ type App {
   joined the tailnet (its owner hasn't logged in to Tailscale yet).
   """
   link: String
+  """
+  Who added the app, with the name they had then. Apps added on the store's
+  laptop are the admin's. Apps added there before the store joined the
+  tailnet, and apps from before apps had owners, go to the admin when the
+  store joins; until then, this is null.
+  """
+  owner: Person
+}
+
+"Who is calling the store."
+type Me {
+  """
+  Their Tailscale login, like sam@example.com. On the store's laptop, the
+  admin's. Null on the store's laptop before the store has joined the tailnet:
+  there's no admin login yet.
+  """
+  login: String
+  """
+  The name to show for them: their Tailscale display name, or their login when
+  they have none. On the store's laptop before the store has joined the
+  tailnet, "the laptop's owner" (login is null then; the store page says
+  "You're the laptop's owner").
+  """
+  name: String!
+  """
+  Whether they're the store's admin: on the store's laptop, or signed in to
+  Tailscale as the login that first joined the store to the tailnet.
+  """
+  admin: Boolean!
+}
+
+"Someone on the owner's tailnet."
+type Person {
+  "Their Tailscale login, like sam@example.com."
+  login: String!
+  "The name to show for them: their Tailscale display name, or their login."
+  name: String!
 }
 
 """

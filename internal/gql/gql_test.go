@@ -42,10 +42,17 @@ type response struct {
 	} `json:"errors"`
 }
 
+// do sends r as someone on the store's laptop, who is the admin.
 func do(t *testing.T, h http.Handler, r *http.Request) response {
 	t.Helper()
+	return doAs(t, h, r, core.Caller{Loopback: true})
+}
+
+// doAs sends r as the caller.
+func doAs(t *testing.T, h http.Handler, r *http.Request, c core.Caller) response {
+	t.Helper()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	h.ServeHTTP(w, r.WithContext(core.WithCaller(r.Context(), c)))
 	var resp response
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("response %d %q isn't JSON: %v", w.Code, w.Body, err)
@@ -259,3 +266,64 @@ func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
 }
 
 var _ io.ReadSeeker = failingReader{}
+
+func TestMe(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	ask := func(c core.Caller) string {
+		t.Helper()
+		resp := doAs(t, h, query(`{ me { login name admin } }`), c)
+		if len(resp.Errors) > 0 {
+			t.Fatalf("errors = %+v", resp.Errors)
+		}
+		return string(resp.Data)
+	}
+	gman := core.Person{Login: "gman@example.com", Name: "Gman"}
+
+	// Before the store has joined, the laptop's caller has no login.
+	if got, want := ask(core.Caller{Loopback: true}), `{"me":{"login":null,"name":"the laptop's owner","admin":true}}`; got != want {
+		t.Errorf("on the laptop before the join: %s, want %s", got, want)
+	}
+	if err := service.Joined(t.Context(), gman); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ask(core.Caller{Loopback: true}), `{"me":{"login":"gman@example.com","name":"Gman","admin":true}}`; got != want {
+		t.Errorf("on the laptop: %s, want %s", got, want)
+	}
+	if got, want := ask(core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}),
+		`{"me":{"login":"sam@example.com","name":"Sam","admin":false}}`; got != want {
+		t.Errorf("Sam: %s, want %s", got, want)
+	}
+}
+
+func TestMeTellsACallerItCantTellNothing(t *testing.T) {
+	h := NewHandler(newService(t))
+
+	resp := doAs(t, h, query(`{ me { name admin } }`), core.Caller{})
+
+	if string(resp.Data) != "null" || len(resp.Errors) != 1 || resp.Errors[0].Message != "the store can't tell who you are" {
+		t.Errorf("me = %s %+v, want only the error", resp.Data, resp.Errors)
+	}
+}
+
+func TestAppsShowTheirOwner(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	// Added on the laptop before the store joined: no owner yet.
+	do(t, h, upload(t, "<title>Todo list</title>"))
+	if resp := do(t, h, query(`{ apps { owner { name } } }`)); string(resp.Data) != `{"apps":[{"owner":null}]}` {
+		t.Errorf("apps before the join = %s %+v, want no owner", resp.Data, resp.Errors)
+	}
+
+	if err := service.Joined(t.Context(), core.Person{Login: "gman@example.com", Name: "Gman"}); err != nil {
+		t.Fatal(err)
+	}
+	doAs(t, h, upload(t, "<title>Chores</title>"), core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}})
+
+	resp := do(t, h, query(`{ apps { name owner { login name } } }`))
+	want := `{"apps":[{"name":"Todo list","owner":{"login":"gman@example.com","name":"Gman"}},` +
+		`{"name":"Chores","owner":{"login":"sam@example.com","name":"Sam"}}]}`
+	if string(resp.Data) != want {
+		t.Errorf("apps = %s %+v, want %s", resp.Data, resp.Errors, want)
+	}
+}

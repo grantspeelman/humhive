@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"image/png"
@@ -15,6 +16,20 @@ import (
 )
 
 var now = time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+
+// deploy adds an app from doc, deployed on the store's laptop.
+func deploy(t *testing.T, service *core.Service, doc string) {
+	t.Helper()
+	if _, err := service.Deploy(onLaptop(t), []byte(doc)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// onLaptop is the test's context with a caller on the store's laptop (the
+// loopback listener), who deploys as the admin.
+func onLaptop(t *testing.T) context.Context {
+	return core.WithCaller(t.Context(), core.Caller{Loopback: true})
+}
 
 // newService returns a Service over an empty in-memory store, and the store.
 func newService(t *testing.T) (*core.Service, *sqlite.Store) {
@@ -31,7 +46,7 @@ func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 	service, _ := newService(t)
 	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
 
-	app, err := service.Deploy(t.Context(), doc)
+	app, err := service.Deploy(onLaptop(t), doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +66,7 @@ func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	service, _ := newService(t)
 	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
-	if _, err := service.Deploy(t.Context(), doc); err != nil {
+	if _, err := service.Deploy(onLaptop(t), doc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,7 +93,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 
 func TestDeployAddsASuffixForATakenSlug(t *testing.T) {
 	service, _ := newService(t)
-	ctx := t.Context()
+	ctx := onLaptop(t)
 
 	var slugs []string
 	for _, doc := range []string{
@@ -106,7 +121,7 @@ func TestDeployWithoutATitleAsksForOne(t *testing.T) {
 	service, _ := newService(t)
 
 	for _, doc := range []string{"<h1>No title</h1>", "<title> </title>"} {
-		_, err := service.Deploy(t.Context(), []byte(doc))
+		_, err := service.Deploy(onLaptop(t), []byte(doc))
 
 		if !errors.Is(err, core.ErrNoTitle) {
 			t.Errorf("Deploy(%q) error = %v, want ErrNoTitle", doc, err)
@@ -122,22 +137,24 @@ func TestDeployWithoutATitleAsksForOne(t *testing.T) {
 }
 
 func TestDeployReportsAStoreFailure(t *testing.T) {
-	service, store := newService(t)
-	store.Close()
+	// From the tailnet, the owner is the caller, so the first to fail is
+	// the add; on the laptop, it's reading the admin.
+	for name, ctx := range map[string]context.Context{"tailnet": onTailnet(t, sam), "laptop": onLaptop(t)} {
+		service, store := newService(t)
+		store.Close()
 
-	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+		_, err := service.Deploy(ctx, []byte("<title>Todo</title>"))
 
-	if err == nil || errors.Is(err, core.ErrSlugTaken) {
-		t.Errorf("Deploy() on a closed store: error = %v, want the store's error", err)
+		if err == nil || errors.Is(err, core.ErrSlugTaken) {
+			t.Errorf("Deploy() %s on a closed store: error = %v, want the store's error", name, err)
+		}
 	}
 }
 
 func TestAppsListsOldestFirst(t *testing.T) {
 	service, _ := newService(t)
 	for _, doc := range []string{"<title>B</title>", "<title>A</title>"} {
-		if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
-			t.Fatal(err)
-		}
+		deploy(t, service, doc)
 	}
 
 	apps, err := service.Apps(t.Context())
@@ -162,9 +179,7 @@ func TestAppIsNotFoundForAnUnknownSlug(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Monthly Budget Tracker</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Monthly Budget Tracker</title>")
 
 	b, err := service.Manifest(t.Context(), "monthly-budget-tracker")
 	if err != nil {
@@ -202,9 +217,7 @@ func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
 
 func TestIcon(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 
 	for _, size := range []int{192, 512} {
 		b, err := service.Icon(t.Context(), "todo", size)
@@ -262,9 +275,7 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 
 func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 	doc := []byte("<title>Shopping list</title><p>new")
 
 	app, err := service.Update(t.Context(), "todo", doc)
@@ -303,9 +314,7 @@ func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
 
 func TestUpdateWithoutATitleAsksForOne(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 
 	_, err := service.Update(t.Context(), "todo", []byte("<h1>No title</h1>"))
 
@@ -331,9 +340,7 @@ func TestUpdateReportsAStoreFailure(t *testing.T) {
 func TestRemoveTakesTheAppAway(t *testing.T) {
 	service, _ := newService(t)
 	for _, doc := range []string{"<title>Todo</title>", "<title>Notes</title>"} {
-		if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
-			t.Fatal(err)
-		}
+		deploy(t, service, doc)
 	}
 
 	app, err := service.Remove(t.Context(), "todo")

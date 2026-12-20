@@ -8,6 +8,15 @@
 // so tests can serve with their own certificate and never reach Let's
 // Encrypt (docs/spike-findings.md, tsnet spike).
 //
+// Each request on the tailnet gets its caller from Tailscale's WhoIs on the
+// connection's tailnet address (ADR 0024): the login signed in on the
+// device it came from. A request WhoIs can't tell (it fails, or the device
+// is tagged and belongs to no login) gets no caller, and the store turns it
+// away. The Host header plays no part, so a peer naming localhost is still
+// only who WhoIs says. Each time the node comes up, Serve reports the login
+// it joined as (none once it's tagged), so the store records its admin at
+// the first join (D9).
+//
 // Tailscale's log upload to log.tailscale.com is turned off (ADR 0019):
 // Humhive is a private home for the owner's apps.
 package tailnet
@@ -24,7 +33,9 @@ import (
 	"time"
 
 	"tailscale.com/client/local"
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
@@ -53,12 +64,23 @@ type certificates interface {
 
 var _ certificates = (*local.Client)(nil)
 
+// whoIs tells who is on the device at a tailnet address. The real one is
+// the node's LocalClient; tests use their own too.
+type whoIs interface {
+	WhoIs(ctx context.Context, remoteAddr string) (*apitype.WhoIsResponse, error)
+}
+
+var _ whoIs = (*local.Client)(nil)
+
 // Node is the store's node on the tailnet.
 type Node struct {
 	server *tsnet.Server
 	// certs gives the HTTPS certificate; nil means the node's own, from
 	// Tailscale (its LocalClient).
 	certs certificates
+	// who tells who is calling; nil means the node's own WhoIs (its
+	// LocalClient).
+	who whoIs
 	// out gets the messages for the owner, like the login link.
 	out io.Writer
 
@@ -133,12 +155,15 @@ func (n *Node) setDomain(domain string) {
 }
 
 // Serve joins the tailnet and serves handler there, over HTTPS on port 443,
-// until ctx ends. It says on out that it's joining, and where the store page
-// is once it has. Until the owner has logged in to Tailscale it waits, and
-// shows them the login link on out and through LoginLink. It always returns
-// an error: ctx's once ctx ends, or why it couldn't join or stopped serving.
-// It closes the node when it returns.
-func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
+// until ctx ends, with each request's caller set from WhoIs. It says on out
+// that it's joining, and where the store page is once it has. Until the
+// owner has logged in to Tailscale it waits, and shows them the login link
+// on out and through LoginLink. Once joined, and before it listens, it
+// reports the login the node joined as to joined (an empty Person for a
+// tagged node), and stops if that fails. It always returns an error: ctx's
+// once ctx ends, or why it couldn't join or stopped serving. It closes the
+// node when it returns.
+func (n *Node) Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error {
 	defer n.server.Close()
 	fmt.Fprintf(n.out, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", n.server.Hostname, n.server.Dir)
 	// LocalClient starts the node, so a failure to start shows up here (and
@@ -150,6 +175,10 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	certs := n.certs
 	if certs == nil {
 		certs = lc
+	}
+	who := n.who
+	if who == nil {
+		who = lc
 	}
 
 	watching, stopWatching := context.WithCancel(ctx)
@@ -168,6 +197,9 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 	if err != nil {
 		return fmt.Errorf("join the tailnet: %w", err)
 	}
+	if err := joined(ctx, owner(status)); err != nil {
+		return fmt.Errorf("record who joined the store: %w", err)
+	}
 	// ListenTLS would check this; with an injected certificate function the
 	// check is the node's own.
 	if len(status.CertDomains) == 0 {
@@ -180,7 +212,7 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler) error {
 		return fmt.Errorf("listen on the tailnet: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           handler,
+		Handler:           identify(who, handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          log.New(n.out, "humhive: on the tailnet: ", 0),
 	}
@@ -246,4 +278,38 @@ func (n *Node) fetchCertificate(ctx context.Context, certs certificates, domain 
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintf(n.out, "humhive: couldn't get the HTTPS certificate for %s yet (%v); it's tried again on the first visit\n", domain, err)
 	}
+}
+
+// owner returns who the node joined the tailnet as, from its status once
+// it's up: the login that owns it, or an empty Person for a tagged node,
+// which belongs to no login.
+func owner(status *ipnstate.Status) core.Person {
+	self := status.Self
+	if self == nil || (self.Tags != nil && self.Tags.Len() > 0) {
+		return core.Person{}
+	}
+	user := status.User[self.UserID]
+	return core.Person{Login: user.LoginName, Name: user.DisplayName}
+}
+
+// identify returns next with each request's caller set to who WhoIs says is
+// on the device at the request's tailnet address. A request WhoIs can't tell
+// gets no caller.
+func identify(who whoIs, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := person(who.WhoIs(r.Context(), r.RemoteAddr)); ok {
+			r = r.WithContext(core.WithCaller(r.Context(), core.Caller{Person: p}))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// person returns who a WhoIs answer names, or false when it names no one:
+// WhoIs failed, or the device is tagged (Tailscale gives a tagged device a
+// placeholder profile, not a person), or it came without a login.
+func person(who *apitype.WhoIsResponse, err error) (core.Person, bool) {
+	if err != nil || who.Node == nil || who.Node.IsTagged() || who.UserProfile == nil || who.UserProfile.LoginName == "" {
+		return core.Person{}, false
+	}
+	return core.Person{Login: who.UserProfile.LoginName, Name: who.UserProfile.DisplayName}, true
 }

@@ -1,5 +1,8 @@
-// Package core is Humhive's domain: apps, how they are named and added. It
-// talks to the outside world only through the ports in ports.go.
+// Package core is Humhive's domain: apps, how they are named and added, and
+// who is calling (caller.go): the adapters that take requests put the
+// Caller in the request's context, and the core decides who that is and
+// whether they're the admin. It talks to the outside world only through the
+// ports in ports.go.
 package core
 
 import (
@@ -20,6 +23,11 @@ type App struct {
 	HTML []byte
 	// CreatedAt is when the app was first added. Updates keep it.
 	CreatedAt time.Time
+	// Owner is who deployed the app, with the name they had then. Apps
+	// from before apps had owners, and apps deployed on the laptop before
+	// the store joined the tailnet, have none until the admin is known,
+	// then go to the admin. Updates keep it.
+	Owner Person
 }
 
 // ErrNoTitle is returned for HTML without a <title>, or with an empty one.

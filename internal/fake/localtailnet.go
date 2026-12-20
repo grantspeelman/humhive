@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+
+	"github.com/grantspeelman/humhive/internal/core"
 )
 
 // LocalTailnet is the tailnet of the end-to-end test build (`go build -tags
@@ -32,6 +34,11 @@ import (
 // real one prints it, and through LoginLink), and joins only once something
 // has opened the page. Until then the store page is only on the `--listen`
 // address.
+//
+// It joins as Owner, and every caller on it, all on 127.0.0.1, is Owner
+// too: WhoIs finds Owner there. So in the e2e build Owner is the admin,
+// whether the browser comes in on the local tailnet or the loopback
+// listener.
 type LocalTailnet struct {
 	*Tailnet
 	out        io.Writer
@@ -42,17 +49,25 @@ type LocalTailnet struct {
 // tailnet wait for a login on a fake login page before it joins.
 const LoginEnv = "HUMHIVE_E2E_LOGIN"
 
+// Owner is who the local tailnet joins as, and who every caller on it is:
+// the e2e build's admin.
+var Owner = core.Person{Login: "gman@example.com", Name: "Gman"}
+
 // NewLocalTailnet returns a local tailnet that hasn't joined yet. It tells
 // the owner where it serves on out, as the real one does. getenv reads the
 // environment, for LoginEnv.
 func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
-	return &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1"}
+	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1"}
+	t.AddPeer("127.0.0.1", Owner)
+	return t
 }
 
 // Serve serves handler until ctx ends, then returns ctx's error. Like the
-// real one, it says how it joins, waits for the login if it needs one, then
-// joins, then says where the store page is.
-func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler) error {
+// real one, it says how it joins, waits for the login if it needs one,
+// reports that it joined as Owner to joined (failing with joined's error),
+// then joins, then says where the store page is. Each request's caller is
+// who WhoIs finds at its address (Identify).
+func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error {
 	fmt.Fprintln(t.out, "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale")
 	if t.needsLogin {
 		login, opened := loginPage()
@@ -69,12 +84,15 @@ func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler) error {
 		case <-opened:
 		}
 	}
-	srv := httptest.NewUnstartedServer(handler)
+	if err := joined(ctx, Owner); err != nil {
+		return fmt.Errorf("record who joined the store: %w", err)
+	}
+	srv := httptest.NewUnstartedServer(t.Identify(handler))
 	srv.Config.ErrorLog = log.New(withoutHandshakeErrors{t.out}, "humhive: on the local tailnet: ", 0)
 	srv.StartTLS()
 	defer srv.Close()
 	domain := strings.TrimPrefix(srv.URL, "https://")
-	t.Join(domain)
+	t.JoinAs(domain, Owner)
 	fmt.Fprintf(t.out, "humhive: on the local test tailnet; the store page is at https://%s/\n", domain)
 	<-ctx.Done()
 	return ctx.Err()

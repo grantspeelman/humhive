@@ -1,7 +1,18 @@
 // Package web is the store's HTTP side: the store page at / (the Flutter
 // web build, see internal/storepage), the GraphQL API at /graphql and the
-// apps at /apps/<slug>/ (with their web manifests and icons), behind two
-// guards against other web pages reaching the API from the laptop's browser:
+// apps at /apps/<slug>/ (with their web manifests and icons).
+//
+// Every request needs a caller the store can tell (core.CallerOf): the
+// listener it arrived on puts one in its context. Loopback does that for the
+// loopback listener, where the caller is whoever is on the store's laptop,
+// and the tailnet node does it with Tailscale's WhoIs (internal/tailnet). A
+// request without one gets nothing: the API answers only the error "the
+// store can't tell who you are", and everything else a 403 saying the same
+// and what to do about it (unidentifiedHelp).
+// Neither the Host header nor the remote address makes a caller.
+//
+// Two more guards keep other web pages from reaching the API from the
+// laptop's browser:
 //
 //   - every request must name the store by a Host it answers to (localhost,
 //     127.0.0.1 or its name on the tailnet, like humhive.tail1234.ts.net,
@@ -13,6 +24,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net"
@@ -50,7 +62,42 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/apps/"+url.PathEscape(r.PathValue("slug"))+"/", http.StatusMovedPermanently)
 	})
-	return checkHost(service, mux)
+	return checkHost(service, requireCaller(mux))
+}
+
+// Loopback returns next with every request's caller set to whoever is on
+// the store's laptop (core.Caller.Loopback), who is the admin. It's for the
+// loopback listener only (humhive serve's --listen, which takes only
+// loopback addresses): what arrives there comes from this machine.
+func Loopback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(core.WithCaller(r.Context(), core.Caller{Loopback: true})))
+	})
+}
+
+// unidentifiedHelp is the next step for a caller the store can't tell, on
+// the plain 403 of the routes outside the API.
+const unidentifiedHelp = "Sign in to Tailscale on this device as yourself, or ask the store's admin."
+
+// requireCaller turns away a request whose caller the store can't tell, with
+// 403 Forbidden: on /graphql as a GraphQL error, so every client shows the
+// message, and anywhere else as plain text.
+func requireCaller(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := core.CallerOf(r.Context())
+		if err == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path != "/graphql" {
+			http.Error(w, "humhive: "+err.Error()+". "+unidentifiedHelp, http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		// A map of strings can't fail to encode.
+		json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": err.Error()}}})
+	})
 }
 
 // allowedHost reports whether a request's Host names the store: localhost,

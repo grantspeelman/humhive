@@ -47,7 +47,7 @@ func startStoreOn(t *testing.T, domain string) string {
 		t.Fatal(err)
 	}
 	url := "http://" + ln.Addr().String()
-	srv := httptest.NewUnstartedServer(web.NewHandler(service))
+	srv := httptest.NewUnstartedServer(web.Loopback(web.NewHandler(service)))
 	srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()

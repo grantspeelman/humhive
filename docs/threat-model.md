@@ -52,7 +52,7 @@ flowchart TB
 
 Tagging each threat with a STRIDE category is not written yet.
 
-**What the skeleton has.** Of this table, only the first row holds today: apps are reachable only on the tailnet. The rest is the plan, and comes in later slices. The skeleton also guards its local API against forged cross-site requests and DNS rebinding: it checks the `Host` header and needs a custom request header on every API call. Two risks are accepted until per-app origins arrive, since every app shares one origin: apps share `localStorage`, so one app can read another's data, and any app's script can call the store's API (`/graphql`) and deploy or remove apps, since a same-origin script can send the custom header. So, for now, Humhive is for apps the user trusts.
+**What the skeleton has.** Of this table, only the first row holds today: apps are reachable only on the tailnet. The rest is the plan, and comes in later slices. The skeleton also guards its local API against forged cross-site requests and DNS rebinding: it checks the `Host` header and needs a custom request header on every API call. Two risks are accepted until per-app origins arrive, since every app shares one origin: apps share `localStorage`, so one app can read another's data, and any app's script can call the store's API (`/graphql`) and deploy or remove apps, since a same-origin script can send the custom header. Callers are now identified by the listener they arrive on and by Tailscale WhoIs, and a caller the store can't identify is turned away; nothing beyond that is enforced until the [family plan's](../plans/family-security-layers.md) S2 and S3 (owner-only changes, sharing). So, for now, Humhive is for apps the user trusts.
 
 ### Threat table
 
