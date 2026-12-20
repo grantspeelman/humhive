@@ -22,9 +22,9 @@ The primary agent gives you the user's request word for word (and the plan slice
 
 ## What you check
 
-- **The threat model.** Hold the change against `docs/threat-model.md` and the ADRs behind it. Find those ADRs yourself: scan the list in `docs/adr/README.md` (titles and statuses) and the ADRs the threat model links for the ones bearing on what the change touches, and read them. Where one is "Superseded by" or "will supersede" another, follow it to the current decision and judge the change against that. Many protections are decided but not built: count as protection only what the code and the threat model's "What the skeleton has" notes show is built; the rest is planned, never protection the change can rely on, and describing it as built is a finding. A change that weakens a rule, or widens what an app or caller can reach, is a finding. The areas to look at:
+- **The threat model.** Hold the change against `docs/threat-model.md` and the ADRs behind it. Find those ADRs yourself: the list in `docs/adr/README.md` (titles and statuses) is the source, and the threat model's links and any ADR the changed files cite point the way. Read the ones bearing on what the change touches. Where one is "Superseded by" or "will supersede" another, follow it to the current decision, read both (the newer one may keep parts of the older), and judge the change against the current one. Many protections are decided but not built: count as protection only what the code and the threat model's "What the skeleton has" notes show is built; the rest is planned, never protection the change can rely on, and describing it as built is a finding. A change that weakens a rule, or widens what an app or caller can reach, is a finding. The areas to look at:
   - Tailnet only: no public deploy endpoint; family join the owner's tailnet.
-  - Serving: CSP, sandboxed frame, separate wrapper and frame origins, and how apps are reached.
+  - Serving: CSP, sandboxed frame, separate wrapper and frame origins, and how apps are reached and named.
   - Who callers are, and the local API's `Host` check and custom header.
   - Cookies.
   - No logs to Tailscale.
