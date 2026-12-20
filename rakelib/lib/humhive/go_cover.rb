@@ -5,13 +5,14 @@
 #
 # Statements: one `go test -coverpkg=<measured packages> <packages>` run per
 # build, so a package's code counts when any package's tests reach it, the
-# godog scenarios in features/ included. <packages> is every package `go list
-# ./...` lists, less the quality suite in quality/ and below: its scenarios
-# check quality requirements, not coverage, so they don't count toward the
-# 100% (ADR 0026; Testing levels in docs/code-design.md). The two profiles are merged, a block
-# counting as covered if either build covered it, so a file in only one
-# build needs covering there. The profiles are read here rather than through
-# `go tool cover -func`, whose rounded total shows 99.96% as 100.0%.
+# godog scenarios in features/ included. <packages> is every package `go
+# list ./...` lists, less the quality suite in quality/ and below: its
+# scenarios check quality requirements, not coverage, so they don't count
+# toward the 100% (ADR 0026; Testing levels in docs/code-design.md). The two
+# profiles are merged, a block counting as covered if either build covered
+# it, so a file in only one build needs covering there. The profiles are
+# read here rather than through `go tool cover -func`, whose rounded total
+# shows 99.96% as 100.0%.
 #
 # Branches: gobco in branch mode (`go tool gobco -branch`, pinned in go.mod's
 # tool block), once per measured package. gobco instruments one package at a
@@ -27,9 +28,9 @@
 # its "Branch coverage: n/m" line is read.
 #
 # Measured packages: every package in the module (`go list ./...`, which
-# would leave out any nested module) with Go files in either
-# build, except the quality suite's and generated ones: a package whose non-test Go files all carry
-# Go's "// Code generated ... DO NOT EDIT." header
+# would leave out any nested module) with Go files in either build, except
+# the quality suite's and generated ones: a package whose non-test Go files
+# all carry Go's "// Code generated ... DO NOT EDIT." header
 # (https://go.dev/s/generatedcode) is left out. That's gqlgen's
 # internal/gql/generated today. Its code is rewritten from schema.graphql on
 # every `go generate`, and is tested through the resolvers and the API tests
@@ -72,10 +73,6 @@ module Humhive
       check_branches(plain, tagged)
       @out.puts "go coverage: 100% of statements and branches, with and without -tags #{TAGS.join(',')}"
     end
-
-    # The module's packages with Go files in the build with tags, less the
-    # quality suite's and the generated ones.
-    def measured_packages(tags = []) = measured(packages(tags))
 
     # The module's packages in the build with tags, test-only ones included,
     # less the quality suite's.
@@ -125,12 +122,13 @@ module Humhive
       [covered, total, blocks.reject { |_, b| b[:covered] }.keys]
     end
 
-    private
-
-    # The packages with non-test Go files that aren't all generated.
+    # Those of packages with non-test Go files that aren't all generated:
+    # the ones measured.
     def measured(packages)
       packages.reject { |package| package.files.empty? || package.files.all? { |file| generated?(File.join(package.dir, file)) } }
     end
+
+    private
 
     # builds are [tags, the packages whose tests run, the measured packages].
     def check_statements(builds)
