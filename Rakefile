@@ -3,8 +3,9 @@
 # task calls a class in rakelib/lib/humhive/, loaded with require_relative.
 #
 # Scripts are Ruby (stdlib only). Bash is kept for what runs before mise has
-# installed Ruby (the sandbox kit's hooks, .claude/hooks/session-start.sh) and
-# for scripts that run on the host, like .sandbox/start.sh.
+# installed Ruby (the sandbox kit's hooks, .claude/hooks/session-start.sh,
+# .cursor/install-mise.sh and .cursor/install.sh) and for scripts that run on
+# the host, like .sandbox/start.sh.
 
 # The tasks are written for the Ruby that mise.toml pins. An older Ruby (say
 # macOS's /usr/bin/rake, Ruby 2.6) can't even parse them, so say what's wrong

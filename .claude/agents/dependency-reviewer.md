@@ -1,6 +1,6 @@
 ---
 name: dependency-reviewer
-description: "Reviews every dependency a Humhive change adds, removes or updates: Go modules, Dart packages, npm packages, mise tools, GitHub Actions, the sandbox image and the plugins a session installs. Checks need, upkeep, licence, what upstream changed and pinning. Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews every dependency a Humhive change adds, removes or updates: Go modules, Dart packages, npm packages, mise tools, GitHub Actions, the sandbox image, the plugins a session installs, and the mise pin in `.cursor/install-mise.sh`. Checks need, upkeep, licence, what upstream changed and pinning. Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: opus
 ---

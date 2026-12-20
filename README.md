@@ -95,7 +95,7 @@ mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
-Grok Build cloud sessions install the toolchain from `.cursor/environment.json`.
+Grok Build sessions already install the tools, put them on PATH, install git hooks, and fetch test dependencies. If setup must be repeated, run `bash .cursor/install.sh`.
 The first run downloads agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
@@ -137,7 +137,8 @@ spans staged and unstaged lines, `git add -p` may need the hunk edited by hand (
 Coding conventions for agents live in `docs/conventions/`, one concern per Markdown file. Hooks in
 `.claude/settings.json` run [agent-apropos](https://github.com/NEXL-LTS/agent-apropos), which puts a
 convention into Claude Code's context when it writes a file the convention's frontmatter matches
-(`paths:` globs, `contents:` regexes, or both). `docs/conventions/README.md` describes the
+(`paths:` globs, `contents:` regexes, or both). Grok Build does not run the Claude hooks, and agents
+should `agent-apropos match` before a write. `docs/conventions/README.md` describes the
 frontmatter. To add a convention, write the file, then run:
 
 ```bash

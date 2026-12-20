@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: "Reviews a Humhive change for security problems in the change itself, against docs/threat-model.md: the serving rules, tailnet identity, input handling, secrets, workflow and tooling safety, and agent instructions. Use when `rake review:reviewers` lists it (any code, configuration, workflow, sandbox or agent-instruction change), in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews a Humhive change for security problems in the change itself, against docs/threat-model.md: the serving rules, tailnet identity, input handling, secrets, workflow and tooling safety (including `.cursor/` environment scripts), and agent instructions. Use when `rake review:reviewers` lists it (any code, configuration, workflow, sandbox, `.cursor/` or agent-instruction change), in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: opus
 ---

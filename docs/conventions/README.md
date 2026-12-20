@@ -48,7 +48,9 @@ post-execution event and a partial (offset/limit) read is ignored.
 - Add an optional `## Verify` heading; `agent-apropos review` harvests it as a checklist item.
 
 Claude Code delivers via PreToolUse `additionalContext`; run
-`agent-apropos doctor` to verify the version. OpenCode delivers via
+`agent-apropos doctor` to verify the version. Grok Build does not run the
+Claude hooks, and agents should `agent-apropos match` before a write.
+OpenCode delivers via
 `tool.execute.before` and `tool.execute.after`, injecting context with
 `noReply: true` through the generated plugin. Gemini CLI and GitHub
 Copilot CLI both have no pre-edit context-injection event (Gemini's

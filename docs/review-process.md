@@ -20,7 +20,7 @@ Each reviewer is defined in `.claude/agents/`, with what it checks and how it re
 | `agent-experience-reviewer` | What AI agents meet: the MCP tools and their replies, what the installed skill tells Claude, and agent instructions: `AGENTS.md`, `REVIEWOWNERS`, `docs/conventions/`, everything in `.claude/` except `agents/` and `skills/`, and the Grok Build environment files in `.cursor/` |
 | `skill-and-agent-reviewer` | How skill files (SKILL.md, `.claude/skills/`) and subagent definitions in `.claude/agents/` (the reviewers themselves) are written, against Anthropic's [Agent Skills best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) |
 
-CI workflows, Rake tasks, lefthook and the sandbox kit are covered by the code and security reviewers.
+CI workflows, Rake tasks, lefthook, the sandbox kit and the `.cursor/` environment scripts are covered by the code and security reviewers.
 
 ## Which reviewers run
 

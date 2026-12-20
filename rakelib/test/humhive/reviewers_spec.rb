@@ -33,6 +33,7 @@ describe Humhive::Reviewers do
     ".claude/commands/review.md" => %w[code security documentation agent-experience],
     ".cursor/environment.json" => %w[code security dependency agent-experience],
     ".cursor/install.sh" => %w[code security dependency agent-experience],
+    ".cursor/install-mise.sh" => %w[code security dependency agent-experience],
     ".github/workflows/ci.yml" => %w[code security dependency],
     "lefthook.yml" => %w[code security],
     ".sandbox/start.sh" => %w[code security],
