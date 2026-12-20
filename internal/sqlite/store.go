@@ -1,8 +1,8 @@
 // Package sqlite is the store's real adapter for core.Store: SQLite through
 // modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs, each
 // app's owner, and the store's admin. Opening a database brings its schema
-// up to date (migrations, counted in user_version). Memory gives tests the
-// same store without a file.
+// up to date with goose (see migrate.go). Memory gives tests the same store
+// without a file.
 package sqlite
 
 import (
@@ -20,47 +20,6 @@ import (
 	// The "sqlite" database/sql driver.
 	_ "modernc.org/sqlite"
 )
-
-// The apps table holds each app's current version. versions holds the
-// versions updates replaced, for a later restore (D30); removing an app
-// removes them too (D32), which the trigger does, so no removal can leave
-// them behind. schema is the database as it was before the first
-// migration; migrations change it from there.
-const schema = `
-CREATE TABLE IF NOT EXISTS apps (
-	id         TEXT PRIMARY KEY,
-	slug       TEXT NOT NULL UNIQUE,
-	name       TEXT NOT NULL,
-	html       BLOB NOT NULL,
-	created_at INTEGER NOT NULL -- Unix nanoseconds
-);
-CREATE TABLE IF NOT EXISTS versions (
-	app_id      TEXT NOT NULL,
-	name        TEXT NOT NULL,
-	html        BLOB NOT NULL,
-	replaced_at INTEGER NOT NULL -- Unix nanoseconds
-);
-CREATE INDEX IF NOT EXISTS versions_app_id ON versions (app_id);
-CREATE TRIGGER IF NOT EXISTS apps_remove_versions AFTER DELETE ON apps BEGIN
-	DELETE FROM versions WHERE app_id = OLD.id;
-END`
-
-// migrations change the schema, in order: the database's user_version is
-// how many have run, so each runs once, on new databases and on ones made
-// before it. They only ever add to the list.
-var migrations = []string{
-	// 1: every app has an owner (the login that deployed it, and the name
-	// they had then; '' until the admin is known), and the store records its
-	// admin, the login that first joined it to the tailnet, in its one row
-	// (the family plan's S1).
-	`ALTER TABLE apps ADD COLUMN owner_login TEXT NOT NULL DEFAULT '';
-	ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT '';
-	CREATE TABLE admin (
-		id    INTEGER PRIMARY KEY CHECK (id = 1),
-		login TEXT NOT NULL,
-		name  TEXT NOT NULL
-	)`,
-}
 
 // Store is a core.Store kept in SQLite.
 type Store struct {
@@ -97,36 +56,11 @@ func open(ctx context.Context, dsn string) (*Store, error) {
 	// One connection: an in-memory database lives only as long as its
 	// connection, and SQLite takes one writer at a time anyway.
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("set up the database: %w", err)
-	}
-	if err := migrate(ctx, db); err != nil {
+	if err := migrate(ctx, db, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &Store{db: db}, nil
-}
-
-// migrate runs the migrations the database hasn't had yet, each in a
-// transaction with the user_version it brings the database to, so a failed
-// one changes nothing. A database from a newer humhive (a higher
-// user_version) is left as it is.
-func migrate(ctx context.Context, db *sql.DB) error {
-	var version int
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return fmt.Errorf("read the database's version: %w", err)
-	}
-	for ; version < len(migrations); version++ {
-		_, err := db.ExecContext(ctx, fmt.Sprintf("BEGIN; %s; PRAGMA user_version = %d; COMMIT",
-			migrations[version], version+1))
-		if err != nil {
-			// The failed statement leaves the transaction open; the caller
-			// closes the database, which rolls it back.
-			return fmt.Errorf("update the database to version %d: %w", version+1, err)
-		}
-	}
-	return nil
 }
 
 // Close closes the database.
@@ -238,7 +172,8 @@ func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.A
 }
 
 // Remove deletes the app with the slug, and its kept versions (the trigger
-// in schema), and returns it without its HTML, or core.ErrNotFound.
+// in migrations/00001_apps.sql), and returns it without its HTML, or
+// core.ErrNotFound.
 func (s *Store) Remove(ctx context.Context, slug string) (core.App, error) {
 	return oneApp(s.db.QueryRowContext(ctx,
 		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name`, slug),

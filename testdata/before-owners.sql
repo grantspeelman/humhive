@@ -1,5 +1,5 @@
 -- The schema of a humhive database from before apps had owners (before the
--- family plan's S1): apps and their kept versions, at user_version 0. Tests
+-- family plan's S1, and before goose): apps and their kept versions. Tests
 -- open a database made with it to check the store upgrades it.
 CREATE TABLE apps (
 	id         TEXT PRIMARY KEY,

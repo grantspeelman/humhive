@@ -10,7 +10,7 @@ The first build is a running skeleton, planned and tracked in [the first workflo
 
 It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and sharing. These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see the [threat model](threat-model.md#threats-and-mitigations)). Caller identity has started (the [family plan's](../plans/family-security-layers.md) S1): the store knows who each caller is, through Tailscale WhoIs on the tailnet, and counts its own laptop's callers as the admin, but anyone it can tell may still change any app. Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
 
-The store migrates its SQLite schema itself: numbered steps, with the number reached kept in `PRAGMA user_version`. There is one small migration so far, so a migration library (goose, golang-migrate) would be a new dependency for little gain; one can take over later.
+The store migrates its SQLite schema with [goose](https://github.com/pressly/goose): numbered SQL migrations (and Go ones, where SQL can't say it) built into the binary, run when the store opens its database. goose was chosen over golang-migrate because golang-migrate's main SQLite driver needs cgo, while goose works through `database/sql` on our pure-Go driver.
 
 Where the sections below describe something the skeleton does not do yet, they say so.
 

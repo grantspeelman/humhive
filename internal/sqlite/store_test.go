@@ -1,13 +1,11 @@
 package sqlite
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -157,23 +155,12 @@ func TestClosedStoreErrors(t *testing.T) {
 
 func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
-	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := opened(t, path)
 	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
 
-	again, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer again.Close()
-	if _, err := again.Get(t.Context(), "todo"); err != nil {
+	if _, err := reopened(t, store, path).Get(t.Context(), "todo"); err != nil {
 		t.Errorf("Get() after reopening: %v", err)
 	}
 }
@@ -526,133 +513,4 @@ func withTodoAnd(t *testing.T, statements string) *Store {
 		t.Fatal(err)
 	}
 	return store
-}
-
-// beforeOwners is a database made before apps had owners
-// (testdata/before-owners.sql), at user_version 0, with a todo app.
-var beforeOwners = func() string {
-	schema, err := os.ReadFile("../../testdata/before-owners.sql")
-	if err != nil {
-		panic(err)
-	}
-	return string(schema) + `
-INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`
-}()
-
-// oldDatabase writes a database file with the SQL, and returns its path.
-func oldDatabase(t *testing.T, statements string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "humhive.db")
-	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ExecContext(t.Context(), statements); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func userVersion(t *testing.T, db *sql.DB) int {
-	t.Helper()
-	var v int
-	if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&v); err != nil {
-		t.Fatal(err)
-	}
-	return v
-}
-
-// A database made before apps had owners gets the owner columns and the
-// admin table; its apps go to the admin once the store joins.
-func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
-	path := oldDatabase(t, beforeOwners)
-
-	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := userVersion(t, store.db); v != len(migrations) {
-		t.Errorf("user_version = %d, want %d", v, len(migrations))
-	}
-	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) {
-		t.Errorf("Get(todo) = %+v, %v; want it without an owner yet", app, err)
-	}
-	if _, err := store.RecordAdmin(t.Context(), gman); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	// Opening it again runs no migration twice, and keeps the owner.
-	again, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer again.Close()
-	if app, err := again.Get(t.Context(), "todo"); err != nil || app.Owner != gman {
-		t.Errorf("Get(todo) after reopening = %+v, %v; want it Gman's", app, err)
-	}
-}
-
-// A database from a newer humhive, with migrations this one doesn't know,
-// is left as it is.
-func TestOpenLeavesANewerDatabaseAlone(t *testing.T) {
-	store, err := Open(t.Context(), oldDatabase(t, beforeOwners+`;
-ALTER TABLE apps ADD COLUMN owner_login TEXT NOT NULL DEFAULT '';
-ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT '';
-CREATE TABLE admin (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL);
-PRAGMA user_version = 99`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-
-	if v := userVersion(t, store.db); v != 99 {
-		t.Errorf("user_version = %d, want 99 left alone", v)
-	}
-}
-
-// A migration that fails changes nothing, and the store doesn't open.
-func TestOpenFailsWhenAMigrationFails(t *testing.T) {
-	// The apps table has an owner_login already, so adding it fails.
-	path := oldDatabase(t, beforeOwners+`;
-ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`)
-
-	store, err := Open(t.Context(), path)
-
-	if err == nil || !strings.HasPrefix(err.Error(), "update the database to version 1: ") {
-		t.Errorf("Open() = %v, %v; want the migration's error", store, err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if v := userVersion(t, db); v != 0 {
-		t.Errorf("user_version after the failed migration = %d, want 0", v)
-	}
-	var columns int
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT count(*) FROM pragma_table_info('apps') WHERE name = 'owner_login'`).Scan(&columns); err != nil || columns != 0 {
-		t.Errorf("owner_login columns = %d, %v; want the migration rolled back", columns, err)
-	}
-}
-
-// A database whose version can't be read isn't migrated.
-func TestMigrateFailsWhenTheVersionCantBeRead(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	err = migrate(t.Context(), db)
-
-	if err == nil || !strings.HasPrefix(err.Error(), "read the database's version: ") {
-		t.Errorf("migrate() = %v, want the error reading the version", err)
-	}
 }
