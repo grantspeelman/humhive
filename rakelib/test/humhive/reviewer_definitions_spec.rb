@@ -85,7 +85,7 @@ describe Humhive::ReviewerDefinitions do
     paths = Dir[File.expand_path("../../../.claude/agents/*-reviewer.md", __dir__)].sort
 
     # Update this count when a reviewer is added or removed.
-    _(paths.size).must_equal 11
+    _(paths.size).must_equal 12
     _(Humhive::ReviewerDefinitions.mismatched(paths)).must_equal({})
   end
 end

@@ -81,7 +81,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Accepted (will supersede 0013) | Family plan D7 |
 | [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
 | [0025](0025-how-per-app-names-work.md) | How per-app names work | 16 Dec 2026 | Proposed | Family plan D11 |
-| [0026](0026-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Proposed | Discussion with the owner, 20 Dec 2026 |
+| [0026](0026-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 
 Notes:
 

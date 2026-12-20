@@ -46,6 +46,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | --- | --- | --- | --- |
 | Unit (Go) | Each part, including the real adapters and app serving (headers, sandboxed frame, offline files) | Test doubles, local test servers | 100% statements and branches |
 | Cucumber (godog) | Every business scenario, through the GraphQL API | Real core, in-memory SQLite, fakes | Counts toward the 100% |
+| Quality (godog, `quality/`) | Every quality requirement (security, privacy, performance, reliability), as a quality attribute scenario tagged with its ISO 25010 quality ([ADR 0026](adr/0026-quality-requirements-are-godog-scenarios-in-their-own-suite.md)) | The served app's HTTP and headers, a real browser, the built binary or a static check; the GraphQL API for the store's own state; a test build behind a Go build tag when it needs mock services | A scenario for each quality requirement; requirements, not coverage, so it doesn't count toward the 100% |
 | Flutter widget tests | Every screen | A fake GraphQL client generated from the schema | 100% lines |
 | End-to-end (Playwright) | 5–8 core workflows across UI, backend and served apps in a real browser | Flutter web build, real backend, mock services | Workflows, not coverage |
 | Flutter desktop integration | Tray icon, drop on tray, right-click › Add to Humhive | Desktop build | The shell-only features |
@@ -53,7 +54,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 
 The serving security rules (CSP, sandboxed frame, origin isolation) are checked in unit tests against a named checklist, and the end-to-end suite proves them in a real browser, for example by dropping a deliberately malicious app and showing that its attempts to send data out are blocked wherever the CSP and sandbox can block them (WebRTC and host-name lookups are known gaps; see the [threat table](threat-model.md#threat-table)).
 
-Every new business behaviour gets a godog scenario in `features/`, in the store's own language and run through the GraphQL API, alongside its unit tests, and Flutter or Playwright tests where the change reaches the page (a rule in [AGENTS.md](../AGENTS.md)).
+Every new business behaviour gets a godog scenario in `features/`, in the store's own language and run through the GraphQL API, alongside its unit tests, and Flutter or Playwright tests where the change reaches the page. Every new quality requirement gets a godog scenario in `quality/`, which drives the surface it measures directly rather than only through the GraphQL API (both rules in [AGENTS.md](../AGENTS.md)).
 
 Spike code is throwaway and outside the 100% rule; it is never part of the store. Once a spike is written up in the [spike findings](spike-findings.md), its code is removed and stays in git history.
 

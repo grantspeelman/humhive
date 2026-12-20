@@ -4,7 +4,7 @@ Date: 20 Dec 2026
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 

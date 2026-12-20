@@ -68,6 +68,22 @@ schema.graphql  feature-reviewer
 internal/core/**/*  feature-reviewer
 internal/gql/**/*  feature-reviewer
 
+# Quality requirements (ADR 0026): the quality scenarios, and the code whose
+# qualities they guard, so a change to headers, the CSP, outbound calls or
+# the binary reaches the reviewer even without a scenario: app serving, the
+# store page and its embedding, the tailnet adapter (no logs to Tailscale),
+# the binary's commands and build tags, and the apps that prove attempts
+# are blocked. Not their docs, nor the store page's build.
+quality/**/*  quality-reviewer
+internal/web/**/*  quality-reviewer
+internal/storepage/**/*  quality-reviewer
+internal/tailnet/**/*  quality-reviewer
+frontend/web/**/*  quality-reviewer
+cmd/**/*  quality-reviewer
+testdata/malicious/**/*  quality-reviewer
+!**/*.md  quality-reviewer
+!internal/storepage/dist/**/*  quality-reviewer
+
 # Anything rendered for a person: the store page's Flutter app, its embedded
 # build, and the pages the store serves around apps; not their docs, nor the
 # store page's dependency files (pubspec.yaml, pubspec.lock,
