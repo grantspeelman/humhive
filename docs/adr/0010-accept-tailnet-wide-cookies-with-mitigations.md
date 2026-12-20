@@ -4,7 +4,7 @@ Date: 9 Dec 2026
 
 ## Status
 
-Accepted
+Superseded by [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)
 
 ## Context
 

@@ -59,7 +59,7 @@ One always-on host runs the whole store, and the only way to reach it is over th
 The internet cannot open a connection in; the host only makes outbound connections, such as pulling new commits from a git repo.
 
 - **Two tiers.** Static HTML apps (most AI-built apps) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
-- **Names and access.** Each app gets its own tailnet hostname (for example `budget.your-network.ts.net`) as its own tailnet node, created by the store. Tailscale grants decide who can open each app. For now the store is a single tsnet node and every app is a path on it, `https://humhive.<tailnet>.ts.net/apps/<slug>/`, with a real `ts.net` certificate; per-app names come with the security layers.
+- **Names and access.** Each app gets its own port on the store's one tailnet node (for example `https://humhive.<tailnet>.ts.net:8401/`, [ADR 0025](adr/0025-each-app-gets-its-own-port.md)). Tailscale grants decide who can open each app. For now the store is a single tsnet node and every app is a path on it, `https://humhive.<tailnet>.ts.net/apps/<slug>/`, with a real `ts.net` certificate; per-app ports come with the security layers.
 - **No LAN exposure.** sbx publishes ports on the host's loopback only, so `tailscale serve` is the only route to a backend app.
 
 ### Deploy paths
@@ -166,7 +166,7 @@ The brainstorm's first workflow was a loop of seven steps, built around the drop
  └──────────────────┬───────────────────┘
  ┌──────────────────▼───────────────────┐
  │ 6. Give it an address            [!] │       same on both               same on both
- │ Two HTTPS names per app (wrapper and │
+ │ Two HTTPS ports per app (wrapper and │
  │ frame); authorising them needs no    │
  │ new sign-in                          │
  └──────────────────┬───────────────────┘
@@ -190,7 +190,7 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ### The hard parts, and how to prove them
 
-1. **Authorising each app's names ([step 6](#the-original-target-drop-an-html-file)).** Still open: the skeleton sidesteps it with one node and every app on one origin. Every new tailnet node or service needs authorising, and asking the user to sign in for every app breaks the one-sign-in promise. Options to test: a one-click "Approve" link per new app; an OAuth client created once, so the store can mint keys for new tagged nodes; or, as a fallback, one node with a port per app. A port is part of a browser origin, so per-port apps keep separate storage, though not cookies, which ignore ports, so even host-only cookies would be shared ([Q2 results](spike-findings.md#storage-isolation)).
+1. **Authorising each app's names ([step 6](#the-original-target-drop-an-html-file)).** Settled by the [per-app names spike](spike-findings.md#per-app-names-spike): a new tailnet node or Service per app needs a credential or a sign-in per app, so each app gets a port of the store's one node instead, which needs no authorising ([ADR 0025](adr/0025-each-app-gets-its-own-port.md)). A port is part of a browser origin, so per-port apps keep separate storage, though not cookies, which ignore ports, so the store sets none ([Q2 results](spike-findings.md#storage-isolation)).
 2. **HTTPS certificates ([step 2](#the-original-target-drop-an-html-file)).** Per-app HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The store checks both after sign-in and, if one is off, shows a single button that opens the right admin setting. Both are on for the first user's tailnet; the tsnet spike confirmed it and found a real login easy ([tsnet results](spike-findings.md#tsnet-spike)). Today, if certificates are off, `humhive serve` stops with a message saying what to do; the button comes later.
 3. **Packaging arbitrary AI-built HTML ([step 5](#the-original-target-drop-an-html-file)).** A single-file app needs inline scripts, so the CSP has to allow them (decided after Q2: by a hash of each inline script, not `'unsafe-inline'`). Protection then relies on blocking outbound requests (`connect-src`, `img-src`, `form-action`). CSP does not stop an app navigating away with data in the URL, so the app runs inside a sandboxed frame (no pop-ups, no top-level navigation) on a wrapper page whose CSP limits the frame to the app's frame origin (see the [rules from the packaging spike](spike-findings.md#rules-for-the-implementation)). Test this against a set of real apps from claude.ai, ChatGPT and Grok, including whether offline caching and the manifest survive the wrapper. The packaging spike has run, in desktop Chromium ([Q2](spike-findings.md#do-the-apps-still-work-q2), [Q3](spike-findings.md#install-and-offline-q3), [Q4](spike-findings.md#data-leaks-q4), [backup](spike-findings.md#backup-save)) and [on the iPhone](spike-findings.md#packaging-spike); the decisions it led to are in the [ADR index](adr/README.md).
 4. **Windows installer trust ([step 1](#the-original-target-drop-an-html-file), Windows only).** An unsigned installer triggers a SmartScreen warning, which is exactly where a non-technical user stops. Code signing has a cost, so budget for it before Windows ships.
