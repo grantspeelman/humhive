@@ -5,6 +5,9 @@
 // route; these check what the browsers make of them, in Chromium and in
 // WebKit.
 //
+// They need the openssl binary (on GitHub's ubuntu runners) to make the
+// outside server's throwaway certificate.
+//
 // The page's inline scripts are moved into files on the app's own origin as
 // the store serves it, and its CSP is script-src 'self' with no hash
 // sources (ADR 0030): with a hash source, a <script src> to anywhere whose
@@ -51,10 +54,17 @@ test.beforeAll(async () => {
   outsideOrigin = `https://127.0.0.1:${(outside.address() as AddressInfo).port}`;
 });
 
+// Guarded, since beforeAll may have failed before the server was made; the
+// directory with the throwaway key is removed whatever happens.
 test.afterAll(async () => {
-  outside.closeAllConnections();
-  await new Promise((resolve) => outside.close(resolve));
-  await rm(certDir, { recursive: true, force: true });
+  try {
+    if (outside) {
+      outside.closeAllConnections();
+      await new Promise((resolve) => outside.close(resolve));
+    }
+  } finally {
+    if (certDir) await rm(certDir, { recursive: true, force: true });
+  }
 });
 
 // Each test starts with an empty store and nothing reached.
@@ -310,9 +320,23 @@ test('without the CSP, __inline/ still refuses to be a worker, and without that 
   const app = await deploy(request, workerApp(outsideOrigin));
   await withoutCSP(page, app.link);
 
+  // The store's rule itself, asked directly: the app's __inline/ script is
+  // a 404 to a request with the Service-Worker header, and is served to one
+  // without it.
+  const html = await (await request.get(app.link)).text();
+  const src = html.match(/<script src="([^"]*__inline\/[0-9a-f]{64}\.js)"/)?.[1];
+  expect(src).toBeDefined();
+  const script = new URL(src!, app.link).href;
+  expect((await request.get(script, { headers: { 'Service-Worker': 'script' } })).status()).toBe(404);
+  const plain = await request.get(script);
+  expect(plain.status()).toBe(200);
+  expect(await plain.text()).toContain("self.addEventListener('install'");
+
   const refused = await tryAWorker(page, app);
   // Chromium's error names the 404; WebKit's only says the script's "load
-  // failed". That no worker answers in its scope, below, is the proof.
+  // failed", which could as well be its certificate. The direct check above
+  // shows the 404 in both, and that no worker answers in its scope, below,
+  // that the registration failed.
   expect(refused.registered).toMatch(/^refused .*(404|load failed)/);
   expect(refused.status).toBe(404);
   expect(refused.registrations).toBe(0);
