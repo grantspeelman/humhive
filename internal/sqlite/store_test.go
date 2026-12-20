@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,13 +292,7 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := memory(t)
-			if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.db.ExecContext(t.Context(), tt.sql); err != nil {
-				t.Fatal(err)
-			}
+			store := withTodoAnd(t, tt.sql)
 
 			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
 
@@ -318,15 +313,8 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 
 // A database made before S7 has only the apps table; opening it adds the
 // versions table and its trigger, so updates and removals work on its apps.
-// There's no schema version (user_version) or migration step yet: a later
-// change to an existing table will need one (D30).
 func TestOpenUpgradesADatabaseFromBeforeVersions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "humhive.db")
-	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ExecContext(t.Context(), `
+	store, err := Open(t.Context(), oldDatabase(t, `
 CREATE TABLE apps (
 	id         TEXT PRIMARY KEY,
 	slug       TEXT NOT NULL UNIQUE,
@@ -334,13 +322,7 @@ CREATE TABLE apps (
 	html       BLOB NOT NULL,
 	created_at INTEGER NOT NULL -- Unix nanoseconds
 );
-INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(t.Context(), path)
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,18 +383,261 @@ func TestRemoveUnknownSlugIsNotFound(t *testing.T) {
 }
 
 func TestRemoveReportsOtherErrors(t *testing.T) {
-	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(),
-		`CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`); err != nil {
-		t.Fatal(err)
-	}
+	store := withTodoAnd(t, `CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`)
 
 	_, err := store.Remove(t.Context(), "todo")
 
 	if err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove() error = %v, want a database error", err)
+	}
+}
+
+var (
+	gman = core.Person{Login: "gman@example.com", Name: "Gman"}
+	sam  = core.Person{Login: "sam@example.com", Name: "Sam"}
+)
+
+// owned is todo owned by p.
+func owned(id, slug string, p core.Person) core.App {
+	app := todo(id, slug)
+	app.Owner = p
+	return app
+}
+
+func TestAppsKeepTheirOwner(t *testing.T) {
+	store := memory(t)
+	if err := store.Add(t.Context(), owned("id-1", "todo", sam)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.Get(t.Context(), "todo")
+	if err != nil || got.Owner != sam {
+		t.Errorf("Get() = %+v, %v; want it owned by Sam", got, err)
+	}
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 1 || apps[0].Owner != sam {
+		t.Errorf("List() = %+v, %v; want it owned by Sam", apps, err)
+	}
+	// An update keeps the owner, whoever's name is on the new version.
+	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when)
+	if err != nil || updated.Owner != sam {
+		t.Errorf("Replace() = %+v, %v; want it still owned by Sam", updated, err)
+	}
+	if removed, err := store.Remove(t.Context(), "todo"); err != nil || removed.Owner != sam {
+		t.Errorf("Remove() = %+v, %v; want it owned by Sam", removed, err)
+	}
+}
+
+func TestNoAdminUntilOneIsRecorded(t *testing.T) {
+	store := memory(t)
+
+	if admin, err := store.Admin(t.Context()); err != nil || admin != (core.Person{}) {
+		t.Errorf("Admin() = %+v, %v; want no one", admin, err)
+	}
+	// No one to record: a tagged node joined.
+	if admin, err := store.RecordAdmin(t.Context(), core.Person{}); err != nil || admin != (core.Person{}) {
+		t.Errorf("RecordAdmin(no one) = %+v, %v; want no one", admin, err)
+	}
+	if admin, err := store.Admin(t.Context()); err != nil || admin != (core.Person{}) {
+		t.Errorf("Admin() after RecordAdmin(no one) = %+v, %v; want no one", admin, err)
+	}
+}
+
+func TestTheFirstAdminStays(t *testing.T) {
+	store := memory(t)
+
+	if admin, err := store.RecordAdmin(t.Context(), gman); err != nil || admin != gman {
+		t.Errorf("RecordAdmin(Gman) = %+v, %v; want Gman", admin, err)
+	}
+	for _, p := range []core.Person{sam, {}} {
+		if admin, err := store.RecordAdmin(t.Context(), p); err != nil || admin != gman {
+			t.Errorf("RecordAdmin(%+v) = %+v, %v; want Gman still", p, admin, err)
+		}
+	}
+	if admin, err := store.Admin(t.Context()); err != nil || admin != gman {
+		t.Errorf("Admin() = %+v, %v; want Gman", admin, err)
+	}
+}
+
+func TestRecordAdminGivesAppsWithoutAnOwnerToTheAdmin(t *testing.T) {
+	store := memory(t)
+	for _, app := range []core.App{todo("id-1", "todo"), owned("id-2", "notes", sam)} {
+		if err := store.Add(t.Context(), app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// No admin yet: the app without an owner stays so.
+	if _, err := store.RecordAdmin(t.Context(), core.Person{}); err != nil {
+		t.Fatal(err)
+	}
+	if app, _ := store.Get(t.Context(), "todo"); app.Owner != (core.Person{}) {
+		t.Errorf("todo's owner before there's an admin = %+v, want none", app.Owner)
+	}
+
+	if _, err := store.RecordAdmin(t.Context(), gman); err != nil {
+		t.Fatal(err)
+	}
+
+	owners := map[string]core.Person{}
+	apps, err := store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range apps {
+		owners[app.Slug] = app.Owner
+	}
+	if owners["todo"] != gman || owners["notes"] != sam {
+		t.Errorf("owners = %+v, want todo to go to Gman and notes to stay Sam's", owners)
+	}
+}
+
+func TestAdminReportsErrors(t *testing.T) {
+	store := memory(t)
+	if _, err := store.db.ExecContext(t.Context(), `DROP TABLE admin`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Admin(t.Context()); err == nil {
+		t.Error("Admin() without its table: no error")
+	}
+	if _, err := store.RecordAdmin(t.Context(), gman); err == nil {
+		t.Error("RecordAdmin() without the admin table: no error")
+	}
+}
+
+func TestRecordAdminReportsAFailedHandOver(t *testing.T) {
+	store := withTodoAnd(t, `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`)
+
+	_, err := store.RecordAdmin(t.Context(), gman)
+
+	if err == nil {
+		t.Error("RecordAdmin() that can't give apps to the admin: no error")
+	}
+}
+
+// withTodoAnd is a store in memory with a todo app, then the SQL run on it
+// (to make a later write fail, say).
+func withTodoAnd(t *testing.T, statements string) *Store {
+	t.Helper()
+	store := memory(t)
+	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), statements); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+// beforeOwners is a database made before apps had owners
+// (testdata/before-owners.sql), at user_version 0, with a todo app.
+var beforeOwners = func() string {
+	schema, err := os.ReadFile("../../testdata/before-owners.sql")
+	if err != nil {
+		panic(err)
+	}
+	return string(schema) + `
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`
+}()
+
+// oldDatabase writes a database file with the SQL, and returns its path.
+func oldDatabase(t *testing.T, statements string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "humhive.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(t.Context(), statements); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func userVersion(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var v int
+	if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// A database made before apps had owners gets the owner columns and the
+// admin table; its apps go to the admin once the store joins.
+func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
+	path := oldDatabase(t, beforeOwners)
+
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := userVersion(t, store.db); v != len(migrations) {
+		t.Errorf("user_version = %d, want %d", v, len(migrations))
+	}
+	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) {
+		t.Errorf("Get(todo) = %+v, %v; want it without an owner yet", app, err)
+	}
+	if _, err := store.RecordAdmin(t.Context(), gman); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Opening it again runs no migration twice, and keeps the owner.
+	again, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if app, err := again.Get(t.Context(), "todo"); err != nil || app.Owner != gman {
+		t.Errorf("Get(todo) after reopening = %+v, %v; want it Gman's", app, err)
+	}
+}
+
+// A database from a newer humhive, with migrations this one doesn't know,
+// is left as it is.
+func TestOpenLeavesANewerDatabaseAlone(t *testing.T) {
+	store, err := Open(t.Context(), oldDatabase(t, beforeOwners+`;
+ALTER TABLE apps ADD COLUMN owner_login TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT '';
+CREATE TABLE admin (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL);
+PRAGMA user_version = 99`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if v := userVersion(t, store.db); v != 99 {
+		t.Errorf("user_version = %d, want 99 left alone", v)
+	}
+}
+
+// A migration that fails changes nothing, and the store doesn't open.
+func TestOpenFailsWhenAMigrationFails(t *testing.T) {
+	// The apps table has an owner_login already, so adding it fails.
+	path := oldDatabase(t, beforeOwners+`;
+ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`)
+
+	store, err := Open(t.Context(), path)
+
+	if err == nil || !strings.HasPrefix(err.Error(), "update the database to version 1: ") {
+		t.Errorf("Open() = %v, %v; want the migration's error", store, err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if v := userVersion(t, db); v != 0 {
+		t.Errorf("user_version after the failed migration = %d, want 0", v)
+	}
+	var columns int
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM pragma_table_info('apps') WHERE name = 'owner_login'`).Scan(&columns); err != nil || columns != 0 {
+		t.Errorf("owner_login columns = %d, %v; want the migration rolled back", columns, err)
 	}
 }

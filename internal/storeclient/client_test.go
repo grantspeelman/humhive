@@ -33,7 +33,7 @@ func realStoreOn(t *testing.T, tailnet *fake.Tailnet) *Client {
 	}
 	t.Cleanup(func() { db.Close() })
 	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}, tailnet)
-	srv := httptest.NewServer(web.NewHandler(service))
+	srv := httptest.NewServer(web.Loopback(web.NewHandler(service)))
 	t.Cleanup(srv.Close)
 	// The trailing slash is dropped.
 	c, err := New(srv.URL + "/")

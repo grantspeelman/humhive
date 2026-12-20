@@ -117,7 +117,7 @@ func TestTheStorePageNotFound(t *testing.T) {
 
 func TestABuildWithoutTheStorePage(t *testing.T) {
 	service, _ := newStore(t)
-	h := storeHandler(service, fstest.MapFS{"placeholder.txt": {Data: []byte("build the page")}})
+	h := Loopback(storeHandler(service, fstest.MapFS{"placeholder.txt": {Data: []byte("build the page")}}))
 
 	w := get(h, "/", "localhost")
 
@@ -128,7 +128,7 @@ func TestABuildWithoutTheStorePage(t *testing.T) {
 
 func TestNewHandlerServesTheEmbeddedBuild(t *testing.T) {
 	service, _ := newStore(t)
-	h := NewHandler(service)
+	h := Loopback(NewHandler(service))
 
 	// The page, when it was built before go test, or else the 404 that
 	// says to build it: either way, the embedded build.

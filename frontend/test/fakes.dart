@@ -27,9 +27,17 @@ Query$Apps$tailnet tailnet({
 const loginLink = 'https://login.tailscale.com/a/abc123';
 
 /// The store's reply to the `Apps` query: [apps], on a store that has joined
-/// the tailnet unless [on] says otherwise.
-Query$Apps store(List<Query$Apps$apps> apps, {Query$Apps$tailnet? on}) =>
-    Query$Apps(apps: apps, tailnet: on ?? tailnet());
+/// the tailnet unless [on] says otherwise, looked at by [me] (Gman by
+/// default).
+Query$Apps store(
+  List<Query$Apps$apps> apps, {
+  Query$Apps$tailnet? on,
+  String me = 'Gman',
+}) => Query$Apps(
+  me: Query$Apps$me(name: me),
+  apps: apps,
+  tailnet: on ?? tailnet(),
+);
 
 /// A store still waiting for the owner's Tailscale login: no domain yet.
 final waitingForLogin = tailnet(loginLink: loginLink, domain: null);

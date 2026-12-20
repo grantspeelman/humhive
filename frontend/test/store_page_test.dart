@@ -201,6 +201,39 @@ void main() {
     expect(find.byType(QrImageView), findsNothing);
   });
 
+  testWidgets('shows who you are signed in as, above the apps', (tester) async {
+    await showPage(tester);
+    expect(find.textContaining('Signed in as'), findsNothing);
+
+    source.calls.single.complete(store([app('todo', 'Todo')], me: 'Sam'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signed in as Sam'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Signed in as Sam')).dy,
+      lessThan(tester.getTopLeft(find.text('Todo')).dy),
+    );
+  });
+
+  testWidgets('shows who is signed in over an empty store too', (tester) async {
+    await showPage(tester);
+    source.calls.single.complete(store([], me: "the laptop's owner"));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Signed in as the laptop's owner"), findsOneWidget);
+    expect(find.textContaining('No apps yet.'), findsOneWidget);
+  });
+
+  testWidgets("doesn't say who is signed in when the apps can't load", (
+    tester,
+  ) async {
+    await showPage(tester);
+    source.calls.single.completeError(Exception('store unreachable'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Signed in as'), findsNothing);
+  });
+
   testWidgets('shows an error with a retry that loads again', (tester) async {
     await showPage(tester);
     source.calls.single.completeError(Exception('store unreachable'));

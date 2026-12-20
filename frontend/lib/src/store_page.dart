@@ -12,9 +12,9 @@ import '../graphql/apps.graphql.dart';
 
 /// Where the store page gets the apps from.
 abstract interface class AppsSource {
-  /// The `Apps` query's reply: every app in the store, oldest first, and the
-  /// store's node on the tailnet (its login link while it waits for the
-  /// owner's Tailscale login).
+  /// The `Apps` query's reply: who is looking at the page, every app in the
+  /// store, oldest first, and the store's node on the tailnet (its login link
+  /// while it waits for the owner's Tailscale login).
   Future<Query$Apps> apps();
 }
 
@@ -23,9 +23,10 @@ abstract interface class AppsSource {
 /// once the owner has logged in (D39).
 const joinPollInterval = Duration(seconds: 3);
 
-/// The one page: every app in the store with its link and a QR code of the
-/// link, so a phone can open it. While the store waits for the owner's
-/// Tailscale login, a banner at the top gives the login link.
+/// The one page: who you're signed in as, and every app in the store with its
+/// link and a QR code of the link, so a phone can open it. While the store
+/// waits for the owner's Tailscale login, a banner at the top gives the login
+/// link.
 class StorePage extends StatefulWidget {
   const StorePage({
     super.key,
@@ -103,6 +104,7 @@ class _StorePageState extends State<StorePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
+          if (!_failed && store != null) _SignedInAs(name: store.me.name),
           Expanded(child: _body(store)),
         ],
       ),
@@ -185,6 +187,26 @@ class _LoginBanner extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Who the store says is looking at the page: their Tailscale name, or the
+/// store's wording for whoever is on its laptop before it has joined the
+/// tailnet.
+class _SignedInAs extends StatelessWidget {
+  const _SignedInAs({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Text(
+        'Signed in as $name',
+        style: Theme.of(context).textTheme.bodyMedium,
       ),
     );
   }

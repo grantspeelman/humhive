@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/grantspeelman/humhive/internal/core"
 )
 
 // syncBuffer is a bytes.Buffer safe to write from Serve's goroutine while
@@ -31,6 +34,17 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// serveInBackground runs node.Serve, serving nothing and recording no
+// one, until the returned cancel; Serve's error comes on served.
+func serveInBackground(t *testing.T, node *LocalTailnet) (cancel context.CancelFunc, served chan error) {
+	ctx, cancel := context.WithCancel(t.Context())
+	served = make(chan error, 1)
+	go func() {
+		served <- node.Serve(ctx, http.NotFoundHandler(), func(context.Context, core.Person) error { return nil })
+	}()
+	return cancel, served
 }
 
 // noEnv is an empty environment.
@@ -66,10 +80,16 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
+	var joinedAs sync.Map
+	joined := func(_ context.Context, p core.Person) error {
+		joinedAs.Store("owner", p)
+		return nil
+	}
 	go func() {
 		served <- node.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, "hello from "+r.Host)
-		}))
+			c, err := core.CallerOf(r.Context())
+			io.WriteString(w, "hello from "+r.Host+" to "+c.Login+" "+fmt.Sprint(err))
+		}), joined)
 	}()
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -103,8 +123,12 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	client.CloseIdleConnections()
-	if string(body) != "hello from "+domain {
-		t.Errorf("GET / = %q, want the handler's reply", body)
+	// Every caller on it is Owner, the login it joined as.
+	if string(body) != "hello from "+domain+" to gman@example.com <nil>" {
+		t.Errorf("GET / = %q, want the handler's reply to Owner", body)
+	}
+	if owner, _ := joinedAs.Load("owner"); owner != Owner || node.Owner() != Owner {
+		t.Errorf("joined as %+v, Owner() = %+v; want %+v", owner, node.Owner(), Owner)
 	}
 
 	cancel()
@@ -143,9 +167,7 @@ func TestLocalTailnetNeedsALoginOnlyWithLoginEnvSetTo1(t *testing.T) {
 func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 	var out syncBuffer
 	node := NewLocalTailnet(&out, env("1"))
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+	cancel, served := serveInBackground(t, node)
 
 	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
 	link := node.LoginLink()
@@ -195,9 +217,7 @@ func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 
 func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
 	node := NewLocalTailnet(io.Discard, env("1"))
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+	cancel, served := serveInBackground(t, node)
 	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
 
 	cancel()
@@ -207,5 +227,17 @@ func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
 	}
 	if node.LoginLink() != "" || node.Domain() != "" {
 		t.Errorf("after Serve: LoginLink() = %q, Domain() = %q; want neither", node.LoginLink(), node.Domain())
+	}
+}
+
+// It records who joined before it serves; when that fails, it doesn't.
+func TestLocalTailnetFailsWhenItCantRecordWhoJoined(t *testing.T) {
+	boom := errors.New("boom")
+	node := NewLocalTailnet(io.Discard, noEnv)
+
+	err := node.Serve(t.Context(), http.NotFoundHandler(), func(context.Context, core.Person) error { return boom })
+
+	if want := "record who joined the store: boom"; err == nil || err.Error() != want || node.Domain() != "" {
+		t.Errorf("Serve = %v with Domain() %q, want %q and not joined", err, node.Domain(), want)
 	}
 }

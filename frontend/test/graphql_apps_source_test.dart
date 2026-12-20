@@ -31,6 +31,7 @@ void main() {
     final source = sourceAnswering({
       'data': {
         '__typename': 'Query',
+        'me': {'__typename': 'Me', 'name': 'Sam'},
         'apps': [
           {
             '__typename': 'App',
@@ -56,6 +57,7 @@ void main() {
     final store = await source.apps();
     final apps = store.apps;
 
+    expect(store.me.name, 'Sam');
     expect(apps.map((a) => a.slug), ['todo', 'budget']);
     expect(apps.first.name, 'Todo');
     expect(apps.first.link, 'https://humhive.tail-test.ts.net/apps/todo/');
@@ -71,7 +73,8 @@ void main() {
     expect(
       (sent['query'] as String).replaceAll(RegExp(r'\s+'), ' '),
       contains(
-        'query Apps { apps { slug name link __typename } '
+        'query Apps { me { name __typename } '
+        'apps { slug name link __typename } '
         'tailnet { loginLink domain __typename } __typename }',
       ),
     );
@@ -81,6 +84,7 @@ void main() {
     final source = sourceAnswering({
       'data': {
         '__typename': 'Query',
+        'me': {'__typename': 'Me', 'name': 'Sam'},
         'apps': <Object>[],
         'tailnet': {
           '__typename': 'Tailnet',

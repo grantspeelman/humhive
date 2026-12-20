@@ -3,11 +3,16 @@ package fake_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
@@ -186,9 +191,42 @@ func TestTailnetJoins(t *testing.T) {
 func TestTailnetServeWaitsForItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	called := false
 
-	if err := fake.NewTailnet("").Serve(ctx, nil); err != context.Canceled {
-		t.Errorf("Serve() = %v, want context.Canceled", err)
+	err := fake.NewTailnet("").Serve(ctx, nil, func(context.Context, core.Person) error {
+		called = true
+		return nil
+	})
+
+	if err != context.Canceled || called {
+		t.Errorf("Serve() = %v, joined called %v; want context.Canceled, and no join to report", err, called)
+	}
+}
+
+func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	tailnet.JoinAs(fake.TailnetDomain, gman)
+	ctx, cancel := context.WithCancel(t.Context())
+	var got core.Person
+
+	err := tailnet.Serve(ctx, nil, func(_ context.Context, p core.Person) error {
+		got = p
+		cancel()
+		return nil
+	})
+
+	if err != context.Canceled || got != gman {
+		t.Errorf("Serve() = %v, joined as %+v; want context.Canceled, joined as Gman", err, got)
+	}
+}
+
+func TestTailnetServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
+	boom := errors.New("boom")
+
+	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, func(context.Context, core.Person) error { return boom })
+
+	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "record who joined the store: ") {
+		t.Errorf("Serve() = %v, want the joined error", err)
 	}
 }
 
@@ -196,8 +234,81 @@ func TestTailnetServeFailsWithErr(t *testing.T) {
 	boom := errors.New("boom")
 	tailnet := &fake.Tailnet{Err: boom}
 
-	if err := tailnet.Serve(t.Context(), nil); err != boom {
+	if err := tailnet.Serve(t.Context(), nil, nil); err != boom {
 		t.Errorf("Serve() = %v, want Err", err)
+	}
+}
+
+var (
+	gman = core.Person{Login: "gman@example.com", Name: "Gman"}
+	sam  = core.Person{Login: "sam@example.com", Name: "Sam"}
+)
+
+func TestTailnetOwner(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	if got := tailnet.Owner(); got != (core.Person{}) {
+		t.Errorf("Owner() before joining = %+v, want no one", got)
+	}
+
+	tailnet.JoinAs(fake.TailnetDomain, gman)
+	if got := tailnet.Owner(); got != gman || tailnet.Domain() != fake.TailnetDomain {
+		t.Errorf("after JoinAs: Owner() = %+v, Domain() = %q; want Gman at %s", got, tailnet.Domain(), fake.TailnetDomain)
+	}
+	tailnet.Join("other.ts.net")
+	if got := tailnet.Owner(); got != gman {
+		t.Errorf("Owner() after Join = %+v, want Gman still", got)
+	}
+
+	tailnet.Tag()
+	if got := tailnet.Owner(); got != (core.Person{}) {
+		t.Errorf("Owner() once tagged = %+v, want no one", got)
+	}
+}
+
+func TestTailnetWhoIs(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	tailnet.AddPeer("100.64.0.2", sam)
+	tailnet.AddPeer("100.64.0.9", core.Person{})
+
+	tests := []struct {
+		addr string
+		want core.Person
+		ok   bool
+	}{
+		{"100.64.0.2:41234", sam, true},
+		{"100.64.0.2", sam, true},
+		{"100.64.0.9:41234", core.Person{}, false}, // a tagged device
+		{"100.64.0.3:41234", core.Person{}, false}, // no one there
+		{"127.0.0.1:41234", core.Person{}, false},  // looking local makes no one
+	}
+	for _, tt := range tests {
+		if got, ok := tailnet.WhoIs(tt.addr); got != tt.want || ok != tt.ok {
+			t.Errorf("WhoIs(%q) = %+v, %v; want %+v, %v", tt.addr, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestTailnetIdentifyGivesEachRequestItsCaller(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	tailnet.AddPeer("100.64.0.2", sam)
+	h := tailnet.Identify(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := core.CallerOf(r.Context())
+		fmt.Fprintf(w, "%+v %v", c, err)
+	}))
+	ask := func(remoteAddr, host string) string {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = remoteAddr
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+
+	if got, want := ask("100.64.0.2:41234", "localhost"), "{Person:{Login:sam@example.com Name:Sam} Loopback:false} <nil>"; got != want {
+		t.Errorf("Sam naming localhost: %q, want %q", got, want)
+	}
+	if got, want := ask("127.0.0.1:41234", "localhost"), "{Person:{Login: Name:} Loopback:false} the store can't tell who you are"; got != want {
+		t.Errorf("an unknown caller from 127.0.0.1: %q, want %q", got, want)
 	}
 }
 

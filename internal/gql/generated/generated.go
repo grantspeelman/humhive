@@ -28,6 +28,7 @@ type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 
 type ResolverRoot interface {
 	App() AppResolver
+	Me() MeResolver
 	Mutation() MutationResolver
 	Query() QueryResolver
 }
@@ -37,9 +38,16 @@ type DirectiveRoot struct {
 
 type ComplexityRoot struct {
 	App struct {
-		Link func(childComplexity int) int
-		Name func(childComplexity int) int
-		Slug func(childComplexity int) int
+		Link  func(childComplexity int) int
+		Name  func(childComplexity int) int
+		Owner func(childComplexity int) int
+		Slug  func(childComplexity int) int
+	}
+
+	Me struct {
+		Admin func(childComplexity int) int
+		Login func(childComplexity int) int
+		Name  func(childComplexity int) int
 	}
 
 	Mutation struct {
@@ -47,8 +55,14 @@ type ComplexityRoot struct {
 		RemoveApp func(childComplexity int, slug string) int
 	}
 
+	Person struct {
+		Login func(childComplexity int) int
+		Name  func(childComplexity int) int
+	}
+
 	Query struct {
 		Apps    func(childComplexity int) int
+		Me      func(childComplexity int) int
 		Tailnet func(childComplexity int) int
 	}
 
@@ -64,12 +78,17 @@ type ComplexityRoot struct {
 
 type AppResolver interface {
 	Link(ctx context.Context, obj *core.App) (*string, error)
+	Owner(ctx context.Context, obj *core.App) (*core.Person, error)
+}
+type MeResolver interface {
+	Login(ctx context.Context, obj *core.Me) (*string, error)
 }
 type MutationResolver interface {
 	DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error)
 	RemoveApp(ctx context.Context, slug string) (*core.App, error)
 }
 type QueryResolver interface {
+	Me(ctx context.Context) (*core.Me, error)
 	Apps(ctx context.Context) ([]core.App, error)
 	Tailnet(ctx context.Context) (*Tailnet, error)
 }
@@ -104,12 +123,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.App.Name(childComplexity), true
+	case "App.owner":
+		if e.ComplexityRoot.App.Owner == nil {
+			break
+		}
+
+		return e.ComplexityRoot.App.Owner(childComplexity), true
 	case "App.slug":
 		if e.ComplexityRoot.App.Slug == nil {
 			break
 		}
 
 		return e.ComplexityRoot.App.Slug(childComplexity), true
+
+	case "Me.admin":
+		if e.ComplexityRoot.Me.Admin == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Me.Admin(childComplexity), true
+	case "Me.login":
+		if e.ComplexityRoot.Me.Login == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Me.Login(childComplexity), true
+	case "Me.name":
+		if e.ComplexityRoot.Me.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Me.Name(childComplexity), true
 
 	case "Mutation.deployApp":
 		if e.ComplexityRoot.Mutation.DeployApp == nil {
@@ -134,6 +178,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.RemoveApp(childComplexity, args["slug"].(string)), true
 
+	case "Person.login":
+		if e.ComplexityRoot.Person.Login == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Person.Login(childComplexity), true
+	case "Person.name":
+		if e.ComplexityRoot.Person.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Person.Name(childComplexity), true
+
 	case "Query.apps":
 		if e.ComplexityRoot.Query.Apps == nil {
 			break
@@ -141,6 +198,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Apps(childComplexity), true
 
+	case "Query.me":
+		if e.ComplexityRoot.Query.Me == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Me(childComplexity), true
 	case "Query.tailnet":
 		if e.ComplexityRoot.Query.Tailnet == nil {
 			break
@@ -248,11 +311,19 @@ var sources = []*ast.Source{
 	{Name: "../../../schema.graphql", Input: `# Humhive's API: the one contract for every client (the MCP server, the
 # store page). gqlgen generates the Go side from this file (see gqlgen.yml);
 # run ` + "`" + `go generate ./...` + "`" + ` after changing it.
+#
+# The store answers only callers it can tell apart: someone on the store's
+# laptop (who is the admin), or someone on the tailnet whose Tailscale login
+# it gets from WhoIs. Anyone else (WhoIs failed, or a tagged device that
+# belongs to no login) gets only the error "the store can't tell who you
+# are", for every query and mutation.
 
 "A file sent with the GraphQL multipart request spec."
 scalar Upload
 
 type Query {
+  "Who is calling, and whether they're the store's admin."
+  me: Me!
   "Every app in the store, oldest first."
   apps: [App!]!
   """
@@ -298,6 +369,42 @@ type App {
   joined the tailnet (its owner hasn't logged in to Tailscale yet).
   """
   link: String
+  """
+  Who added the app, with the name they had then. Apps added on the store's
+  laptop are the admin's. Apps added there before the store joined the
+  tailnet, and apps from before apps had owners, go to the admin when the
+  store joins; until then, this is null.
+  """
+  owner: Person
+}
+
+"Who is calling the store."
+type Me {
+  """
+  Their Tailscale login, like sam@example.com. On the store's laptop, the
+  admin's. Null on the store's laptop before the store has joined the tailnet:
+  there's no admin login yet.
+  """
+  login: String
+  """
+  The name to show for them: their Tailscale display name, or their login when
+  they have none. On the store's laptop before the store has joined the
+  tailnet, "the laptop's owner".
+  """
+  name: String!
+  """
+  Whether they're the store's admin: on the store's laptop, or signed in to
+  Tailscale as the login that first joined the store to the tailnet.
+  """
+  admin: Boolean!
+}
+
+"Someone on the owner's tailnet."
+type Person {
+  "Their Tailscale login, like sam@example.com."
+  login: String!
+  "The name to show for them: their Tailscale display name, or their login."
+  name: String!
 }
 
 """
@@ -334,8 +441,32 @@ func (ec *executionContext) childFields_App(ctx context.Context, field graphql.C
 		return ec.fieldContext_App_name(ctx, field)
 	case "link":
 		return ec.fieldContext_App_link(ctx, field)
+	case "owner":
+		return ec.fieldContext_App_owner(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type App", field.Name)
+}
+
+func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "login":
+		return ec.fieldContext_Me_login(ctx, field)
+	case "name":
+		return ec.fieldContext_Me_name(ctx, field)
+	case "admin":
+		return ec.fieldContext_Me_admin(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
+}
+
+func (ec *executionContext) childFields_Person(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "login":
+		return ec.fieldContext_Person_login(ctx, field)
+	case "name":
+		return ec.fieldContext_Person_name(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Person", field.Name)
 }
 
 func (ec *executionContext) childFields_Tailnet(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -657,6 +788,107 @@ func (ec *executionContext) fieldContext_App_link(_ context.Context, field graph
 	return graphql.NewScalarFieldContext("App", field, true, true, "String")
 }
 
+func (ec *executionContext) _App_owner(ctx context.Context, field graphql.CollectedField, obj *core.App) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_App_owner(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.App().Owner(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.Person) graphql.Marshaler {
+			return ec.marshalOPerson2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐPerson(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_App_owner(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "App",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Person(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Me_login(ctx context.Context, field graphql.CollectedField, obj *core.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Me_login(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Me().Login(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Me_login(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Me", field, true, true, "String")
+}
+
+func (ec *executionContext) _Me_name(ctx context.Context, field graphql.CollectedField, obj *core.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Me_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Me_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Me", field, false, false, "String")
+}
+
+func (ec *executionContext) _Me_admin(ctx context.Context, field graphql.CollectedField, obj *core.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Me_admin(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Admin, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Me_admin(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Me", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _Mutation_deployApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -741,6 +973,84 @@ func (ec *executionContext) fieldContext_Mutation_removeApp(ctx context.Context,
 	if fc.Args, err = ec.field_Mutation_removeApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Person_login(ctx context.Context, field graphql.CollectedField, obj *core.Person) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Person_login(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Login, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Person_login(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Person", field, false, false, "String")
+}
+
+func (ec *executionContext) _Person_name(ctx context.Context, field graphql.CollectedField, obj *core.Person) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Person_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Person_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Person", field, false, false, "String")
+}
+
+func (ec *executionContext) _Query_me(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_me(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Me(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.Me) graphql.Marshaler {
+			return ec.marshalNMe2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐMe(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_me(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Me(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -2039,6 +2349,56 @@ func (ec *executionContext) _App(ctx context.Context, sel ast.SelectionSet, obj 
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._App_link(ctx, field, obj)
 				})
+		case "owner":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._App_owner(ctx, field, obj)
+				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var meImplementors = []string{"Me"}
+
+func (ec *executionContext) _Me(ctx context.Context, sel ast.SelectionSet, obj *core.Me) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, meImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Me")
+		case "login":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Me_login(ctx, field, obj)
+				})
+		case "name":
+			out.Values[i] = ec._Me_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "admin":
+			out.Values[i] = ec._Me_admin(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -2106,6 +2466,44 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 	return out
 }
 
+var personImplementors = []string{"Person"}
+
+func (ec *executionContext) _Person(ctx context.Context, sel ast.SelectionSet, obj *core.Person) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, personImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Person")
+		case "login":
+			out.Values[i] = ec._Person_login(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._Person_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var queryImplementors = []string{"Query"}
 
 func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) graphql.Marshaler {
@@ -2125,6 +2523,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Query")
+		case "me":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_me(ctx, field)
+				})
 		case "apps":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -2610,6 +3014,14 @@ func (ec *executionContext) marshalNBoolean2bool(ctx context.Context, sel ast.Se
 	return res
 }
 
+func (ec *executionContext) marshalNMe2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐMe(ctx context.Context, sel ast.SelectionSet, v *core.Me) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "Me!")
+		return graphql.Null
+	}
+	return ec._Me(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNString2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -2816,6 +3228,13 @@ func (ec *executionContext) marshalOBoolean2ᚖbool(ctx context.Context, sel ast
 	_ = ctx
 	res := graphql.MarshalBoolean(*v)
 	return res
+}
+
+func (ec *executionContext) marshalOPerson2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐPerson(ctx context.Context, sel ast.SelectionSet, v *core.Person) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Person(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOString2ᚖstring(ctx context.Context, v any) (*string, error) {
