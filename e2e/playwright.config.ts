@@ -36,13 +36,19 @@ export default defineConfig({
       // Port 0: the store and the local tailnet each take a free port. The
       // store page's address, from the line `humhive serve` prints once it
       // has joined the local tailnet, goes into process.env.HUMHIVE_STORE.
+      // The line after it gives the address where every caller is a family
+      // member, Sam, rather than the owner (fake.LocalTailnet), which goes
+      // into process.env.HUMHIVE_FAMILY_STORE.
       command: `"${bin}" serve --listen 127.0.0.1:0`,
       env: {
         HOME: home,
         XDG_DATA_HOME: `${home}/data`,
         XDG_STATE_HOME: `${home}/state`,
       },
-      wait: { stderr: /the store page is at (?<humhive_store>https:\/\/127\.0\.0\.1:\d+\/)/ },
+      wait: {
+        stderr:
+          /the store page is at (?<humhive_store>https:\/\/127\.0\.0\.1:\d+\/)\n.*a family member, Sam, has the store page at (?<humhive_family_store>https:\/\/127\.0\.0\.1:\d+\/)/,
+      },
       stdout: 'pipe',
       stderr: 'pipe',
       timeout: 30_000,

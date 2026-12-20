@@ -1,64 +1,10 @@
-import { test, expect, type APIRequestContext, type BrowserContext, type Frame, type Locator, type Page } from '@playwright/test';
-
-// The store page's address on the local tailnet, like https://127.0.0.1:41234/
-// (see playwright.config.ts).
-function storePage(): string {
-  const url = process.env.HUMHIVE_STORE;
-  if (!url) throw new Error('HUMHIVE_STORE is not set: did humhive serve start?');
-  return url;
-}
-
-type App = { slug: string; name: string; link: string };
-
-// Deploys an app through the GraphQL API, as `humhive mcp` does: a
-// multipart upload with the X-Humhive header. Given a slug, it updates that
-// app instead of adding one.
-async function deploy(request: APIRequestContext, html: string, slug?: string) {
-  const response = await request.post(new URL('/graphql', storePage()).href, {
-    headers: { 'X-Humhive': '1' },
-    multipart: {
-      operations: JSON.stringify({
-        query: 'mutation ($file: Upload!, $slug: String) { deployApp(file: $file, slug: $slug) { slug name link } }',
-        variables: { file: null, slug: slug ?? null },
-      }),
-      // Not "0": JavaScript puts integer keys first, and the spec wants
-      // operations first.
-      map: JSON.stringify({ file: ['variables.file'] }),
-      file: { name: 'app.html', mimeType: 'text/html', buffer: Buffer.from(html) },
-    },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
-  const body = await response.json();
-  expect(body.errors).toBeUndefined();
-  return body.data.deployApp as App;
-}
-
-// Removes the app with the slug through the GraphQL API, as `humhive mcp`
-// does.
-async function remove(request: APIRequestContext, slug: string) {
-  const response = await request.post(new URL('/graphql', storePage()).href, {
-    headers: { 'X-Humhive': '1' },
-    data: { query: 'mutation ($slug: String!) { removeApp(slug: $slug) { slug name link } }', variables: { slug } },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
-  const body = await response.json();
-  expect(body.errors).toBeUndefined();
-  return body.data.removeApp as App;
-}
+import { test, expect, type BrowserContext, type Frame, type Locator, type Page } from '@playwright/test';
+import { deploy, emptyStore, remove, storePage } from './store';
 
 // Each test starts with an empty store, whichever browser ran before it on
 // the same store: the page builds only the cards near the screen, so on the
 // iPhone's small screen an app far down the list has no link to find yet.
-test.beforeEach(async ({ request }) => {
-  const response = await request.post(new URL('/graphql', storePage()).href, {
-    headers: { 'X-Humhive': '1' },
-    data: { query: '{ apps { slug } }' },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
-  const body = await response.json();
-  expect(body.errors).toBeUndefined();
-  for (const { slug } of body.data.apps as { slug: string }[]) await remove(request, slug);
-});
+test.beforeEach(async ({ request }) => emptyStore(request));
 
 // Clicks an app's link on the store page and returns the app's new tab,
 // once it has loaded the app's address.
@@ -111,8 +57,8 @@ test('an app goes through the whole loop: deployed, listed, opened, updated and 
   const todo = await deploy(request, `<!doctype html><title>Todo before ${browser}</title><h1>Before</h1>`);
   expect(todo.link).toBe(`${origin}/apps/${todo.slug}/`);
 
-  // The store page lists both apps, and shows who you're signed in as: on
-  // the e2e build's local tailnet everyone is its owner, Gman.
+  // The store page lists both apps, and shows who you're signed in as: at
+  // the e2e build's local tailnet's address everyone is its owner, Gman.
   await page.goto(storePage());
   await expect(page.getByText('Signed in as Gman', { exact: true })).toBeVisible({ timeout: 30_000 });
   const link = page.getByRole('link', { name: `Open ${todo.name}`, exact: true });

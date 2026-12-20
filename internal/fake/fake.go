@@ -5,7 +5,7 @@
 //   - core.Tailnet: Tailnet, a tailnet in memory that is also the fake of
 //     Tailscale's WhoIs (who is calling), and LocalTailnet, a tailnet on this
 //     machine for the end-to-end test build, where every caller is its
-//     Owner;
+//     Owner, but on a second address for a FamilyMember;
 //   - mcpserver.Store: StoreAPI, the store as `humhive mcp` sees it;
 //   - install.Commands: Commands, the programs `humhive install` runs.
 package fake
