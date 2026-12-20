@@ -278,7 +278,7 @@ func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 	deploy(t, service, "<title>Todo</title>")
 	doc := []byte("<title>Shopping list</title><p>new")
 
-	app, err := service.Update(t.Context(), "todo", doc)
+	app, err := service.Update(onLaptop(t), "todo", doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
 	service, _ := newService(t)
 
-	_, err := service.Update(t.Context(), "nope", []byte("<title>Todo</title>"))
+	_, err := service.Update(onLaptop(t), "nope", []byte("<title>Todo</title>"))
 
 	if !errors.Is(err, core.ErrNoAppToUpdate) || !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Update(nope) error = %v, want ErrNoAppToUpdate, an ErrNotFound", err)
@@ -316,7 +316,7 @@ func TestUpdateWithoutATitleAsksForOne(t *testing.T) {
 	service, _ := newService(t)
 	deploy(t, service, "<title>Todo</title>")
 
-	_, err := service.Update(t.Context(), "todo", []byte("<h1>No title</h1>"))
+	_, err := service.Update(onLaptop(t), "todo", []byte("<h1>No title</h1>"))
 
 	if !errors.Is(err, core.ErrNoTitle) {
 		t.Errorf("Update() without a <title>: error = %v, want ErrNoTitle", err)
@@ -330,7 +330,7 @@ func TestUpdateReportsAStoreFailure(t *testing.T) {
 	service, store := newService(t)
 	store.Close()
 
-	_, err := service.Update(t.Context(), "todo", []byte("<title>Todo</title>"))
+	_, err := service.Update(onLaptop(t), "todo", []byte("<title>Todo</title>"))
 
 	if err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Update() on a closed store: error = %v, want the store's error", err)
@@ -343,7 +343,7 @@ func TestRemoveTakesTheAppAway(t *testing.T) {
 		deploy(t, service, doc)
 	}
 
-	app, err := service.Remove(t.Context(), "todo")
+	app, err := service.Remove(onLaptop(t), "todo")
 
 	if err != nil || app.Slug != "todo" || app.Name != "Todo" {
 		t.Errorf("Remove(todo) = %+v, %v; want the removed app", app, err)
@@ -354,7 +354,159 @@ func TestRemoveTakesTheAppAway(t *testing.T) {
 	if _, err := service.Page(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Page(todo) after Remove() error = %v, want ErrNotFound", err)
 	}
-	if _, err := service.Remove(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
+	if _, err := service.Remove(onLaptop(t), "todo"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove(todo) again: error = %v, want ErrNotFound", err)
+	}
+}
+
+// joinedWithSamsTodo returns a Service whose store has joined the tailnet as Gman, the
+// admin, with an app titled Todo that Sam deployed from the tailnet.
+func joinedWithSamsTodo(t *testing.T) *core.Service {
+	t.Helper()
+	service, _ := newService(t)
+	if err := service.Joined(t.Context(), gman); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Deploy(onTailnet(t, sam), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestOnlyTheOwnerOrTheAdminUpdatesAnApp(t *testing.T) {
+	doc := []byte("<title>Chores</title>")
+	tests := []struct {
+		name string
+		ctx  func(t *testing.T) context.Context
+	}{
+		{"its owner", func(t *testing.T) context.Context { return onTailnet(t, sam) }},
+		{"the admin on the tailnet", func(t *testing.T) context.Context { return onTailnet(t, gman) }},
+		{"the admin on the laptop", onLaptop},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := joinedWithSamsTodo(t)
+
+			app, err := service.Update(tt.ctx(t), "todo", doc)
+
+			// The app stays Sam's, whoever updates it.
+			if err != nil || app.Name != "Chores" || app.Owner != sam {
+				t.Errorf("Update() = %+v, %v; want Chores, still Sam's", app, err)
+			}
+		})
+	}
+}
+
+func TestOnlyTheOwnerOrTheAdminRemovesAnApp(t *testing.T) {
+	for name, ctx := range map[string]func(t *testing.T) context.Context{
+		"its owner":                func(t *testing.T) context.Context { return onTailnet(t, sam) },
+		"the admin on the tailnet": func(t *testing.T) context.Context { return onTailnet(t, gman) },
+		"the admin on the laptop":  onLaptop,
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := joinedWithSamsTodo(t)
+
+			app, err := service.Remove(ctx(t), "todo")
+
+			if err != nil || app.Slug != "todo" {
+				t.Errorf("Remove() = %+v, %v; want todo removed", app, err)
+			}
+		})
+	}
+}
+
+func TestSomeoneElseCantChangeAnApp(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	kim := onTailnet(t, core.Person{Login: "kim@example.com", Name: "Kim"})
+	// The login decides, not the name.
+	notSam := onTailnet(t, core.Person{Login: "other@example.com", Name: "Sam"})
+
+	for _, ctx := range []context.Context{kim, notSam} {
+		if _, err := service.Update(ctx, "todo", []byte("<title>Chores</title>")); !errors.Is(err, core.ErrNotYours) {
+			t.Errorf("Update() by someone else: error = %v, want ErrNotYours", err)
+		}
+		if _, err := service.Remove(ctx, "todo"); !errors.Is(err, core.ErrNotYours) {
+			t.Errorf("Remove() by someone else: error = %v, want ErrNotYours", err)
+		}
+	}
+	if got, want := core.ErrNotYours.Error(), "that app isn't yours; only its owner or the admin can change it"; got != want {
+		t.Errorf("ErrNotYours = %q, want %q", got, want)
+	}
+	if app, err := service.App(t.Context(), "todo"); err != nil || app.Name != "Todo" || app.Owner != sam {
+		t.Errorf("App(todo) = %+v, %v; want it unchanged, Sam's", app, err)
+	}
+}
+
+func TestAnAppWithoutAnOwnerIsTheAdminsToChange(t *testing.T) {
+	// Deployed on the laptop before the store joined: no owner yet.
+	service, _ := newService(t)
+	deploy(t, service, "<title>Todo</title>")
+
+	if _, err := service.Update(onTailnet(t, sam), "todo", []byte("<title>Chores</title>")); !errors.Is(err, core.ErrNotYours) {
+		t.Errorf("Update() by Sam: error = %v, want ErrNotYours", err)
+	}
+	if app, err := service.Update(onLaptop(t), "todo", []byte("<title>Chores</title>")); err != nil || app.Name != "Chores" {
+		t.Errorf("Update() on the laptop = %+v, %v; want Chores", app, err)
+	}
+}
+
+func TestChangesNeedACallerTheStoreCanTell(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	for name, ctx := range map[string]context.Context{
+		"no caller":                        t.Context(),
+		"a tailnet caller without a login": onTailnet(t, core.Person{Name: "Tagged"}),
+	} {
+		if _, err := service.Update(ctx, "todo", []byte("<title>Chores</title>")); !errors.Is(err, core.ErrUnidentified) {
+			t.Errorf("Update() by %s: error = %v, want ErrUnidentified", name, err)
+		}
+		if _, err := service.Remove(ctx, "todo"); !errors.Is(err, core.ErrUnidentified) {
+			t.Errorf("Remove() by %s: error = %v, want ErrUnidentified", name, err)
+		}
+	}
+	if app, err := service.App(t.Context(), "todo"); err != nil || app.Name != "Todo" {
+		t.Errorf("App(todo) = %+v, %v; want it unchanged", app, err)
+	}
+}
+
+func TestAnUnknownSlugIsNotFoundForAnyone(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	kim := onTailnet(t, core.Person{Login: "kim@example.com", Name: "Kim"})
+
+	if _, err := service.Update(kim, "nope", []byte("<title>Chores</title>")); !errors.Is(err, core.ErrNoAppToUpdate) {
+		t.Errorf("Update(nope) by Kim: error = %v, want ErrNoAppToUpdate", err)
+	}
+	if _, err := service.Remove(kim, "nope"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove(nope) by Kim: error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRemoveReportsAStoreFailure(t *testing.T) {
+	service, store := newService(t)
+	store.Close()
+
+	_, err := service.Remove(onLaptop(t), "todo")
+
+	if err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove() on a closed store: error = %v, want the store's error", err)
+	}
+}
+
+func TestMayChange(t *testing.T) {
+	tests := []struct {
+		name  string
+		me    core.Me
+		owner core.Person
+		want  bool
+	}{
+		{"the owner", core.Me{Person: sam}, sam, true},
+		{"someone else", core.Me{Person: sam}, gman, false},
+		{"the admin", core.Me{Person: gman, Admin: true}, sam, true},
+		{"the admin, an app without an owner", core.Me{Admin: true}, core.Person{}, true},
+		{"no login, an app without an owner", core.Me{Person: core.Person{Name: "Tagged"}}, core.Person{}, false},
+	}
+	for _, tt := range tests {
+		if got := tt.me.MayChange(tt.owner); got != tt.want {
+			t.Errorf("%s: MayChange() = %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

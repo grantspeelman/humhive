@@ -47,6 +47,19 @@ Feature: The store knows who is calling
       | from a device Tailscale can't place |
       | from a tagged device with no login  |
 
+  @assumed @s2
+  Scenario Outline: A caller the store can't identify can't change an app
+    Given "Gman" has added an app titled "Todo list"
+    And I am on the tailnet from a device Tailscale can't place
+    When I try to <change>
+    Then I'm told "the store can't tell who you are"
+    And "Todo list" is unchanged
+
+    Examples:
+      | change                                                  |
+      | deploy an app titled "Chores" with the slug "todo-list" |
+      | remove the app with the slug "todo-list"                |
+
   @s1
   Scenario: The store still knows its admin after it is tagged and restarted
     Given the store has been tagged and restarted

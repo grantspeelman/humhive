@@ -43,6 +43,11 @@ var ErrNotFound = errors.New("no app with that slug")
 // instead.
 var ErrNoAppToUpdate = fmt.Errorf("%w; omit slug to create one", ErrNotFound)
 
+// ErrNotYours is returned when someone other than an app's owner or the
+// admin tries to update or remove it (the family plan's D5). Nothing
+// changes. Its wording is the owner's.
+var ErrNotYours = errors.New("that app isn't yours; only its owner or the admin can change it")
+
 // ErrSlugTaken is returned by Store.Add when another app has the slug.
 var ErrSlugTaken = errors.New("slug already taken")
 

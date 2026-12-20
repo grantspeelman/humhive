@@ -33,11 +33,13 @@ const header = "X-Humhive"
 // maxAnswer caps how much of an answer is read.
 const maxAnswer = 4 << 20
 
-// The messages schema.graphql documents for a slug no app has, which the
-// client turns into the mcpserver errors for them.
+// The messages schema.graphql documents for a slug no app has, and for an
+// app that belongs to someone else, which the client turns into the
+// mcpserver errors for them.
 const (
 	noAppToUpdate = "no app with that slug; omit slug to create one"
 	noSuchApp     = "no app with that slug"
+	notYours      = "that app isn't yours; only its owner or the admin can change it"
 )
 
 const (
@@ -95,12 +97,8 @@ func (c *Client) Deploy(ctx context.Context, html []byte, slug string) (mcpserve
 	var data struct {
 		DeployApp mcpserver.App `json:"deployApp"`
 	}
-	err := c.do(ctx, form.FormDataContentType(), &body, &data)
-	if saidOnly(err, noAppToUpdate) {
-		return mcpserver.App{}, fmt.Errorf("the Humhive store said: %w", mcpserver.ErrNoAppToUpdate)
-	}
-	if err != nil {
-		return mcpserver.App{}, err
+	if err := c.do(ctx, form.FormDataContentType(), &body, &data); err != nil {
+		return mcpserver.App{}, known(err, noAppToUpdate, mcpserver.ErrNoAppToUpdate)
 	}
 	return c.checked(data.DeployApp)
 }
@@ -111,12 +109,8 @@ func (c *Client) Remove(ctx context.Context, slug string) (mcpserver.App, error)
 		RemoveApp mcpserver.App `json:"removeApp"`
 	}
 	body := encode(request{Query: removeMutation, Variables: map[string]any{"slug": slug}})
-	err := c.do(ctx, "application/json", strings.NewReader(body), &data)
-	if saidOnly(err, noSuchApp) {
-		return mcpserver.App{}, fmt.Errorf("the Humhive store said: %w", mcpserver.ErrNoSuchApp)
-	}
-	if err != nil {
-		return mcpserver.App{}, err
+	if err := c.do(ctx, "application/json", strings.NewReader(body), &data); err != nil {
+		return mcpserver.App{}, known(err, noSuchApp, mcpserver.ErrNoSuchApp)
 	}
 	return c.checked(data.RemoveApp)
 }
@@ -199,6 +193,21 @@ type storeSaid []string
 
 func (e storeSaid) Error() string {
 	return "the Humhive store said: " + strings.Join(e, "; ")
+}
+
+// known turns the store's answer err into the mcpserver error the
+// assistant is told what to do about: notFound when the store said only
+// missing (its message for a slug no app has), and mcpserver.ErrNotYours
+// when it said only that the app is someone else's. Any other err is
+// returned as it is.
+func known(err error, missing string, notFound error) error {
+	switch {
+	case saidOnly(err, missing):
+		return fmt.Errorf("the Humhive store said: %w", notFound)
+	case saidOnly(err, notYours):
+		return fmt.Errorf("the Humhive store said: %w", mcpserver.ErrNotYours)
+	}
+	return err
 }
 
 // saidOnly tells whether err is the store answering with message alone.

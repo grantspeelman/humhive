@@ -335,3 +335,24 @@ func TestCommandsRecordAndAnswer(t *testing.T) {
 		t.Errorf("Ran() = %q, want %q", got, want)
 	}
 }
+
+func TestStoreAPIRefusesSomeoneElsesApp(t *testing.T) {
+	store := fake.StoreAPI{Theirs: []string{"app-1"}}
+	if _, err := store.Deploy(t.Context(), []byte("one"), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	_, deployErr := store.Deploy(t.Context(), []byte("one again"), "app-1")
+	_, removeErr := store.Remove(t.Context(), "app-1")
+
+	if deployErr != mcpserver.ErrNotYours || removeErr != mcpserver.ErrNotYours {
+		t.Errorf("Deploy, Remove of someone else's app = %v, %v; want ErrNotYours", deployErr, removeErr)
+	}
+	if v := store.Versions("app-1"); len(v) != 1 || len(store.Deployed) != 1 {
+		t.Errorf("Versions(app-1) = %q, Deployed = %q; want only the first", v, store.Deployed)
+	}
+	// An unknown slug is still not found.
+	if _, err := store.Remove(t.Context(), "nope"); err != mcpserver.ErrNoSuchApp {
+		t.Errorf("Remove(nope) = %v, want ErrNoSuchApp", err)
+	}
+}

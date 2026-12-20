@@ -327,3 +327,30 @@ func TestAppsShowTheirOwner(t *testing.T) {
 		t.Errorf("apps = %s %+v, want %s", resp.Data, resp.Errors, want)
 	}
 }
+
+func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	if err := service.Joined(t.Context(), core.Person{Login: "gman@example.com", Name: "Gman"}); err != nil {
+		t.Fatal(err)
+	}
+	sam := core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	kim := core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+	doAs(t, h, upload(t, "<title>Todo list</title>"), sam)
+	slug := "todo-list"
+
+	updated := doAs(t, h, uploadTo(t, "<title>Chores</title>", &slug), kim)
+	removed := doAs(t, h, query(`mutation { removeApp(slug: "todo-list") { slug } }`), kim)
+
+	want := "that app isn't yours; only its owner or the admin can change it"
+	for name, resp := range map[string]response{"deployApp": updated, "removeApp": removed} {
+		if string(resp.Data) != "null" || len(resp.Errors) != 1 || resp.Errors[0].Message != want {
+			t.Errorf("%s by Kim = %s %+v, want only the error %q", name, resp.Data, resp.Errors, want)
+		}
+	}
+	// The admin updates it, and it stays Sam's.
+	do(t, h, uploadTo(t, "<title>Chores</title>", &slug))
+	if resp := do(t, h, query(`{ apps { name owner { name } } }`)); string(resp.Data) != `{"apps":[{"name":"Chores","owner":{"name":"Sam"}}]}` {
+		t.Errorf("apps = %s %+v, want Chores, Sam's", resp.Data, resp.Errors)
+	}
+}
