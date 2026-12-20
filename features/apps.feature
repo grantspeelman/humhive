@@ -15,3 +15,22 @@ Feature: Apps get their own address
     And "Todo list" has no address yet
     When the store joins my tailnet as "humhive.tail-test.ts.net"
     Then "Todo list" has the address "https://humhive.tail-test.ts.net/apps/todo-list/"
+
+  @pending @s5
+  Scenario: Each app gets an address of its own, apart from the store's
+    Given I have added an app titled "Notes"
+    When I add an app titled "Todo list"
+    Then "Todo list" has an address apart from the store's and from "Notes"'s
+    And opening "Todo list" at its own address shows "Todo list"
+
+  @pending @s5
+  Scenario: An old link still finds the app
+    Given I have added an app titled "Todo list"
+    When I open "https://humhive.tail-test.ts.net/apps/todo-list/"
+    Then I'm sent on to "Todo list" at its own address
+
+  @pending @s5
+  Scenario: An app's address can't be used to manage the store
+    Given I have added an app titled "Todo list"
+    When I try to manage the store from "Todo list"'s own address
+    Then the store isn't found there

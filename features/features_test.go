@@ -2,7 +2,7 @@
 // in-process under go test, so they count toward coverage. The steps call
 // the store's real HTTP handler (GraphQL included) over in-memory SQLite,
 // with the fake clock and IDs. The feature files stay in the store's own
-// language; the API details live here.
+// language; the API details live here. Scenarios tagged @pending are skipped.
 package features
 
 import (
@@ -40,6 +40,9 @@ func TestFeatures(t *testing.T) {
 			Paths:    []string{"."},
 			Strict:   true,
 			TestingT: t,
+			// Scenarios tagged @pending are specified but not built yet; a
+			// plan slice removes the tag when it builds them.
+			Tags: "~@pending",
 		},
 	}
 	if suite.Run() != 0 {

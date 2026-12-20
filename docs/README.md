@@ -11,5 +11,6 @@ How Humhive is meant to work, how it's built, and why.
 - [Conventions](conventions/README.md): scoped rules for writing code and docs here, delivered to agents as they work.
 - [Review process](review-process.md): the reviewer sub-agents that review every change, how they are picked, and the summary the user sees.
 - [Spike findings](spike-findings.md): what the packaging and tsnet spikes found, and the rules they set.
+- [Discovery: family security layers](discovery/family-security-layers.md): the frame, assumptions and the owner's answers behind the pending family-use scenarios.
 
 What comes next is in the [roadmap](../ROADMAP.md). Plans for work in progress or done are in [`plans/`](../plans/).
