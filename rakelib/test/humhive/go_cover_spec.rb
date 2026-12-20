@@ -72,6 +72,15 @@ describe Humhive::GoCover do
       _(cover.measured_packages.map(&:import_path)).must_equal %w[example.com/m/core example.com/m/mixed]
     end
 
+    it "leaves out the quality suite, in quality/ and below" do
+      go.listing = package("core", "a.go" => "package core\n") +
+                   package("quality", "steps.go" => "package quality\n") +
+                   package("quality/web", "w.go" => "package web\n") +
+                   package("qualityx", "q.go" => "package qualityx\n")
+
+      _(cover.measured_packages.map(&:import_path)).must_equal %w[example.com/m/core example.com/m/qualityx]
+    end
+
     it "lists the build with the tags, with each package's test files" do
       # Test files, then external test files: "TestGoFiles,XTestGoFiles".
       go.listing = package("core", { "a.go" => "package core\n" }, "b_test.go,a_test.go,x_test.go") +
@@ -126,14 +135,33 @@ describe Humhive::GoCover do
       _(out.string).must_include "branches: 6/6"
       tests = go.commands.select { |c| c[1] == "test" }
       _(tests.map { |c| c.reject { |arg| arg.start_with?("-coverprofile=") } }).must_equal [
-        ["go", "test", "-coverpkg=example.com/m/core,example.com/m/web", "./..."],
-        ["go", "test", "-tags=e2e", "-coverpkg=example.com/m/core,example.com/m/web", "./..."]
+        ["go", "test", "-coverpkg=example.com/m/core,example.com/m/web", "example.com/m/core", "example.com/m/web"],
+        ["go", "test", "-tags=e2e", "-coverpkg=example.com/m/core,example.com/m/web", "example.com/m/core", "example.com/m/web"]
       ]
       # The builds don't differ, so gobco runs once per package.
       _(go.gobco_commands).must_equal [
         %w[go tool gobco -branch -stats STATS ./core], %w[go tool gobco -branch -stats STATS ./web]
       ]
       _(out.string).must_include "with and without -tags e2e"
+    end
+
+    it "runs the tests in features/ but not the quality suite's, in both builds" do
+      features = "example.com/m/features\t#{dir}/features\t\tfeatures_test.go,\n"
+      quality = "example.com/m/quality\t#{dir}/quality\t\tquality_test.go,\n" \
+                "example.com/m/quality/web\t#{dir}/quality/web\tw.go\tw_test.go,\n"
+      go.listing += features + quality
+      %w[features quality/web].each { |rel| FileUtils.mkdir_p(File.join(dir, rel)) }
+
+      cover.run
+
+      tests = go.commands.select { |c| c[1] == "test" }
+      _(tests.size).must_equal 2
+      tests.each do |command|
+        _(command).must_include "example.com/m/features"
+        _(command.grep(/quality/)).must_be_empty
+        _(command.last(3)).must_equal %w[example.com/m/core example.com/m/web example.com/m/features]
+      end
+      _(go.gobco_commands.map(&:last)).must_equal %w[./core ./web]
     end
 
     it "runs gobco again with the tags, sharing the stats file, where a package's files differ" do
@@ -217,7 +245,7 @@ describe Humhive::GoCover do
       go.fail << "test"
 
       error = _ { cover.run }.must_raise Humhive::Error
-      _(error.message).must_match(/\AFAIL: go test -coverpkg=\S+ -coverprofile=\S+ \.\/\.\.\. failed:\ntest broke\z/)
+      _(error.message).must_match(/\AFAIL: go test -coverpkg=\S+ -coverprofile=\S+ example\.com\/m\/core example\.com\/m\/web failed:\ntest broke\z/)
     end
 
     it "fails when there's nothing to measure" do

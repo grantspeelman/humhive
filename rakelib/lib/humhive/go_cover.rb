@@ -3,9 +3,12 @@
 # normal build and in the end-to-end test build (`-tags e2e`, D29), whose
 # tagged files only count there.
 #
-# Statements: one `go test -coverpkg=<measured packages> ./...` run per
+# Statements: one `go test -coverpkg=<measured packages> <packages>` run per
 # build, so a package's code counts when any package's tests reach it, the
-# godog scenarios in features/ included. The two profiles are merged, a block
+# godog scenarios in features/ included. <packages> is every package `go list
+# ./...` lists, less the quality suite in quality/ and below: its scenarios
+# check quality requirements, not coverage, so they don't count toward the
+# 100% (ADR 0026; Testing levels in docs/code-design.md). The two profiles are merged, a block
 # counting as covered if either build covered it, so a file in only one
 # build needs covering there. The profiles are read here rather than through
 # `go tool cover -func`, whose rounded total shows 99.96% as 100.0%.
@@ -25,7 +28,7 @@
 #
 # Measured packages: every package in the module (`go list ./...`, which
 # would leave out any nested module) with Go files in either
-# build, except generated ones: a package whose non-test Go files all carry
+# build, except the quality suite's and generated ones: a package whose non-test Go files all carry
 # Go's "// Code generated ... DO NOT EDIT." header
 # (https://go.dev/s/generatedcode) is left out. That's gqlgen's
 # internal/gql/generated today. Its code is rewritten from schema.graphql on
@@ -44,6 +47,9 @@ module Humhive
     # The build tags of the end-to-end test build (D29), measured besides
     # the normal build.
     TAGS = %w[e2e].freeze
+    # The quality suite's directory (ADR 0026), left out of the statement
+    # run and the measured packages.
+    QUALITY = "quality"
 
     # files are the package's Go files in a build, and tests its test files.
     Package = Data.define(:import_path, :dir, :files, :tests)
@@ -57,27 +63,39 @@ module Humhive
     end
 
     def run
-      plain = measured_packages
+      plain_all = packages
+      plain = measured(plain_all)
       fail! "no Go packages to measure in #{@root}" if plain.empty?
-      tagged = measured_packages(TAGS)
-      check_statements(plain, tagged)
+      tagged_all = packages(TAGS)
+      tagged = measured(tagged_all)
+      check_statements([[[], plain_all, plain], [TAGS, tagged_all, tagged]])
       check_branches(plain, tagged)
       @out.puts "go coverage: 100% of statements and branches, with and without -tags #{TAGS.join(',')}"
     end
 
     # The module's packages with Go files in the build with tags, less the
-    # generated ones.
-    def measured_packages(tags = [])
+    # quality suite's and the generated ones.
+    def measured_packages(tags = []) = measured(packages(tags))
+
+    # The module's packages in the build with tags, test-only ones included,
+    # less the quality suite's.
+    def packages(tags = [])
       format = "{{.ImportPath}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .TestGoFiles \",\"}},{{join .XTestGoFiles \",\"}}"
       listing = go!("list", *tag_flags(tags), "-f", format, "./...")
       listing.lines(chomp: true).reject(&:empty?).filter_map do |line|
         import_path, dir, files, tests = line.split("\t", 4)
-        files = files.to_s.split(",")
-        next if files.empty?
-        next if files.all? { |file| generated?(File.join(dir, file)) }
+        next if quality?(dir)
 
-        Package.new(import_path, dir, files, tests.to_s.split(",").reject(&:empty?).sort)
+        Package.new(import_path, dir, files.to_s.split(","), tests.to_s.split(",").reject(&:empty?).sort)
       end
+    end
+
+    # Whether the package directory is the quality suite's or below it, both
+    # sides resolved through symlinks as in relative.
+    def quality?(dir)
+      dir = File.realpath(dir) if File.directory?(dir)
+      quality = File.join(File.realpath(@root), QUALITY)
+      dir == quality || dir.start_with?(File.join(quality, ""))
     end
 
     # Whether the Go file at path has the generated-code header before its
@@ -109,12 +127,18 @@ module Humhive
 
     private
 
-    def check_statements(plain, tagged)
+    # The packages with non-test Go files that aren't all generated.
+    def measured(packages)
+      packages.reject { |package| package.files.empty? || package.files.all? { |file| generated?(File.join(package.dir, file)) } }
+    end
+
+    # builds are [tags, the packages whose tests run, the measured packages].
+    def check_statements(builds)
       Dir.mktmpdir("humhive-cover") do |tmp|
-        profiles = [[[], plain], [TAGS, tagged]].each_with_index.map do |(tags, packages), i|
+        profiles = builds.each_with_index.map do |(tags, packages, measuring), i|
           profile = File.join(tmp, "cover#{i}.out")
-          coverpkg = packages.map(&:import_path).join(",")
-          go!("test", *tag_flags(tags), "-coverpkg=#{coverpkg}", "-coverprofile=#{profile}", "./...")
+          coverpkg = measuring.map(&:import_path).join(",")
+          go!("test", *tag_flags(tags), "-coverpkg=#{coverpkg}", "-coverprofile=#{profile}", *packages.map(&:import_path))
           File.read(profile)
         end
         covered, total, uncovered = self.class.statements(profiles.join("\n"))
