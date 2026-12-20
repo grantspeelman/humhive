@@ -27,7 +27,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **States.** Loading, empty (no apps yet), error and offline states, and the "Log in to Tailscale" banner, each with something sensible on screen.
 - **Accessible.** Every control has a semantics label, which Playwright also relies on to find it by role and name (`docs/code-design.md`, "Playwright and Flutter web"); readable contrast; tap targets big enough; a text alternative for images, icons and QR codes.
 - **Served pages** (`internal/web/`): what a person sees around an app and when something fails.
-- **Only from the store.** No code, fonts or images loaded from anywhere but the store ([ADR 0020](../../docs/adr/0020-the-store-page-loads-code-and-fonts-only-from-the-store.md)).
+- **Only from the store.** No code, fonts or images loaded from anywhere but the store. Find the ADRs on the store page yourself in the list in `docs/adr/README.md` (titles and statuses); where one is "Superseded by" or "will supersede" another, follow it to the current decision, read both (the newer one may keep parts of the older) and judge the change against the current one.
 
 Checks that may help: `flutter test` in `frontend/` or `go test ./internal/web/...`.
 
