@@ -1,6 +1,6 @@
 ---
 name: feature-reviewer
-description: "Reviews a Humhive change's Gherkin: are its functional requirements captured as godog scenarios in features/, run through the GraphQL API, and do the scenarios follow BDD best practice and docs/conventions/cucumber_style.md. Does not judge product fit. Use when `rake review:reviewers` lists it (features, schema, core or GraphQL changes), in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews a Humhive change's Gherkin for business behaviours in features/: are its functional requirements captured as godog scenarios there, run through the GraphQL API, and do the scenarios follow BDD best practice and docs/conventions/cucumber_style.md. Does not judge product fit. Use when `rake review:reviewers` lists it (features, schema, core or GraphQL changes), in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -22,8 +22,8 @@ The primary agent gives you the user's request word for word (and the plan slice
 
 ## What you check
 
-- **Captured.** List the business behaviours the change adds or alters, from the request, the plan slice and the diff (`internal/core/`, `internal/gql/`, `schema.graphql`). Each needs a scenario in `features/` (a rule in `AGENTS.md`), including the failure and edge cases a user would notice (blocked, not found, not joined yet). A behaviour without a scenario is blocking, and so is a scenario the change has made wrong.
-- **Through the GraphQL API.** The step definitions (`features/features_test.go`) call the real GraphQL handler in-process, with fakes behind the ports, not core functions or SQL ([Testing levels](../../docs/code-design.md#testing-levels)). Every step is defined, none pending, and the scenarios pass.
+- **Captured.** List the business behaviours the change adds or alters, from the request, the plan slice and the diff (`internal/core/`, `internal/gql/`, `schema.graphql`). Each needs a scenario in `features/` (a rule in `AGENTS.md`), including the failure and edge cases a user would notice (blocked, not found, not joined yet). A behaviour without a scenario is blocking, and so is a scenario the change has made wrong. So is a business behaviour put in `quality/`, the quality suite; a quality property (headers, the CSP, timings) put in `features/` is `quality-reviewer`'s to report.
+- **Through the GraphQL API.** In `features/`, the step definitions (`features/features_test.go`) call the real GraphQL handler in-process, with fakes behind the ports, not core functions or SQL ([Testing levels](../../docs/code-design.md#testing-levels)). Every step is defined, none pending, and the scenarios pass.
 - **Best practice**, after `docs/conventions/cucumber_style.md`:
   - Declarative: what the user does and sees, not how. No GraphQL, HTTP, JSON, SQL, IDs, clicks or internal names.
   - The store's own language, with the same phrase for the same thing as the existing features ("I add an app titled …", "… is listed in my apps").

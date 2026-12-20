@@ -50,7 +50,7 @@ describe Humhive::Reviewers do
     "e2e/package-lock.json" => %w[code security dependency],
     "tools/remark/package.json" => %w[code security dependency],
     "e2e/tests/store-page.spec.ts" => %w[code security test],
-    "testdata/malicious/exfiltrate.html" => %w[code security test],
+    "testdata/malicious/exfiltrate.html" => %w[code security test quality],
     "features/apps.feature" => %w[code security test feature],
     "features/features_test.go" => %w[code security test feature],
     "schema.graphql" => %w[code security feature ux architecture],
@@ -63,19 +63,23 @@ describe Humhive::Reviewers do
     "frontend/pubspec.lock" => %w[code security dependency],
     "frontend/pubspec_overrides.yaml" => %w[code security dependency],
     "frontend/README.md" => %w[code documentation],
-    "frontend/web/index.html" => %w[code security ui ux],
+    "frontend/web/index.html" => %w[code security ui ux quality],
     "frontend/lib/src/store_page.dart" => %w[code security test ui ux architecture],
     "frontend/lib/graphql/apps.graphql.dart" => %w[code security test ui ux],
     "frontend/test/store_page_test.dart" => %w[code security test ui ux],
-    "internal/storepage/storepage.go" => %w[code security test ui ux architecture],
+    "internal/storepage/storepage.go" => %w[code security test ui ux architecture quality],
     "internal/storepage/dist/placeholder.txt" => %w[code security ui ux],
-    "internal/web/page.go" => %w[code security test ui ux architecture],
-    "internal/web/web_test.go" => %w[code security test ui ux],
+    "internal/web/page.go" => %w[code security test ui ux architecture quality],
+    "internal/web/web_test.go" => %w[code security test ui ux quality],
     "internal/cli/cli.go" => %w[code security test ux architecture],
     "internal/install/install.go" => %w[code security test ux architecture],
     "internal/install/skill/SKILL.md" => %w[code security ux documentation agent-experience skill-and-agent],
-    "cmd/humhive/main.go" => %w[code security test ux architecture],
-    "cmd/humhive/main_test.go" => %w[code security test ux],
+    "cmd/humhive/main.go" => %w[code security test ux architecture quality],
+    "cmd/humhive/main_test.go" => %w[code security test ux quality],
+    "internal/tailnet/tailnet.go" => %w[code security test architecture quality],
+    "quality/headers.feature" => %w[code security test quality],
+    "quality/quality_test.go" => %w[code security test quality],
+    "quality/README.md" => %w[code documentation],
     "internal/mcpserver/server.go" => %w[code security test architecture agent-experience],
     "internal/mcpserver/server_test.go" => %w[code security test agent-experience],
     "internal/sqlite/store.go" => %w[code security test architecture],
@@ -126,7 +130,7 @@ describe Humhive::Reviewers do
     end
 
     it "lists every reviewer, each once, in the file's order" do
-      _(OWNERS.reviewers).must_equal names(%w[code security test feature ui ux documentation
+      _(OWNERS.reviewers).must_equal names(%w[code security test feature quality ui ux documentation
                                              dependency architecture agent-experience skill-and-agent])
       _(OWNERS.required(REVIEWER_EXAMPLES.keys).keys).must_equal OWNERS.reviewers
     end
