@@ -38,7 +38,7 @@ As of 16 Dec 2026.
 
 ## Decisions
 
-These D-numbers collide with the first plan's, so code that cites one names this plan or cites the slice. Architecture decisions are cited by ADR: D4, D7, D8, D9 and D11 are recorded as ADRs 0022–0025 D15 as ADR 0028 and D12 as ADR 0026 (linked in their rows; see the [ADR index](../docs/adr/README.md)), and D1, D2, D3, D5, D6 and D10 keep their numbers.
+These D-numbers collide with the first plan's, so code that cites one names this plan or cites the slice. Architecture decisions are cited by ADR: D4, D7, D8, D9 and D11 are recorded as ADRs 0022–0025, D12 as ADR 0026 and D15 as ADR 0028 (linked in their rows; see the [ADR index](../docs/adr/README.md)), and D1, D2, D3, D5, D6 and D10 keep their numbers.
 
 | # | Decision | Chosen | Over | Who |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ These D-numbers collide with the first plan's, so code that cites one names this
 | D9 | Who the admin is ([ADR 0024](../docs/adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)) | The tailnet login that joined the store, recorded in SQLite at first join (S1), so the store still knows the admin once its node is tagged and no longer belongs to that login. `localhost` callers count as the admin: a `localhost` caller is a request that arrived on the loopback listener. Callers are identified by the listener they arrived on and WhoIs, never by the `Host` header or the remote address (the e2e fake tailnet also serves on 127.0.0.1, and `allowedHost` accepts `Host: localhost` on the tailnet listener) | n/a | Delegated |
 | D10 | Default sharing | Just me; the owner switches an app to Family | Family by default | Delegated |
 | D11 | How each app gets its own origin ([ADR 0025](../docs/adr/0025-each-app-gets-its-own-port.md)) | Each app is served on its own port of the store's one tsnet node (for example `https://humhive.<tailnet>.ts.net:8401/`). A different port is a different origin, so `localStorage` and the API stay apart. Cookies are shared between ports, so the store sets none (S7). Chosen 20 Dec 2026 after Spike S4 | One tsnet node per app (a credential or a login link per app, a certificate per app, and every app's name in Certificate Transparency logs); Tailscale Services (each Service defined ahead, tagged hosts, the caller handed over as headers rather than through WhoIs, and no testing under `testcontrol`) | User |
-| D12 | How the store migrates its schema ([ADR 0026](../docs/adr/0026-schema-migrations-with-goose.md)) | goose: numbered migrations built into the binary, run when the store opens its database, through `database/sql` on the pure-Go driver | golang-migrate; hand-written `user_version` steps | User |
+| D12 | How the store migrates its schema ([ADR 0026](../docs/adr/0026-schema-migrations-with-goose.md)) | goose: numbered migrations built into the binary, run when the store opens its database, through `database/sql` on the pure-Go driver | golang-migrate; hand-written `user_version` steps; Atlas; sql-migrate | User |
 | D15 | Each app's port now ([ADR 0028](../docs/adr/0028-each-app-is-served-on-its-future-frame-port.md)) | Each app is served on the port that will be its frame's origin once the wrapper arrives, and links and QR codes point there. When the wrapper arrives it gets a port of its own and links move to it, while saved data stays on the frame port. Replaces D7 | One port now and a data migration later; both ports now | User |
 
 ## Assumptions and risks
