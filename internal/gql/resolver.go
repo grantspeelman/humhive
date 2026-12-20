@@ -25,7 +25,9 @@ type Resolver struct {
 
 // NewHandler returns the GraphQL endpoint. It takes JSON POSTs and multipart
 // uploads only: no GET (so no queries from links) and no websockets. The
-// Host and X-Humhive checks are internal/web's.
+// Host and X-Humhive checks are internal/web's, as is turning away a caller
+// the store can't tell; the resolvers take who is calling from the
+// request's context (core.CallerOf).
 func NewHandler(service *core.Service) http.Handler {
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{
 		Resolvers: &Resolver{service: service},

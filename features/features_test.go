@@ -3,11 +3,19 @@
 // the store's real HTTP handler (GraphQL included) over in-memory SQLite,
 // with the fake clock and IDs. The feature files stay in the store's own
 // language; the API details live here. Scenarios tagged @pending are skipped.
+//
+// Each request comes in the way a real one does: on the loopback listener,
+// through web.Loopback as humhive serve wires it, or on the tailnet, through
+// the fake tailnet's WhoIs (fake.Tailnet.Identify) from the address of the
+// device the caller is signed in on. Until a step signs someone in, requests
+// come in on the loopback listener, so the caller is whoever is on the
+// store's laptop: the admin. That default lives only here.
 package features
 
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +25,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,42 +62,119 @@ func TestFeatures(t *testing.T) {
 
 // app is an app as the API lists it.
 type app struct {
-	Slug string `json:"slug"`
-	Name string `json:"name"`
-	Link string `json:"link"`
+	Slug  string `json:"slug"`
+	Name  string `json:"name"`
+	Link  string `json:"link"`
+	Owner *struct {
+		Name string `json:"name"`
+	} `json:"owner"`
 }
 
 // store is one scenario's Humhive: a fresh in-memory store behind the real
 // handler, on a fake tailnet it has joined as humhive.tail-test.ts.net
 // (fake.TailnetDomain) unless a step says otherwise.
 type store struct {
+	db      *sqlite.Store
+	service *core.Service
 	handler http.Handler
 	tailnet *fake.Tailnet
-	close   func() error
-	// err is what the last step that tried something was told.
+	// me is who the store said I am when I last opened it, and err what
+	// the last step that tried something was told.
+	me  me
 	err error
+	// signedIn is who I'm signed in to Tailscale as, and from the address
+	// of the device I'm on; from is "" on the store's laptop (the loopback
+	// listener).
+	signedIn core.Person
+	from     string
+	// devices is how many devices people have signed in on.
+	devices int
+	// host is the Host my requests name, when a step says which.
+	host string
+	// tmp holds databases written by steps, removed after the scenario.
+	tmp string
+}
+
+// me is who the API says I am.
+type me struct {
+	Login string `json:"login"`
+	Name  string `json:"name"`
+	Admin bool   `json:"admin"`
+}
+
+// The tailnet addresses the scenarios' devices have.
+const (
+	// laptopAddress is the store's laptop's own address on the tailnet: its
+	// Tailscale app's, signed in as whoever uses the laptop. It isn't the
+	// store's node, and a request from it comes in on the tailnet listener.
+	laptopAddress = "100.64.0.1"
+	// unknownAddress is a device WhoIs can't tell anything about.
+	unknownAddress = "100.64.0.99"
+	// taggedAddress is a tagged device, which belongs to no login.
+	taggedAddress = "100.64.0.98"
+)
+
+// person is the Tailscale login of someone a scenario names: "Sam" is
+// sam@example.com, shown as Sam.
+func person(name string) core.Person {
+	return core.Person{Login: strings.ToLower(name) + "@example.com", Name: name}
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
 	s := &store{}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+		*s = store{}
 		db, err := sqlite.Memory(ctx)
 		if err != nil {
 			return ctx, err
 		}
-		clock := &fake.Clock{T: time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)}
+		s.db = db
 		s.tailnet = fake.NewTailnet(fake.TailnetDomain)
-		s.handler = web.NewHandler(core.NewService(db, clock, &fake.IDs{}, s.tailnet))
-		s.close = db.Close
-		return ctx, nil
+		return ctx, s.start(ctx)
 	})
 	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
-		return ctx, s.close()
+		if s.tmp != "" {
+			os.RemoveAll(s.tmp)
+		}
+		return ctx, s.db.Close()
 	})
 
 	sc.Given(`^the store hasn't joined my tailnet yet$`, func() { s.tailnet.Join("") })
 	sc.Given(`^Tailscale asks me to log in at "([^"]*)"$`, func(link string) { s.tailnet.ShowLoginLink(link) })
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
+	sc.Given(`^the store was joined to the tailnet by "([^"]*)"$`, s.joinedBy)
+	sc.Given(`^I am signed in as "([^"]*)"$`, s.signIn)
+	sc.Given(`^I am on the tailnet from a device Tailscale can't place$`, func() { s.from = unknownAddress })
+	sc.Given(`^I am on the tailnet from a tagged device with no login$`, func() {
+		// In the fake a tagged device is a peer with an empty core.Person,
+		// which the fake treats like an unknown address, so this example
+		// proves the store's behaviour, not that the real adapter rejects
+		// tagged nodes. That is proved in internal/tailnet's WhoIs tests
+		// against the test control server (e.g. TestCallersAreWhoWhoIsSays).
+		s.from = taggedAddress
+		s.tailnet.AddPeer(s.from, core.Person{})
+	})
+	sc.Given(`^the store has been tagged and restarted$`, s.taggedAndRestarted)
+	sc.Given(`^an app titled "([^"]*)" was added before apps had owners$`, s.addedBeforeOwners)
+	sc.When(`^the store starts$`, s.starts)
+	sc.When(`^I open the store$`, s.openStore)
+	sc.When(`^I open the store on its own laptop$`, func() {
+		s.from = ""
+		s.openStore()
+	})
+	sc.When(`^I open the store over the tailnet, naming the store's laptop as its address$`, func() {
+		s.host = "localhost"
+		s.openStore()
+	})
+	sc.When(`^I open the store over the tailnet, coming from the laptop's own network address$`, func() {
+		s.tailnet.AddPeer(laptopAddress, s.signedIn)
+		s.from = laptopAddress
+		s.openStore()
+	})
+	sc.Then(`^the store shows I'm signed in as "([^"]*)"$`, s.showsSignedInAs)
+	sc.Then(`^I am the admin$`, func() error { return s.isAdmin(true) })
+	sc.Then(`^I am not the admin$`, func() error { return s.isAdmin(false) })
+	sc.Then(`^"([^"]*)" belongs to "([^"]*)"$`, s.belongsTo)
 	sc.When(`^I add an app titled "([^"]*)"$`, s.addApp)
 	sc.Given(`^I have added an app titled "([^"]*)"$`, s.addApp)
 	sc.When(`^I deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.updateApp)
@@ -104,6 +191,124 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
 	sc.Then(`^the store asks me to log in at "([^"]*)"$`, s.asksToLogIn)
 	sc.Then(`^the store no longer asks me to log in$`, func() error { return s.asksToLogIn("") })
+}
+
+// start starts the store over s.db: a new service and handler, as humhive
+// serve makes them. Once the store has joined, its node reports who it
+// joined as, as the real one does each time it comes up.
+func (s *store) start(ctx context.Context) error {
+	clock := &fake.Clock{T: time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)}
+	s.service = core.NewService(s.db, clock, &fake.IDs{}, s.tailnet)
+	s.handler = web.NewHandler(s.service)
+	if s.tailnet.Domain() == "" {
+		return nil
+	}
+	return s.service.Joined(ctx, s.tailnet.Owner())
+}
+
+// joinedBy makes the store's node join the tailnet as name's login, and
+// report it.
+func (s *store) joinedBy(ctx context.Context, name string) error {
+	s.tailnet.JoinAs(fake.TailnetDomain, person(name))
+	return s.service.Joined(ctx, s.tailnet.Owner())
+}
+
+// signIn signs me in to Tailscale as name, on a device of my own on the
+// tailnet, which my requests then come from.
+func (s *store) signIn(name string) {
+	s.signedIn = person(name)
+	// Each device its own address: 100.64.0.10 and up.
+	s.from = fmt.Sprintf("100.64.0.%d", 10+s.devices)
+	s.devices++
+	s.tailnet.AddPeer(s.from, s.signedIn)
+}
+
+// taggedAndRestarted tags the store's node, so it belongs to no login, and
+// starts the store again on the same database.
+func (s *store) taggedAndRestarted(ctx context.Context) error {
+	s.tailnet.Tag()
+	return s.start(ctx)
+}
+
+// addedBeforeOwners writes a database file as a humhive from before apps had
+// owners left it (testdata/before-owners.sql), with one app titled title,
+// for the store to start on.
+func (s *store) addedBeforeOwners(ctx context.Context, title string) error {
+	dir, err := os.MkdirTemp("", "humhive-features-")
+	if err != nil {
+		return err
+	}
+	s.tmp = dir
+	schema, err := os.ReadFile("../testdata/before-owners.sql")
+	if err != nil {
+		return err
+	}
+	old, err := sql.Open("sqlite", filepath.Join(dir, "humhive.db"))
+	if err != nil {
+		return err
+	}
+	defer old.Close()
+	if _, err := old.ExecContext(ctx, string(schema)); err != nil {
+		return err
+	}
+	_, err = old.ExecContext(ctx, `INSERT INTO apps (id, slug, name, html, created_at) VALUES ('old-1', ?, ?, ?, 0)`,
+		slugOf(title), title, page(title))
+	return err
+}
+
+// slugOf is the slug the store gives a title made of words.
+func slugOf(title string) string {
+	return strings.ToLower(strings.Join(strings.Fields(title), "-"))
+}
+
+// starts starts the store on the database a step wrote, which it upgrades.
+func (s *store) starts(ctx context.Context) error {
+	db, err := sqlite.Open(ctx, filepath.Join(s.tmp, "humhive.db"))
+	if err != nil {
+		return err
+	}
+	s.db.Close()
+	s.db = db
+	return s.start(ctx)
+}
+
+// openStore opens the store page, which asks the API who I am.
+func (s *store) openStore() {
+	var data struct {
+		Me me `json:"me"`
+	}
+	s.err = s.graphql(strings.NewReader(`{"query":"{ me { login name admin } }"}`), "application/json", &data)
+	s.me = data.Me
+}
+
+func (s *store) showsSignedInAs(name string) error {
+	if s.err != nil || s.me.Name != name {
+		return fmt.Errorf("the store shows me as %+v (%v), want %q", s.me, s.err, name)
+	}
+	return nil
+}
+
+// isAdmin checks whether the store said I'm the admin. A caller the store
+// couldn't tell got no answer, so isn't the admin.
+func (s *store) isAdmin(want bool) error {
+	if s.err != nil && !want {
+		return nil
+	}
+	if s.err != nil || s.me.Admin != want {
+		return fmt.Errorf("the store says I am %+v (%v), want admin %v", s.me, s.err, want)
+	}
+	return nil
+}
+
+func (s *store) belongsTo(title, name string) error {
+	a, err := s.find(title)
+	if err != nil {
+		return err
+	}
+	if a.Owner == nil || a.Owner.Name != name {
+		return fmt.Errorf("%q belongs to %+v, want %q", title, a.Owner, name)
+	}
+	return nil
 }
 
 // addApp deploys a one-file app with the title, as the MCP server will: a
@@ -132,6 +337,11 @@ func (s *store) told(message string) error {
 	return nil
 }
 
+// page is a one-file app titled title.
+func page(title string) []byte {
+	return fmt.Appendf(nil, "<!doctype html><html><head><title>%s</title></head><body><h1>%s</h1></body></html>", title, title)
+}
+
 // deploy uploads a one-file app with the title, as a new app (slug nil) or
 // as the app with the slug.
 func (s *store) deploy(title string, slug *string) error {
@@ -144,7 +354,7 @@ func (s *store) deploy(title string, slug *string) error {
 	mw.WriteField("operations", string(operations))
 	mw.WriteField("map", `{"0":["variables.file"]}`)
 	part, _ := mw.CreateFormFile("0", "app.html")
-	fmt.Fprintf(part, "<!doctype html><html><head><title>%s</title></head><body><h1>%s</h1></body></html>", title, title)
+	part.Write(page(title))
 	mw.Close()
 	var data struct {
 		DeployApp app `json:"deployApp"`
@@ -167,7 +377,7 @@ func (s *store) apps() ([]app, error) {
 	var data struct {
 		Apps []app `json:"apps"`
 	}
-	err := s.graphql(strings.NewReader(`{"query":"{ apps { slug name link } }"}`), "application/json", &data)
+	err := s.graphql(strings.NewReader(`{"query":"{ apps { slug name link owner { name } } }"}`), "application/json", &data)
 	return data.Apps, err
 }
 
@@ -245,15 +455,22 @@ func (s *store) hasAddress(name, address string) error {
 	return nil
 }
 
-func (s *store) opens(address, title string) error {
+// open opens an address on the store, as a browser does.
+func (s *store) open(address string) (*httptest.ResponseRecorder, error) {
 	u, err := url.Parse(address)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r := httptest.NewRequest(http.MethodGet, u.Path, nil)
 	r.Host = u.Host
-	w := httptest.NewRecorder()
-	s.handler.ServeHTTP(w, r)
+	return s.send(r), nil
+}
+
+func (s *store) opens(address, title string) error {
+	w, err := s.open(address)
+	if err != nil {
+		return err
+	}
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>"+title+"</title>") {
 		return fmt.Errorf("opening %s gave %d %q, want the app titled %q", address, w.Code, w.Body, title)
 	}
@@ -261,14 +478,10 @@ func (s *store) opens(address, title string) error {
 }
 
 func (s *store) findsNothing(address string) error {
-	u, err := url.Parse(address)
+	w, err := s.open(address)
 	if err != nil {
 		return err
 	}
-	r := httptest.NewRequest(http.MethodGet, u.Path, nil)
-	r.Host = u.Host
-	w := httptest.NewRecorder()
-	s.handler.ServeHTTP(w, r)
 	if w.Code != http.StatusNotFound {
 		return fmt.Errorf("opening %s gave %d %q, want 404 Not Found", address, w.Code, w.Body)
 	}
@@ -293,8 +506,7 @@ type manifest struct {
 func (s *store) get(address *url.URL, contentType string) ([]byte, error) {
 	r := httptest.NewRequest(http.MethodGet, address.Path, nil)
 	r.Host = address.Host
-	w := httptest.NewRecorder()
-	s.handler.ServeHTTP(w, r)
+	w := s.send(r)
 	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != contentType {
 		return nil, fmt.Errorf("GET %s gave %d %s, want 200 %s", address, w.Code, got, contentType)
 	}
@@ -397,14 +609,36 @@ func (s *store) hasIcons(name string, small, large int) error {
 	return nil
 }
 
+// send sends r to the store the way I reach it: on the loopback listener
+// (web.Loopback, as humhive serve wires it) when I'm on the store's laptop,
+// or else on the tailnet from my device's address, where the fake tailnet's
+// WhoIs says who I am.
+func (s *store) send(r *http.Request) *httptest.ResponseRecorder {
+	h := web.Loopback(s.handler)
+	if s.from != "" {
+		r.RemoteAddr = s.from + ":41234"
+		h = s.tailnet.Identify(s.handler)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
 // graphql posts a request to the API and decodes its data into out.
 func (s *store) graphql(body io.Reader, contentType string, out any) error {
 	r := httptest.NewRequest(http.MethodPost, "/graphql", body)
+	// The store's own name: localhost on the laptop, its tailnet name on
+	// the tailnet, unless a step names another.
 	r.Host = "localhost:4747"
+	if s.from != "" {
+		r.Host = s.tailnet.Domain()
+	}
+	if s.host != "" {
+		r.Host = s.host
+	}
 	r.Header.Set("Content-Type", contentType)
 	r.Header.Set(web.Header, "1")
-	w := httptest.NewRecorder()
-	s.handler.ServeHTTP(w, r)
+	w := s.send(r)
 	var resp struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {

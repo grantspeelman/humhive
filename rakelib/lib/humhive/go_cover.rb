@@ -8,7 +8,7 @@
 # godog scenarios in features/ included. <packages> is every package `go
 # list ./...` lists, less the quality suite in quality/ and below: its
 # scenarios check quality requirements, not coverage, so they don't count
-# toward the 100% (ADR 0026; Testing levels in docs/code-design.md). The two
+# toward the 100% (ADR 0030; Testing levels in docs/code-design.md). The two
 # profiles are merged, a block counting as covered if either build covered
 # it, so a file in only one build needs covering there. The profiles are
 # read here rather than through `go tool cover -func`, whose rounded total
@@ -48,7 +48,7 @@ module Humhive
     # The build tags of the end-to-end test build (D29), measured besides
     # the normal build.
     TAGS = %w[e2e].freeze
-    # The quality suite's directory (ADR 0026), left out of the statement
+    # The quality suite's directory (ADR 0030), left out of the statement
     # run and the measured packages.
     QUALITY = "quality"
 

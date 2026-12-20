@@ -22,6 +22,11 @@ void main() {
           jsonEncode({
             'data': {
               '__typename': 'Query',
+              'me': {
+                '__typename': 'Me',
+                'login': 'gman@example.com',
+                'name': 'Gman',
+              },
               'apps': <Object>[],
               'tailnet': {
                 '__typename': 'Tailnet',
@@ -44,6 +49,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.single.headers['X-Humhive'], '1');
     expect(find.textContaining('No apps yet.'), findsOneWidget);
+    expect(find.text('Signed in as Gman'), findsOneWidget);
 
     // main turned the semantics tree on, so the page's elements have roles
     // and labels (for Playwright, say).

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"image/png"
 	"io"
 	"mime/multipart"
@@ -32,7 +33,21 @@ func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
 func newHandler(t *testing.T) (http.Handler, *core.Service) {
 	t.Helper()
 	service, _ := newStore(t)
-	return storeHandler(service, testPage), service
+	return Loopback(storeHandler(service, testPage)), service
+}
+
+// deploy adds an app from doc, as the MCP server does on the laptop.
+func deploy(t *testing.T, service *core.Service, doc string) {
+	t.Helper()
+	_, err := service.Deploy(onLaptop(t), []byte(doc))
+	if err != nil {
+		t.Fatalf("Deploy(%q): %v", doc, err)
+	}
+}
+
+// onLaptop is the test's context with a caller on the store's laptop.
+func onLaptop(t *testing.T) context.Context {
+	return core.WithCaller(t.Context(), core.Caller{Loopback: true})
 }
 
 func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
@@ -95,9 +110,7 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 // the port, once it has joined (S4).
 func TestAPIAndAppsAcceptTheTailnetName(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 	for _, host := range []string{domain, domain + ":443"} {
 		if w := serve(h, apiRequest(host, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
 			t.Errorf("API with Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
@@ -115,7 +128,7 @@ func TestTheTailnetNameIsRejectedBeforeJoining(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet("")))
+	h := Loopback(NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet(""))))
 
 	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusMisdirectedRequest {
 		t.Errorf("Host %q before joining: %d, want 421", domain, w.Code)
@@ -184,9 +197,7 @@ func TestUploadWithoutTheHeaderIsRejected(t *testing.T) {
 
 func TestAppsGetTheHostCheckToo(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "evil.example"
 
@@ -197,9 +208,7 @@ func TestAppsGetTheHostCheckToo(t *testing.T) {
 
 func TestServesAnApp(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<!doctype html><title>Todo</title><h1>Todo</h1>")
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost:4747"
 
@@ -251,9 +260,7 @@ func TestNotFound(t *testing.T) {
 
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 	manifest, err := service.Manifest(t.Context(), "todo")
 	if err != nil {
 		t.Fatal(err)
@@ -300,9 +307,7 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 
 func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	deploy(t, service, "<title>Todo</title>")
 	for _, path := range []string{"/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "evil.example"
@@ -315,7 +320,7 @@ func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
 
 func TestStoreFailureIs500(t *testing.T) {
 	service, store := newStore(t)
-	h := NewHandler(service)
+	h := Loopback(NewHandler(service))
 	store.Close()
 	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -324,5 +329,70 @@ func TestStoreFailureIs500(t *testing.T) {
 		if w := serve(h, r); w.Code != http.StatusInternalServerError {
 			t.Errorf("GET %s with a closed store = %d, want 500", path, w.Code)
 		}
+	}
+}
+
+// as returns next with every request's caller set to c, as the tailnet node
+// sets it.
+func as(c core.Caller, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(core.WithCaller(r.Context(), c)))
+	})
+}
+
+// Without a caller the store can tell, every route says so and serves
+// nothing, whatever the Host: a Host of localhost doesn't make a caller.
+func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
+	service, _ := newStore(t)
+	deploy(t, service, "<title>Todo</title>")
+	for name, h := range map[string]http.Handler{
+		"no caller":                          storeHandler(service, testPage),
+		"a tailnet caller WhoIs gave no one": as(core.Caller{}, storeHandler(service, testPage)),
+		"a tagged device":                    as(core.Caller{Person: core.Person{Name: "tagged-devices"}}, storeHandler(service, testPage)),
+	} {
+		for _, host := range []string{"localhost:4747", "127.0.0.1", domain} {
+			api := serve(h, apiRequest(host, true))
+			if api.Code != http.StatusForbidden || api.Header().Get("Content-Type") != "application/json" ||
+				api.Body.String() != `{"errors":[{"message":"the store can't tell who you are"}]}`+"\n" {
+				t.Errorf("%s, Host %s: API = %d %s %q, want 403 and the GraphQL error", name, host, api.Code,
+					api.Header().Get("Content-Type"), api.Body)
+			}
+			for _, path := range []string{"/", "/main.dart.js", "/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/nope"} {
+				r := httptest.NewRequest(http.MethodGet, path, nil)
+				r.Host = host
+				w := serve(h, r)
+				if w.Code != http.StatusForbidden || w.Body.String() != "humhive: the store can't tell who you are. "+
+					"Sign in to Tailscale on this device as yourself, or ask the store's admin.\n" {
+					t.Errorf("%s, Host %s: GET %s = %d %q, want 403 saying so", name, host, path, w.Code, w.Body)
+				}
+			}
+		}
+	}
+}
+
+// A tailnet caller WhoIs identified gets the store, like the laptop's.
+func TestATailnetCallerGetsTheStore(t *testing.T) {
+	service, _ := newStore(t)
+	deploy(t, service, "<title>Todo</title>")
+	h := as(core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}, storeHandler(service, testPage))
+
+	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
+		t.Errorf("API = %d %q, want 200 and the apps", w.Code, w.Body)
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://"+domain+"/apps/todo/", nil)
+	if w := serve(h, r); w.Code != http.StatusOK {
+		t.Errorf("GET /apps/todo/ = %d, want 200", w.Code)
+	}
+}
+
+func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
+	var got core.Caller
+	var err error
+	h := Loopback(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got, err = core.CallerOf(r.Context()) }))
+
+	serve(h, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if err != nil || got != (core.Caller{Loopback: true}) {
+		t.Errorf("caller = %+v, %v; want the laptop's", got, err)
 	}
 }

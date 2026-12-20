@@ -21,6 +21,22 @@ func (r *appResolver) Link(ctx context.Context, obj *core.App) (*string, error) 
 	return orNull(r.service.Link(obj.Slug)), nil
 }
 
+// Owner is the resolver for the owner field.
+func (r *appResolver) Owner(ctx context.Context, obj *core.App) (*core.Person, error) {
+	// No owner yet: added on the laptop before the store joined the tailnet,
+	// or before apps had owners. It goes to the admin at the join.
+	if obj.Owner.Login == "" {
+		return nil, nil
+	}
+	return &obj.Owner, nil
+}
+
+// Login is the resolver for the login field.
+func (r *meResolver) Login(ctx context.Context, obj *core.Me) (*string, error) {
+	// No login on the laptop before the store has joined the tailnet.
+	return orNull(obj.Login), nil
+}
+
 // DeployApp is the resolver for the deployApp field.
 func (r *mutationResolver) DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error) {
 	doc, err := io.ReadAll(file.File)
@@ -49,6 +65,15 @@ func (r *mutationResolver) RemoveApp(ctx context.Context, slug string) (*core.Ap
 	return &app, nil
 }
 
+// Me is the resolver for the me field.
+func (r *queryResolver) Me(ctx context.Context) (*core.Me, error) {
+	me, err := r.service.Me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &me, nil
+}
+
 // Apps is the resolver for the apps field.
 func (r *queryResolver) Apps(ctx context.Context) ([]core.App, error) {
 	return r.service.Apps(ctx)
@@ -66,6 +91,9 @@ func (r *queryResolver) Tailnet(ctx context.Context) (*generated.Tailnet, error)
 // App returns generated.AppResolver implementation.
 func (r *Resolver) App() generated.AppResolver { return &appResolver{r} }
 
+// Me returns generated.MeResolver implementation.
+func (r *Resolver) Me() generated.MeResolver { return &meResolver{r} }
+
 // Mutation returns generated.MutationResolver implementation.
 func (r *Resolver) Mutation() generated.MutationResolver { return &mutationResolver{r} }
 
@@ -74,6 +102,7 @@ func (r *Resolver) Query() generated.QueryResolver { return &queryResolver{r} }
 
 type (
 	appResolver      struct{ *Resolver }
+	meResolver       struct{ *Resolver }
 	mutationResolver struct{ *Resolver }
 	queryResolver    struct{ *Resolver }
 )

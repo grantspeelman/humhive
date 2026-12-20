@@ -56,7 +56,7 @@ Feature: Only an app's owner can change it
     When I remove the app with the slug "todo-list"
     Then "Todo list" isn't listed in my apps
 
-  @pending @s1
+  @s1
   Scenario: Apps added before the store knew who was calling belong to the admin
     Given an app titled "Todo list" was added before apps had owners
     When the store starts

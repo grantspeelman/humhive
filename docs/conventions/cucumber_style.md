@@ -4,7 +4,7 @@ paths: ["features/**"]
 
 # Cucumber style
 
-Feature files describe behaviour in the store's own language, one behaviour per scenario, declarative: no JSON, SQL, IDs, clicks, internal names or database details. Business scenarios in `features/` also name no GraphQL or HTTP, and their step definitions call the real GraphQL handler in-process. Quality scenarios in `quality/` follow [their own rules](#quality-scenarios) on that ([ADR 0026](../adr/0026-quality-requirements-are-godog-scenarios-in-their-own-suite.md)).
+Feature files describe behaviour in the store's own language, one behaviour per scenario, declarative: no JSON, SQL, IDs, clicks, internal names or database details. Business scenarios in `features/` also name no GraphQL or HTTP, and their step definitions call the real GraphQL handler in-process. Quality scenarios in `quality/` follow [their own rules](#quality-scenarios) on that ([ADR 0030](../adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)).
 
 Feature files carry no comments; see [`gherkin_no_comments.md`](gherkin_no_comments.md).
 

@@ -4,7 +4,7 @@ Date: 3 Dec 2026
 
 ## Status
 
-Accepted
+Superseded by [0025](0025-each-app-gets-its-own-port.md)
 
 ## Context
 

@@ -1,4 +1,4 @@
-# 26. Quality requirements are godog scenarios in their own suite
+# 30. Quality requirements are godog scenarios in their own suite
 
 Date: 20 Dec 2026
 
