@@ -1,10 +1,10 @@
 # 25. Each app gets its own port on the store's one node
 
-Date: 16 Dec 2026
+Date: 20 Dec 2026
 
 ## Status
 
-Accepted, decided 20 Dec 2026 after the family plan's Spike S4.
+Accepted, after the family plan's Spike S4.
 
 It supersedes [ADR 0002](0002-each-app-has-its-own-https-names.md), which chose names over ports.
 
@@ -24,9 +24,9 @@ Each app is served on its own port of the store's one tsnet node, for example `h
 
 No Tailscale credential on the laptop and no setup per app. One `ts.net` certificate covers every port, WhoIs works as before, and the tailnet adapter stays testable under `testcontrol`. Apps get a port rather than a readable name.
 
-The store must follow the [per-app port rules](../spike-findings.md#per-app-ports): each app gets a port from a fixed range, stored with the app in SQLite and never reused for another app, because a reused port would hand the old app's saved data to a new one. The range is fixed because the family grant names it. The wrapper later needs a second port per app. The store's page and `/graphql` stay on 443 only. Callers are still identified by listener and WhoIs ([ADR 0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
+The store must follow the [per-app port rules](../spike-findings.md#per-app-ports): each app gets a port from a fixed range, stored with the app in SQLite; a port is retired when its app is removed and is never given to a later app, even one with the same slug, because a reused port would hand the old app's saved data to a new one. The range is fixed because the family grant names it. The wrapper later needs a second port per app. The store's page and `/graphql` stay on 443 only. Callers are still identified by listener and WhoIs ([ADR 0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
 
-Cookies are shared between ports (Safari showed it), so an app could read or overwrite any cookie the store set, `__Host-` ones included. The store sets no cookies at all (the family plan's S7).
+Cookies are shared between ports (Safari showed it), so an app could read or overwrite any cookie the store set, `__Host-` ones included. The store sets no cookies at all (the family plan's S7), and apps share host-only cookies with each other: [ADR 0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) supersedes ADR 0010 for this.
 
 With Tailscale's default policy the owner sets up nothing. With a restricted policy, the one grant from `autogroup:member` to the store's node allows `tcp:443` and the app port range (for example `tcp:8400-8999`), set once.
 

@@ -1,6 +1,6 @@
 # Spike findings
 
-What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)) and the per-app names spike (Spike S4 of the [family security plan](../plans/family-security-layers.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
+What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone), the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)) and the per-app names spike (Spike S4 of the [family security plan](../plans/family-security-layers.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
 
 ## Summary
 
@@ -203,6 +203,8 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 ## Per-app names spike
 
+**Result:** a port per app on the store's one node works on a real tailnet with no credential and one certificate, and WhoIs names invited family; cookies are shared between ports, so the store sets none ([ADR 0025](adr/0025-each-app-gets-its-own-port.md), [ADR 0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+
 **Asked (Spike S4 of the [family security plan](../plans/family-security-layers.md), 20 Dec 2026):** how does each app get its own HTTPS origin on a real tailnet: one tsnet node per app, Tailscale Services, or one node with a port per app? Does WhoIs still identify an invited family member there, and does the one grant let them in (the plan's A2)? What does each option cost the owner? No code was kept.
 
 **Setup:** a throwaway tsnet program (`tailscale.com` v1.106.5) on the owner's Linux laptop: one untagged node serving HTTPS on ports 443, 8401 and 8402, with `tls.NewListener` and the node's `LocalClient().GetCertificate`. Each page showed the WhoIs result, the `Cookie` header it received and its `localStorage`, with a button that set both. The tailnet kept Tailscale's default allow-all policy. Two invited family members tested, each on their own Android phone (Chrome), plus the owner's iPhone (Safari). Per-app nodes and Services were weighed from Tailscale's docs and tsnet's source, and tried in throwaway Go tests under `testcontrol`.
@@ -322,12 +324,14 @@ Draft rules for the build skill and starter file, from the sample apps. Most cos
 
 From the [per-app names spike](#per-app-names-spike); the decisions are [ADR 0025](adr/0025-each-app-gets-its-own-port.md) and [ADR 0028](adr/0028-each-app-is-served-on-its-future-frame-port.md).
 
-- Each app gets a port from a fixed range, stored with the app in SQLite and never reused for another app. A reused port would hand the old app's saved data to a new one.
-- The range is fixed because the family grant names it.
-- The wrapper will later need a second port per app.
+- Each app gets a port from a fixed range, stored with the app in SQLite. A port is retired when its app is removed and is never given to a later app, even one with the same slug: a reused port would hand the old app's saved data to a new one. SQLite keeps a high-water mark, or the removed apps' ports, so this survives removal.
+- The range is fixed because the family grant names it. When it is full, the store refuses the deploy with a clear message; the range can only grow if the family grant grows with it.
+- The wrapper will later need a second port per app, which halves the capacity: 600 ports (8400–8999) is 300 apps.
 - The store's page and `/graphql` stay on 443 only.
+- Apps are never served on the loopback listener (127.0.0.1:4747, where callers are the admin); old `/apps/<slug>/` paths there only redirect to the app's tailnet port.
+- Routing between the store and the app ports is by listener, never by the `Host` header.
 - Callers are still identified by the listener they arrived on and WhoIs ([ADR 0024](adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
-- The store sets no cookies: apps on other ports would receive them.
+- The store sets no cookies: apps on other ports would receive them ([ADR 0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
 
 ## Testing notes
 
