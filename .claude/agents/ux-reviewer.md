@@ -23,7 +23,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 ## What you check
 
 - **Flows.** Hold what a person does against `docs/ux.md`'s principles and `docs/vision.md`: adding an app is one step; warnings are yes/no questions in plain English; a problem the user can't fix comes with something to paste back to the assistant; mistakes are easy to undo.
-- **The CLI** (`cmd/humhive/`, `internal/cli/`, `internal/install/`). Command and flag names, help text, output and exit codes; `humhive install` stays one command and running it again upgrades ([ADR 0015](../../docs/adr/0015-humhive-install-sets-up-a-systemd-user-service.md)).
+- **The CLI** (`cmd/humhive/`, `internal/cli/`, `internal/install/`). Command and flag names, help text, output and exit codes; `humhive install` stays one command and running it again upgrades. Find the ADRs on the CLI and install yourself in the list in `docs/adr/README.md` (titles and statuses); where one is "Superseded by" or "will supersede" another, follow it to the current decision, read both (the newer one may keep parts of the older) and judge the change against the current one.
 - **Messages.** Each error says what happened and what to do next, in the user's words, not internals.
 - **Instructions are right as written.** Read the steps in `README.md` (Install, Developer setup) and `docs/ux.md` against the code: commands, flags, paths, ports such as `localhost:4747`. Don't run them.
 - **API names.** New types, fields, arguments and errors fit `schema.graphql` and the store's language in `features/`.
