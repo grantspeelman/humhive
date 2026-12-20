@@ -4,7 +4,7 @@ Date: 16 Dec 2026
 
 ## Status
 
-Accepted
+Superseded by [0032](0032-family-use-a-standard-tailnet.md)
 
 ## Context
 
