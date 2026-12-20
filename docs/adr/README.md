@@ -79,7 +79,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
 | [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Superseded by [0032](0032-family-use-a-standard-tailnet.md) | Family plan D4 |
 | [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Superseded by [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Family plan D7 |
-| [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
+| [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018; its "one fixed grant" is the default policy's allow-all rule, and the store's node is not tagged: 0032) | Family plan D8 + D9 |
 | [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002; its grant for a restricted policy is superseded by 0032) | Family plan D11 |
 | [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |

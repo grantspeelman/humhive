@@ -28,23 +28,38 @@ Family use the owner's tailnet as Tailscale sets it up, with no policy-file chan
 
 ## Consequences
 
-Under the default policy every device on the tailnet can reach every other device on all ports, in both directions: the owner's devices, the store, and every family member's devices, which can also reach each other. So invited family can reach everything on the owner's tailnet, not just the store, and the store's node can start connections to their devices. Family can also reach any home network the owner has shared through a subnet router, and possibly use an exit node the owner runs (still to check). A compromised family device, or whoever first uses an invite link that leaked before it was used, gets that same reach. Accepted for ease of use. The store still enforces sharing and ownership itself (ADR 0024). The threat model's planned protection, a tagged store host that can't start connections to the owner's other devices, no longer holds; S8 rewrites it as an accepted risk.
+Accepted risks:
 
-Humhive gives no grant snippet for a restricted policy, and S8 no longer checks that the grant alone lets family in: this replaces that point of ADR 0025. The rest of ADR 0025 stands, including the fixed port range.
+- Under the default policy every device on the tailnet can reach every other device on all ports, in both directions: the owner's devices, the store, and every family member's devices, which can also reach each other. So invited family can reach everything on the owner's tailnet, not just the store, and the store's node can start connections to their devices. Family can also reach any home network the owner has shared through a subnet router, and possibly use an exit node the owner runs (still to check).
+- A compromised family device, or whoever first uses an invite link that leaked before it was used, gets that same reach.
+- Per Tailscale's defaults, device approval is off, so further devices a family member signs in on join silently with the same reach ([Tailscale: device approval](https://tailscale.com/kb/1099/device-approval); S8's check confirms this if unsure). The walkthrough names only the first.
+- The owner picks the invitee's role on the invite page. An Admin could change the policy and remove devices, the store included. S8's walkthrough tells the owner to leave the role as Member.
+- Mitigation is partial: if S8's check finds the store can see a device join, the walkthrough names who joined, with Tailscale's link to remove them, but only while the walkthrough is open. It won't notice a leaked link used later within the 30 days, or a join the owner reports with the "They're on Tailscale now" fallback.
 
-The owner makes two kinds of click: one per tailnet, to turn on HTTPS certificates if they're off, offered at the start of "Let someone in"; and one per person, to make that person's invite link.
+All accepted for ease of use. The store still enforces sharing and ownership itself (ADR 0024). The threat model's planned protection, a tagged store host that can't start connections to the owner's other devices, no longer holds; S8 rewrites it as an accepted risk.
 
-Tailscale's free Personal plan allows up to 6 users ([Tailscale pricing](https://tailscale.com/pricing)), so the owner plus five family members.
+What changes:
 
-No Tailscale API credentials are needed. Removing the invite click would need one: the docs read on 20 Dec 2026 show no invite endpoint, scope or third-party consent flow, an access token lasts at most 90 days, and an OAuth client secret doesn't expire. That is a later slice, and it revisits the plan's no-credentials requirement.
+- Humhive gives no grant snippet for a restricted policy, and S8 no longer checks that the grant alone lets family in: this replaces that point of ADR 0025. The rest of ADR 0025 stands, including the fixed port range.
+- The owner makes two kinds of click: one per tailnet, to turn on HTTPS certificates if they're off, offered at the start of "Let someone in"; and one per person, to make that person's invite link.
+- Tailscale's free Personal plan allows up to 6 users ([Tailscale pricing](https://tailscale.com/pricing)), so the owner plus five family members.
+- No Tailscale API credentials are needed. Removing the invite click would need one: the docs read on 20 Dec 2026 show no invite endpoint, scope or third-party consent flow, an access token lasts at most 90 days, and an OAuth client secret doesn't expire.
+- Spike S4 chose a port per app on the store's one node (ADR 0025), so nothing needs a tagged node. If a later change brings back tagged nodes, it needs a tag declared in the policy file, so it goes against this decision: it brings back a policy-file change, needs the owner's agreement, and a new ADR supersedes this one.
 
-Spike S4 chose a port per app on the store's one node (ADR 0025), so nothing needs a tagged node. If a later change brings back tagged nodes, it needs a tag declared in the policy file, so it goes against this decision: it brings back a policy-file change, needs the owner's agreement, and a new ADR supersedes this one.
+Open checks, by hand at the start of the family plan's S8, on a real tailnet with the default policy and an untagged store node:
 
-Still to check on a real tailnet with the default policy and an untagged store node, at the start of the family plan's S8: that the store can get Tailscale's link to turn on HTTPS certificates, which are off until an admin enables them ([Tailscale: enabling HTTPS](https://tailscale.com/kb/1153/enabling-https)); that the store's node sees a new person's device join without an API credential; and whether the default policy lets family use an exit node the owner runs ([Tailscale: sample policies](https://tailscale.com/kb/1192/acl-samples)). If the store's node can't see a join, the owner tells the walkthrough the person has joined instead. MagicDNS is on by default for tailnets made since 20 Oct 2022 ([Tailscale: MagicDNS](https://tailscale.com/kb/1081/magicdns)).
+- Can the store get Tailscale's link to turn on HTTPS certificates, which are off until an admin enables them ([Tailscale: enabling HTTPS](https://tailscale.com/kb/1153/enabling-https))?
+- Does the store's node see a new person's device join without an API credential? If not, the owner tells the walkthrough the person has joined instead.
+- Does the default policy let family use an exit node the owner runs ([Tailscale: sample policies](https://tailscale.com/kb/1192/acl-samples))?
+- Is device approval off by default, as above?
 
-When the store's node key expires (180 days by default, [Tailscale: key expiry](https://tailscale.com/kb/1028/key-expiry)), Humhive shows its "Log in to Tailscale" banner again; a later slice.
+MagicDNS is on by default for tailnets made since 20 Oct 2022 ([Tailscale: MagicDNS](https://tailscale.com/kb/1081/magicdns)).
 
-The family plan's S8 builds the guided "Let someone in" walkthrough on the store page and updates the architecture doc and threat model.
+Later work:
+
+- The family plan's S8 builds the guided "Let someone in" walkthrough on the store page and updates the architecture doc and threat model.
+- Giving Humhive API access to remove the invite click is a later slice, and it revisits the plan's no-credentials requirement.
+- When the store's node key expires (180 days by default, [Tailscale: key expiry](https://tailscale.com/kb/1028/key-expiry)), Humhive shows its "Log in to Tailscale" banner again; a later slice.
 
 ## Source
 
