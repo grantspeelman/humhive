@@ -77,13 +77,14 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0019](0019-the-store-sends-no-logs-to-tailscale.md) | The store sends no logs to Tailscale | 13 Dec 2026 | Accepted | First plan D26 |
 | [0020](0020-the-store-page-loads-code-and-fonts-only-from-the-store.md) | The store page loads code and fonts only from the store | 15 Dec 2026 | Accepted | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
-| [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Accepted | Family plan D4 |
+| [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Superseded by [0032](0032-family-use-a-standard-tailnet.md) | Family plan D4 |
 | [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Superseded by [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Family plan D7 |
 | [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
-| [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002) | Family plan D11 |
+| [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002; its grant for a restricted policy is superseded by 0032) | Family plan D11 |
 | [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
+| [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
 
 Notes:
 
@@ -118,4 +119,4 @@ These keep their D-number, or move as scope:
 - First plan: D1, D4, D9, D12, D14, D15, D16, D17, D18, D19, D20, D21, D22, D23, D24, D25, D29, D30, D31, D32, D33, D34, D39, D40.
 - BRAINSTORM rows moved to the [first plan](../../plans/first-workflow-skeleton.md#scope-decisions-moved-from-brainstorm): "First platform and assistant", "When the first build is done", "First build", "The Tailscale login link", "What the store does to an app, for now", "App identity".
 - BRAINSTORM row moved to the [vision](../vision.md#overview): "v1 scope".
-- Family plan: D1, D2 (its open question), D3, D5, D6, D10.
+- Family plan: D1, D2 (its open question), D3, D5, D6, D10, D19.
