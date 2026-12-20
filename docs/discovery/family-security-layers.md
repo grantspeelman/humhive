@@ -41,7 +41,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 The owner answered all four on 19 Dec 2026.
 
 1. Should the admin see family members' Just me apps in their list, or only be able to open them when needed? **Listed and openable.** S3's `apps` filter stays as written, and the admin scenario covers both opening and listing a Just me app.
-2. What should a family member be told when they try to change someone else's app? **Keep "that app isn't yours; only its owner or the admin can change it".** The three scenarios that use it (two in `app_owners.feature`, one in `sharing.feature`) are now `@heard`.
+2. What should a family member be told when they try to change someone else's app? **Keep "that app isn't yours; only its owner or the admin can change it".** The three scenarios that use it (two in `app_owners.feature`, one in `sharing.feature`) are no longer `@assumed`.
 3. Should a Family app show who owns it? **Yes, for example "Chores, by Sam".** S3's `apps` shows each app's owner, with a new scenario in `sharing.feature`.
 4. Is "Family" everyone invited to the tailnet, or a list the owner picks? **Everyone on the tailnet**, as the plan says; no new slice.
 
@@ -63,3 +63,4 @@ The owner answered all four on 19 Dec 2026.
 - 19 Dec 2026: review fixes: the admin scenario also checks the Just me app is listed; the family-app scenario quotes the owner's answer and checks "Chores, by Gman"; the three refusal scenarios note the owner confirmed the wording.
 - 20 Dec 2026: comments removed from the feature files: the owner quotes above `@heard` scenarios are gone, and each decision's source is recorded in the plan or this discovery doc.
 - 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) and an owner check on the admin updating someone else's app.
+- 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.

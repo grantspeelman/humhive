@@ -71,7 +71,7 @@ These D-numbers collide with the first plan's, so code that cites one names this
 
 ## Slices
 
-The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`). A slice removes `@pending` from its scenarios when it builds them. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
+The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`). A slice removes `@pending` from its scenarios when it builds them. A scenario tagged `@assumed` was inferred and is still to check with the owner; the rest are the owner's decisions. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
 
 - [ ] **S1: Who's calling** (thinnest path that proves the idea)
   - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9, ADR 0024), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
@@ -148,3 +148,4 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 - 19 Dec 2026: the owner answered the discovery questions: the admin lists and can open every app, Just me ones included; Family apps show their owner, so S3's `apps` carries it; Family is everyone on the tailnet; the refusal wording "that app isn't yours; only its owner or the admin can change it" stands.
 - 19 Dec 2026: review fixes: S3's `apps` shows the owner's Tailscale display name (falling back to the login) as plain text, tested with a name with markup in it; S8's family docs say "Just me" means the owner and the admin.
 - 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) to S3 and an owner check on the admin updating someone else's app; S3 now has eight scenarios.
+- 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.

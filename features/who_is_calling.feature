@@ -5,26 +5,26 @@ Feature: The store knows who is calling
   Background:
     Given the store was joined to the tailnet by "Gman"
 
-  @heard @pending @s1
+  @pending @s1
   Scenario: The store knows who I'm signed in as
     Given I am signed in as "Sam"
     When I open the store
     Then the store shows I'm signed in as "Sam"
     And I am not the admin
 
-  @heard @pending @s1
+  @pending @s1
   Scenario: The person who joined the store to the tailnet is its admin
     Given I am signed in as "Gman"
     When I open the store
     Then the store shows I'm signed in as "Gman"
     And I am the admin
 
-  @heard @pending @s1
+  @pending @s1
   Scenario: On the store's own laptop I'm the admin
     When I open the store on its own laptop
     Then I am the admin
 
-  @heard @pending @s1
+  @pending @s1
   Scenario Outline: Someone on the tailnet isn't the admin just because their request looks local
     Given I am signed in as "Sam"
     When I open the store over the tailnet, <looking local>
@@ -42,7 +42,7 @@ Feature: The store knows who is calling
     Then I'm told "the store can't tell who you are"
     And I am not the admin
 
-  @heard @pending @s1
+  @pending @s1
   Scenario: The store still knows its admin after it is tagged and restarted
     Given the store has been tagged and restarted
     And I am signed in as "Gman"
