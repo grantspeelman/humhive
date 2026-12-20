@@ -81,6 +81,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Superseded by [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Family plan D7 |
 | [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
 | [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002) | Family plan D11 |
+| [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
 

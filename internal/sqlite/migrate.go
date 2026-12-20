@@ -36,7 +36,7 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 }
 
 // addOwners is migration 2: every app has an owner (the login that
-// deployed it, and the name they had then; ” until the admin is known),
+// deployed it, and the name they had then; empty until the admin is known),
 // and the store records its admin, the login that first joined it to the
 // tailnet, in its one row (the family plan's S1).
 //
@@ -50,6 +50,8 @@ func addOwners(ctx context.Context, tx *sql.Tx) error {
 		login TEXT NOT NULL,
 		name  TEXT NOT NULL
 	);`
+	// The column names go into SQL unquoted, so this list is a fixed constant
+	// and must never hold input.
 	for _, column := range []string{"owner_login", "owner_name"} {
 		var has bool
 		if err := tx.QueryRowContext(ctx,
