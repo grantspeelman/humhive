@@ -29,7 +29,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 ## Assumptions
 
 1. "Gman" (the admin) and "Sam" (a family member) are test personas; any tailnet login works: the scenarios read as one household, not every shape of tailnet (check with: owner).
-2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenarios that use the last are `@assumed` (check with: owner). The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
+2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenarios that use the last are `@assumed` (check with: owner). S3's page says "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family." and names no one. The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
 3. The admin can open and list every app, Just me ones included (the plan's S3 rule): confirmed by the owner on 19 Dec 2026 (see Answered questions).
 4. S6 (CSP) and S7 (cookies) get no godog scenarios: they are response headers and cookie handling, not business behaviour through the GraphQL API, so the plan proves them with unit and Playwright tests (check with: owner).
 5. The S5 scenarios leave the address shape open until Spike S4 decides: they can't name the address yet, and when S5 is built the two existing scenarios in `apps.feature` that use `/apps/<slug>/` addresses change too (check with: owner).
@@ -85,3 +85,4 @@ The owner decided these in a discussion about making it easier to let family in 
 - 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.
 - 20 Dec 2026: S2 review added an `@assumed` outline: a caller the store can't identify can't update or remove an app (assumption 7).
 - 20 Dec 2026: the owner's answers on letting family in recorded (a standard tailnet with the default policy, invites kept, one click, a guided walkthrough, the store page once); `letting_someone_in.feature` written for S8 with eight scenarios, and assumptions 9–14 added.
+- 20 Dec 2026: S3 built the eight `sharing.feature` scenarios unchanged, and its "not shared with you" page wording is in assumption 2.
