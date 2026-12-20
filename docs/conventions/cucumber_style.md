@@ -6,6 +6,8 @@ paths: ["features/**"]
 
 Feature files describe behaviour in the store's own language, one behaviour per scenario, with no GraphQL, HTTP or database details in them. Step definitions call the real GraphQL handler in-process.
 
+Feature files carry no comments; see [`gherkin_no_comments.md`](gherkin_no_comments.md).
+
 ```gherkin
 Feature: Add an app
   So that I can use apps I built with Claude on my phone,

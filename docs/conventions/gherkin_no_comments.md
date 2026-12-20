@@ -11,4 +11,4 @@ Leave every `#` comment out of a `.feature` file. If a scenario needs a comment 
 
 ## Verify
 
-- `grep -rnE '^\s*#' features/ --include=*.feature` finds nothing.
+- `grep -rnE '^[[:space:]]*#' features/ --include=*.feature` finds nothing.
