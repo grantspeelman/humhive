@@ -83,6 +83,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002) | Family plan D11 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
+| [0030](0030-go-tests-use-testify-assert-and-require.md) | Go tests use testify's assert and require | 20 Dec 2026 | Accepted | The owner's request in a Claude Code session |
 
 Notes:
 
