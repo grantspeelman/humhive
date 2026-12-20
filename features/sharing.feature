@@ -30,6 +30,16 @@ Feature: Apps are just for me until I share them with the family
     And "Chores" is listed in "Sam"'s apps
 
   @heard @pending @s3
+  Scenario: Taking my app back to Just me stops the family opening it
+    Given "Gman" has added an app titled "Chores"
+    And "Gman" has shared "Chores" with "Family"
+    And "Gman" has shared "Chores" with "Just me"
+    And I am signed in as "Sam"
+    When I open "Chores"
+    Then I'm told "not shared with you"
+    And "Chores" isn't listed in my apps
+
+  @heard @pending @s3
   Scenario: A family app shows who owns it
     Given "Gman" has added an app titled "Chores"
     And "Gman" has shared "Chores" with "Family"

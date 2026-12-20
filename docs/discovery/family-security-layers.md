@@ -22,7 +22,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 |---|---|---|
 | [`features/who_is_calling.feature`](../../features/who_is_calling.feature) | S1 | 6 (one an outline with two examples) |
 | [`features/app_owners.feature`](../../features/app_owners.feature) | S2, plus one S1 scenario (apps added before owners) | 8 (7 for S2, 1 for S1) |
-| [`features/sharing.feature`](../../features/sharing.feature) | S3 | 7 |
+| [`features/sharing.feature`](../../features/sharing.feature) | S3 | 8 |
 | [`features/apps.feature`](../../features/apps.feature) (the three `@s5` scenarios) | S5 | 3 |
 
 ## Assumptions
@@ -62,3 +62,4 @@ The owner answered all four on 19 Dec 2026.
 - 19 Dec 2026: the owner answered the four questions: the admin lists and opens every app, a Family app shows its owner (new `sharing.feature` scenario), Family is everyone on the tailnet, and the refusal wording stands (its scenarios are now `@heard`).
 - 19 Dec 2026: review fixes: the admin scenario also checks the Just me app is listed; the family-app scenario quotes the owner's answer and checks "Chores, by Gman"; the three refusal scenarios note the owner confirmed the wording.
 - 20 Dec 2026: comments removed from the feature files: the owner quotes above `@heard` scenarios are gone, and each decision's source is recorded in the plan or this discovery doc.
+- 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) and an owner check on the admin updating someone else's app.

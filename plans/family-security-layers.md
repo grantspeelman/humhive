@@ -1,6 +1,6 @@
 # Family use: the security layers first
 
-**Status:** Agreed · **Last revised:** 19 Dec 2026
+**Status:** Agreed · **Last revised:** 20 Dec 2026
 
 ## Outcome
 
@@ -71,7 +71,7 @@ These D-numbers collide with the first plan's, so code that cites one names this
 
 ## Slices
 
-The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`). A slice removes `@pending` from its scenarios when it builds them. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions and open questions behind them.
+The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`). A slice removes `@pending` from its scenarios when it builds them. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
 
 - [ ] **S1: Who's calling** (thinnest path that proves the idea)
   - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9, ADR 0024), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
@@ -90,7 +90,7 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Areas: `internal/core`, `internal/sqlite`, `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/`, `e2e/`, `internal/fake` (a second identity in the e2e fake tailnet), `docs/adr/` (ADR 0018's status).
   - Done check: godog scenarios; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test with two identities in `rake e2e` shows the toggle working and the "not shared with you" page.
   - Depends on: S2
-  - Scenarios: `features/sharing.feature` (all seven).
+  - Scenarios: `features/sharing.feature` (all eight).
 - [ ] **Spike S4: per-app names** (timebox: one day)
   - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11; ADRs 0023 and 0025): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
   - Output: a written finding in [`docs/spike-findings.md`](../docs/spike-findings.md) and a decision recorded here and in [ADR 0025](../docs/adr/0025-how-per-app-names-work.md), which becomes Accepted with the chosen option; no code kept.
@@ -147,3 +147,4 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 - 19 Dec 2026: the scenarios are written as pending godog features in `features/` (see the [discovery doc](../docs/discovery/family-security-layers.md)), and each slice names the ones it builds. Review fixes the same day split the owner scenarios and added the admin's, the unidentified caller and the admin re-sharing, and updated the counts.
 - 19 Dec 2026: the owner answered the discovery questions: the admin lists and can open every app, Just me ones included; Family apps show their owner, so S3's `apps` carries it; Family is everyone on the tailnet; the refusal wording "that app isn't yours; only its owner or the admin can change it" stands.
 - 19 Dec 2026: review fixes: S3's `apps` shows the owner's Tailscale display name (falling back to the login) as plain text, tested with a name with markup in it; S8's family docs say "Just me" means the owner and the admin.
+- 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) to S3 and an owner check on the admin updating someone else's app; S3 now has eight scenarios.

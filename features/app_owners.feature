@@ -47,6 +47,7 @@ Feature: Only an app's owner can change it
     And I am signed in as "Gman"
     When I deploy an app titled "Chores" with the slug "todo-list"
     Then "Chores" is listed in my apps
+    And "Chores" belongs to "Sam"
 
   @heard @pending @s2
   Scenario: The admin can remove anyone's app
