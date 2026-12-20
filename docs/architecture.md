@@ -59,7 +59,7 @@ One always-on host runs the whole store, and the only way to reach it is over th
 The internet cannot open a connection in; the host only makes outbound connections, such as pulling new commits from a git repo.
 
 - **Two tiers.** Static HTML apps (most AI-built apps) are served directly with strict security headers. From a later version, apps with a backend run in a Docker Sandboxes microVM each, built in a separate sandbox from the one they run in.
-- **Names and access.** Each app gets its own port on the store's one tailnet node (for example `https://humhive.<tailnet>.ts.net:8401/`, [ADR 0025](adr/0025-each-app-gets-its-own-port.md)). Tailscale grants decide who can open each app. For now the store is a single tsnet node and every app is a path on it, `https://humhive.<tailnet>.ts.net/apps/<slug>/`, with a real `ts.net` certificate; per-app names come with the security layers.
+- **Names and access.** Each app gets its own port on the store's one tailnet node (for example `https://humhive.<tailnet>.ts.net:8401/`, [ADR 0025](adr/0025-each-app-gets-its-own-port.md)). Tailscale grants decide who can open each app. For now the store is a single tsnet node and every app is a path on it, `https://humhive.<tailnet>.ts.net/apps/<slug>/`, with a real `ts.net` certificate; per-app ports come with the security layers.
 - **No LAN exposure.** sbx publishes ports on the host's loopback only, so `tailscale serve` is the only route to a backend app.
 
 ### Deploy paths

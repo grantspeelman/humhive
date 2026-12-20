@@ -83,7 +83,7 @@ Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `loca
 - Cookies ignore ports, so with a port per app even host-only and `__Host-` cookies are shared. The [per-app names spike](#per-app-names-spike) saw this in Safari.
 - IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
 
-The decision (accepted, with mitigations) and the remaining risks are in the [threat table](threat-model.md#threat-table) and [ADR 0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md).
+The decision (accepted, with mitigations) and the remaining risks are in the [threat table](threat-model.md#threat-table) and [ADR 0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md), which superseded ADR 0010.
 
 ### Install and offline (Q3)
 
@@ -235,7 +235,7 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 ## Rules for the implementation
 
-Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md)), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin. The last set, [per-app ports](#per-app-ports), comes from the per-app names spike.
+Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md), which superseded 0010), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin. The last set, [per-app ports](#per-app-ports), comes from the per-app names spike.
 
 ### App document headers
 

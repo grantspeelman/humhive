@@ -14,7 +14,7 @@ A good rule of thumb is to write an ADR whenever a decision has a high cost of c
 - **Cross-cutting concerns:** authentication and authorisation mechanisms (OAuth2, JWTs), logging and observability pipelines, or error-handling standards. In Humhive: who callers are (0018, 0024), separate wrapper and frame origins (0008).
 - **External integrations and APIs:** the API style (REST, GraphQL, gRPC), versioning, or lock-in to a third-party vendor (for example Stripe or Adyen). In Humhive: one GraphQL schema as the API contract (0005), Tailscale built in with tsnet (0001), MCP tools replying with text only (0021).
 - **Infrastructure and deployment:** a cloud provider, container orchestration (for example Kubernetes or serverless), or how CI/CD deploys. In Humhive: no public deploy endpoint (0004), `humhive install` and its systemd user service (0015).
-- **Non-functional trade-offs:** giving up strict consistency for high availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0010).
+- **Non-functional trade-offs:** giving up strict consistency for high availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0010, superseded by 0029).
 - **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0028 superseding 0013.
 
 ### What not to log
