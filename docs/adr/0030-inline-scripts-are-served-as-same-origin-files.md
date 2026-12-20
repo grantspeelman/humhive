@@ -26,7 +26,11 @@ The store rewrites the served document at serve time, from the stored page, and 
 
 Inline `on*=` handlers and `javascript:` URLs are still blocked, as under ADR 0009, and so is any inline script an app adds from code.
 
-When offline arrives ([ADR 0011](0011-offline-cache-first-then-refresh.md)), the frame's service worker must precache the page's `__inline/` files with the page.
+Each inline script now costs the page one more same-origin request, sent `no-cache` like the page. An externalised script's `document.currentScript` is the external element: its `.src` is the `__inline/` URL and its `.textContent` is empty.
+
+Apps can't register workers. The CSP has `worker-src 'none'`: without it a worker falls back to `script-src 'self'`, and an app could register one of its own `__inline/` files as a service worker, then navigate into its scope to pages the worker makes up, with no CSP. As a second guard, `__inline/` answers 404 to any request with a `Service-Worker` header, which browsers send when they fetch a worker's script, so no file an app controls can become a worker even from a page without this CSP. The Playwright hostile app tries it, with and without the CSP.
+
+When offline arrives ([ADR 0011](0011-offline-cache-first-then-refresh.md)), the frame's service worker must precache the page's `__inline/` files with the page. That worker is the store's own: it is served from a store-controlled path that `worker-src` names exactly, never from `__inline/`. When the offline slice needs the `__inline/` names for the precache list, `externalise` moves into core as a pure function, next to `injectHomeScreenTags`, and web calls it, so dependencies keep pointing inwards.
 
 ## Source
 

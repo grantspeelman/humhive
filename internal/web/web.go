@@ -192,10 +192,17 @@ var scriptFileName = regexp.MustCompile(`^[0-9a-f]{64}\.js$`)
 // serveInlineScript serves one of the inline scripts moved out of an app's
 // page, by its file name, from the page as it is now: what serveApp sends
 // is worked out from the same bytes. It's 404 for a name that isn't one of
-// them. Until the store checks sharing (S3) it mustn't be kept by a cache,
-// so like the page it's no-cache.
+// them, and for a request with a Service-Worker header, which a browser
+// sends when it fetches a service worker's script: no file an app controls
+// may become a worker, even from a page without the app's CSP (whose
+// worker-src 'none' blocks it first). Until the store checks sharing (S3)
+// it mustn't be kept by a cache, so like the page it's no-cache.
 func serveInlineScript(service *core.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Service-Worker") != "" {
+			http.NotFound(w, r)
+			return
+		}
 		file := r.PathValue("file")
 		serveBytes("text/javascript; charset=utf-8", noCache, "", func(ctx context.Context, slug string) ([]byte, error) {
 			if !scriptFileName.MatchString(file) {

@@ -44,20 +44,25 @@ const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 // (docs/spike-findings.md, "App document headers"; ADR 0030): its own
 // origin's scripts, styles, images, fonts and manifest, inline styles,
 // data: and blob: images, and requests to its own origin; nothing else: no
-// outside scripts or requests, no forms sent anywhere, no <base>, plugins
-// or frames. Scripts come only from the app's own origin: the store moves
-// the page's inline scripts into files there as it serves it
+// outside scripts or requests, no forms sent anywhere, no <base>, plugins,
+// frames or workers. Scripts come only from the app's own origin: the store
+// moves the page's inline scripts into files there as it serves it
 // (inlinescripts.go), so there are no hash sources, which would let a
 // <script src> with a matching integrity load from anywhere, and no
-// 'unsafe-inline', 'unsafe-eval' or 'unsafe-hashes'. manifest-src is for
-// the Home Screen tags' manifest link (core's injectHomeScreenTags); their
+// 'unsafe-inline', 'unsafe-eval' or 'unsafe-hashes'. worker-src is 'none'
+// because without it a worker falls back to script-src 'self': an app could
+// register one of its own __inline/ files as a service worker, then
+// navigate into its scope to pages the worker makes up, with no CSP at all
+// (serveInlineScript refuses worker fetches too). manifest-src is for the
+// Home Screen tags' manifest link (core's injectHomeScreenTags); their
 // apple-touch-icon is an image of the app's own. frame-ancestors is 'none',
 // with no report-uri, until the wrapper and a report endpoint arrive (D16).
 // Until each app has its own port (S5), 'self' is the store's origin, so
 // it still reaches /graphql (ADR 0013).
 const appDocumentCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
-	"form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'"
+	"worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; " +
+	"frame-ancestors 'none'"
 
 // withAppHeaders returns next with appHeaderChecklist's headers on every
 // response. They're set before next runs, so they're on its errors and

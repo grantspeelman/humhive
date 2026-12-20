@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -305,6 +306,27 @@ func TestServesAnExternalisedScript(t *testing.T) {
 	}
 	if w := get(h, "/apps/nope/__inline/"+hexSHA("go()")+".js", "localhost"); w.Code != http.StatusNotFound {
 		t.Errorf("an unknown app's script = %d, want 404", w.Code)
+	}
+}
+
+// A browser fetching a service worker's script sends Service-Worker:
+// script; __inline/ answers 404, with the app headers, so no app's file can
+// become a worker. Any value is refused.
+func TestRefusesToServeAnExternalisedScriptAsAWorker(t *testing.T) {
+	h, service := newHandler(t)
+	deploy(t, service, "<title>Todo</title><script>go()</script>")
+	path := "/apps/todo/__inline/" + hexSHA("go()") + ".js"
+	for _, value := range []string{"script", "1"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost"
+		r.Header.Set("Service-Worker", value)
+
+		w := serve(h, r)
+
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "go()") {
+			t.Errorf("GET %s with Service-Worker: %s = %d %q, want 404", path, value, w.Code, w.Body)
+		}
+		checkAppHeaders(t, "GET "+path+" as a worker", w, lockedCSP)
 	}
 }
 

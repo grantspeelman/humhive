@@ -15,7 +15,8 @@ const (
 	// origin, with no hash sources (ADR 0030).
 	documentCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
-		"form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'"
+		"worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; " +
+		"frame-ancestors 'none'"
 )
 
 var checklist = []struct{ name, value string }{
