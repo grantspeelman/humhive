@@ -73,7 +73,7 @@ These D-numbers collide with the first plan's, so code that cites one names this
 
 The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`). A slice removes `@pending` from its scenarios when it builds them. A scenario tagged `@assumed` was inferred and is still to check with the owner; the rest are the owner's decisions. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
 
-- [ ] **S1: Who's calling** (thinnest path that proves the idea)
+- [x] **S1: Who's calling** (thinnest path that proves the idea)
   - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9, ADR 0024), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
   - Areas: `internal/tailnet` (WhoIs behind the tailnet port), `internal/fake` (identities, "Given I am signed in as …"), `internal/core`, `internal/sqlite` (admin login, owner column and migration), `schema.graphql`, `internal/gql` (resolvers), `internal/web`, `frontend/` (who you're signed in as), `features/`.
   - Done check: new godog scenarios pass under `go test ./...`, including one where a tailnet caller sending `Host: localhost` is not the admin, and one where the store, restarted after its node is tagged, still knows the admin; `rake go:cover` and `rake flutter:cover` at 100%; on a real tailnet, the store page on the owner's phone shows the owner's name.
@@ -149,3 +149,4 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 - 19 Dec 2026: review fixes: S3's `apps` shows the owner's Tailscale display name (falling back to the login) as plain text, tested with a name with markup in it; S8's family docs say "Just me" means the owner and the admin.
 - 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) to S3 and an owner check on the admin updating someone else's app; S3 now has eight scenarios.
 - 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.
+- 20 Dec 2026: S1 built: the store identifies callers by listener and WhoIs, records the admin at first join and gives every app an owner; the phone check passed on a real tailnet.
