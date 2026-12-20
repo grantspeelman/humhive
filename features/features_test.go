@@ -180,6 +180,9 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.When(`^I deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.updateApp)
 	sc.When(`^I try to deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.tryToUpdateApp)
 	sc.When(`^I remove the app with the slug "([^"]*)"$`, s.removeApp)
+	sc.When(`^I try to remove the app with the slug "([^"]*)"$`, s.tryToRemoveApp)
+	sc.Given(`^"([^"]*)" has added an app titled "([^"]*)"$`, s.addedBy)
+	sc.Then(`^"([^"]*)" is unchanged$`, s.isUnchanged)
 	sc.Then(`^I'm told "([^"]*)"$`, s.told)
 	sc.Then(`^"([^"]*)" isn't listed in my apps$`, s.isNotListed)
 	sc.Then(`^opening "([^"]*)" finds nothing$`, s.findsNothing)
@@ -325,6 +328,33 @@ func (s *store) updateApp(title, slug string) error {
 // tryToUpdateApp is updateApp, keeping what the store said for told.
 func (s *store) tryToUpdateApp(title, slug string) {
 	s.err = s.deploy(title, &slug)
+}
+
+// tryToRemoveApp is removeApp, keeping what the store said for told.
+func (s *store) tryToRemoveApp(slug string) {
+	s.err = s.removeApp(slug)
+}
+
+// addedBy adds an app titled title as name, signed in on a device of their
+// own, then goes back to whoever I was.
+func (s *store) addedBy(name, title string) error {
+	signedIn, from := s.signedIn, s.from
+	defer func() { s.signedIn, s.from = signedIn, from }()
+	s.signIn(name)
+	return s.addApp(title)
+}
+
+// isUnchanged checks that the app titled title is still listed under that
+// name and still opens as the page it was added with.
+func (s *store) isUnchanged(title string) error {
+	a, err := s.find(title)
+	if err != nil {
+		return err
+	}
+	if a.Slug != slugOf(title) {
+		return fmt.Errorf("%q has the slug %q, want %q", title, a.Slug, slugOf(title))
+	}
+	return s.opens(a.Link, title)
 }
 
 // told checks that the store answered the last try with the one error

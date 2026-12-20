@@ -148,8 +148,11 @@ func TestClosedStoreErrors(t *testing.T) {
 	if _, err := store.List(t.Context()); err == nil {
 		t.Error("List() on a closed store: no error")
 	}
-	if _, err := store.Replace(t.Context(), todo("id-1", "todo"), when); err == nil || errors.Is(err, core.ErrNotFound) {
+	if _, err := store.Replace(t.Context(), todo("id-1", "todo"), when, admin); err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Replace() on a closed store: error = %v, want a database error", err)
+	}
+	if _, err := store.Remove(t.Context(), "todo", admin); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove() on a closed store: error = %v, want a database error", err)
 	}
 }
 
@@ -228,11 +231,11 @@ func TestReplaceKeepsTheOldVersion(t *testing.T) {
 	}
 	first, second := when.Add(time.Hour), when.Add(2*time.Hour)
 
-	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first)
+	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first, admin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second); err != nil {
+	if _, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second, admin); err != nil {
 		t.Fatal(err)
 	}
 
@@ -257,7 +260,7 @@ func TestReplaceKeepsTheOldVersion(t *testing.T) {
 func TestReplaceUnknownSlugIsNotFound(t *testing.T) {
 	store := memory(t)
 
-	_, err := store.Replace(t.Context(), todo("", "nope"), when)
+	_, err := store.Replace(t.Context(), todo("", "nope"), when, admin)
 
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Replace(nope) error = %v, want ErrNotFound", err)
@@ -281,7 +284,7 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := withTodoAnd(t, tt.sql)
 
-			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin)
 
 			if err == nil || errors.Is(err, core.ErrNotFound) {
 				t.Errorf("Replace() error = %v, want a database error", err)
@@ -315,14 +318,14 @@ INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Tod
 	}
 	defer store.Close()
 
-	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin)
 	if err != nil || updated.ID != "id-1" || updated.Name != "Tasks" {
 		t.Fatalf("Replace() = %+v, %v; want the old app updated", updated, err)
 	}
 	if got, want := versions(t, store, "id-1"), []string{"Todo <title>Todo</title> 2026-12-13T09:00:00Z"}; !slices.Equal(got, want) {
 		t.Errorf("versions after Replace() = %q, want %q", got, want)
 	}
-	if _, err := store.Remove(t.Context(), "todo"); err != nil {
+	if _, err := store.Remove(t.Context(), "todo", admin); err != nil {
 		t.Fatal(err)
 	}
 	if got := versions(t, store, "id-1"); len(got) != 0 {
@@ -336,12 +339,12 @@ func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 		if err := store.Add(t.Context(), app); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when); err != nil {
+		if _, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when, admin); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	got, err := store.Remove(t.Context(), "todo")
+	got, err := store.Remove(t.Context(), "todo", admin)
 
 	if err != nil || got.ID != "id-1" || got.Slug != "todo" || got.Name != "New" || got.HTML != nil || !got.CreatedAt.Equal(when) {
 		t.Errorf("Remove() = %+v, %v; want todo without its HTML", got, err)
@@ -362,7 +365,7 @@ func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 }
 
 func TestRemoveUnknownSlugIsNotFound(t *testing.T) {
-	_, err := memory(t).Remove(t.Context(), "nope")
+	_, err := memory(t).Remove(t.Context(), "nope", admin)
 
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove(nope) error = %v, want ErrNotFound", err)
@@ -372,7 +375,7 @@ func TestRemoveUnknownSlugIsNotFound(t *testing.T) {
 func TestRemoveReportsOtherErrors(t *testing.T) {
 	store := withTodoAnd(t, `CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`)
 
-	_, err := store.Remove(t.Context(), "todo")
+	_, err := store.Remove(t.Context(), "todo", admin)
 
 	if err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove() error = %v, want a database error", err)
@@ -382,7 +385,72 @@ func TestRemoveReportsOtherErrors(t *testing.T) {
 var (
 	gman = core.Person{Login: "gman@example.com", Name: "Gman"}
 	sam  = core.Person{Login: "sam@example.com", Name: "Sam"}
+	// admin may change any app; asSam and asGman only their own.
+	admin  = core.Me{Person: gman, Admin: true}
+	asSam  = core.Me{Person: sam}
+	asGman = core.Me{Person: gman}
 )
+
+func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+	store := memory(t)
+	for _, app := range []core.App{owned("id-1", "todo", sam), todo("id-2", "nobodys")} {
+		if err := store.Add(t.Context(), app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tasks := core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}
+
+	// Someone else changes nothing, and nor does a caller without a login
+	// on an app without an owner: an empty login matches no one.
+	for _, tt := range []struct {
+		slug string
+		by   core.Me
+	}{{"todo", asGman}, {"nobodys", core.Me{Person: core.Person{Name: "Tagged"}}}} {
+		if _, err := store.Replace(t.Context(), core.App{Slug: tt.slug, Name: "Tasks", HTML: tasks.HTML}, when, tt.by); !errors.Is(err, core.ErrNotYours) {
+			t.Errorf("Replace(%s) by %+v: error = %v, want ErrNotYours", tt.slug, tt.by, err)
+		}
+		if _, err := store.Remove(t.Context(), tt.slug, tt.by); !errors.Is(err, core.ErrNotYours) {
+			t.Errorf("Remove(%s) by %+v: error = %v, want ErrNotYours", tt.slug, tt.by, err)
+		}
+	}
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 2 || apps[0].Name != "Todo" || apps[1].Name != "Todo" {
+		t.Errorf("List() = %+v, %v; want both apps unchanged", apps, err)
+	}
+	if got := versions(t, store, "id-1"); len(got) != 0 {
+		t.Errorf("versions = %q, want none kept", got)
+	}
+	// An unknown slug is ErrNotFound for anyone: there's no owner to check.
+	if _, err := store.Remove(t.Context(), "nope", asGman); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove(nope) by Gman: error = %v, want ErrNotFound", err)
+	}
+
+	// The owner changes their own app, which stays theirs.
+	if got, err := store.Replace(t.Context(), tasks, when, asSam); err != nil || got.Name != "Tasks" || got.Owner != sam {
+		t.Errorf("Replace() by Sam = %+v, %v; want it updated, still Sam's", got, err)
+	}
+	if got, err := store.Remove(t.Context(), "todo", asSam); err != nil || got.Owner != sam {
+		t.Errorf("Remove() by Sam = %+v, %v; want it removed", got, err)
+	}
+	// The admin changes an app without an owner.
+	if got, err := store.Remove(t.Context(), "nobodys", admin); err != nil || got.Slug != "nobodys" {
+		t.Errorf("Remove(nobodys) by the admin = %+v, %v; want it removed", got, err)
+	}
+}
+
+func TestReplaceAndRemoveReportAnOwnerTheyCantRead(t *testing.T) {
+	store := withTodoAnd(t, `ALTER TABLE apps DROP COLUMN owner_name`)
+
+	if _, err := store.Replace(t.Context(), todo("", "todo"), when, admin); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Replace() error = %v, want a database error", err)
+	}
+	if _, err := store.Remove(t.Context(), "todo", admin); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Remove() error = %v, want a database error", err)
+	}
+	var n int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM apps`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("apps = %d, %v; want the app still there", n, err)
+	}
+}
 
 // owned is todo owned by p.
 func owned(id, slug string, p core.Person) core.App {
@@ -405,11 +473,11 @@ func TestAppsKeepTheirOwner(t *testing.T) {
 		t.Errorf("List() = %+v, %v; want it owned by Sam", apps, err)
 	}
 	// An update keeps the owner, whoever's name is on the new version.
-	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when)
+	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when, admin)
 	if err != nil || updated.Owner != sam {
 		t.Errorf("Replace() = %+v, %v; want it still owned by Sam", updated, err)
 	}
-	if removed, err := store.Remove(t.Context(), "todo"); err != nil || removed.Owner != sam {
+	if removed, err := store.Remove(t.Context(), "todo", admin); err != nil || removed.Owner != sam {
 		t.Errorf("Remove() = %+v, %v; want it owned by Sam", removed, err)
 	}
 }

@@ -131,6 +131,11 @@ func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] 
 			return nil, nil, fmt.Errorf("%w; if you meant to update an app, call list_apps for its slug; "+
 				"leave the slug out only when the user wants a new app", err)
 		}
+		if errors.Is(err, ErrNotYours) {
+			return nil, nil, fmt.Errorf("%w; tell the user the app with slug %s belongs to someone else, so only they or "+
+				"Humhive's admin can update it; nothing was changed, so don't retry; only if the user asks, deploy it "+
+				"without the slug, as a new app of their own", err, in.Slug)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -176,6 +181,10 @@ func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, any] {
 		app, err := store.Remove(ctx, in.Slug)
 		if errors.Is(err, ErrNoSuchApp) {
 			return nil, nil, fmt.Errorf("%w; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", err)
+		}
+		if errors.Is(err, ErrNotYours) {
+			return nil, nil, fmt.Errorf("%w; tell the user the app with slug %s belongs to someone else, so only they or "+
+				"Humhive's admin can remove it; nothing was removed, so don't retry", err, in.Slug)
 		}
 		if err != nil {
 			return nil, nil, err

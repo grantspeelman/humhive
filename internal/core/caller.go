@@ -84,6 +84,14 @@ type Me struct {
 	Admin bool
 }
 
+// MayChange reports whether m may update or remove an app owner owns (the
+// family plan's D5): the admin may change any app, and anyone else only the
+// apps whose owner has their login. An empty login matches no one, so an app
+// with no owner yet is only the admin's to change.
+func (m Me) MayChange(owner Person) bool {
+	return m.Admin || (m.Login != "" && m.Login == owner.Login)
+}
+
 // Me returns who the caller in ctx is, and whether they're the admin: a
 // caller on the loopback listener is the admin, shown as the admin's login
 // once the store has one; a tailnet caller is the admin when their login is

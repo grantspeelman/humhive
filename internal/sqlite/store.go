@@ -137,26 +137,26 @@ func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 }
 
 // Replace gives the app with app.Slug app's name and HTML, keeping the
-// version it replaces in versions and its owner, or returns
-// core.ErrNotFound. Both happen
-// in one transaction, so a failure changes nothing.
-func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.App, error) {
+// version it replaces in versions and its owner, if by may change it. It
+// returns core.ErrNotFound or core.ErrNotYours otherwise. The owner check,
+// the copy and the update happen in one transaction, so a failure changes
+// nothing and no other request can remove the app and add another with its
+// slug between the check and the change.
+func (s *Store) Replace(ctx context.Context, app core.App, at time.Time, by core.Me) (core.App, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
 	}
 	// Rolling back after a commit does nothing.
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx,
+	if err := mayChange(ctx, tx, app.Slug, by, "update app"); err != nil {
+		return core.App{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO versions (app_id, name, html, replaced_at)
 		 SELECT id, name, html, ? FROM apps WHERE slug = ?`,
-		at.UnixNano(), app.Slug)
-	if err != nil {
+		at.UnixNano(), app.Slug); err != nil {
 		return core.App{}, fmt.Errorf("keep app %q's old version: %w", app.Slug, err)
-	}
-	// SQLite always reports the rows affected, so this can't fail.
-	if n, _ := res.RowsAffected(); n == 0 {
-		return core.App{}, core.ErrNotFound
 	}
 	var created int64
 	err = tx.QueryRowContext(ctx,
@@ -171,13 +171,48 @@ func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.A
 	return app, tx.Commit()
 }
 
-// Remove deletes the app with the slug, and its kept versions (the trigger
-// in migrations/00001_apps.sql), and returns it without its HTML, or
-// core.ErrNotFound.
-func (s *Store) Remove(ctx context.Context, slug string) (core.App, error) {
-	return oneApp(s.db.QueryRowContext(ctx,
+// Remove deletes the app with the slug, if by may change it, and its kept
+// versions (the trigger in migrations/00001_apps.sql), and returns it
+// without its HTML. It returns core.ErrNotFound or core.ErrNotYours
+// otherwise. The owner check and the delete happen in one transaction, as
+// in Replace.
+func (s *Store) Remove(ctx context.Context, slug string, by core.Me) (core.App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return core.App{}, fmt.Errorf("remove app %q: %w", slug, err)
+	}
+	defer tx.Rollback()
+	if err := mayChange(ctx, tx, slug, by, "remove app"); err != nil {
+		return core.App{}, err
+	}
+	app, err := oneApp(tx.QueryRowContext(ctx,
 		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name`, slug),
 		false, "remove app "+strconv.Quote(slug))
+	if err != nil {
+		return core.App{}, err
+	}
+	// As in Replace, a failed commit comes with the app; callers drop it.
+	return app, tx.Commit()
+}
+
+// mayChange reads, in tx, the owner of the app with the slug, and returns
+// core.ErrNotFound when there's no such app and core.ErrNotYours when by
+// may not change it (core.Me.MayChange decides). doing names the change,
+// for other errors.
+func mayChange(ctx context.Context, tx *sql.Tx, slug string, by core.Me, doing string) error {
+	var owner core.Person
+	err := tx.QueryRowContext(ctx, `SELECT owner_login, owner_name FROM apps WHERE slug = ?`, slug).
+		Scan(&owner.Login, &owner.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%s %q: read its owner: %w", doing, slug, err)
+	}
+	if !by.MayChange(owner) {
+		return core.ErrNotYours
+	}
+	return nil
 }
 
 // Admin returns the admin recorded by RecordAdmin, or an empty Person
