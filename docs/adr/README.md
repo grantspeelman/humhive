@@ -84,6 +84,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
+| [0030](0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 | [0031](0031-inline-scripts-are-served-as-same-origin-files.md) | Inline scripts are served as same-origin files | 20 Dec 2026 | Accepted (supersedes 0009) | Family plan D17, after the S6 security review |
 | [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
 
