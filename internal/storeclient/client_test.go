@@ -110,12 +110,14 @@ func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
 	}
 }
 
-// The client knows the store's not-found messages by heart (schema.graphql
-// documents them); they must stay the core's, and the mcpserver errors'.
+// The client knows the store's not-found and not-yours messages by heart
+// (schema.graphql documents them); they must stay the core's, and the
+// mcpserver errors'.
 func TestNotFoundMessagesAreTheStores(t *testing.T) {
 	for _, tt := range []struct{ client, core, mcp string }{
 		{noAppToUpdate, core.ErrNoAppToUpdate.Error(), mcpserver.ErrNoAppToUpdate.Error()},
 		{noSuchApp, core.ErrNotFound.Error(), mcpserver.ErrNoSuchApp.Error()},
+		{notYours, core.ErrNotYours.Error(), mcpserver.ErrNotYours.Error()},
 	} {
 		if tt.client != tt.core || tt.client != tt.mcp {
 			t.Errorf("client message %q, core's %q, mcpserver's %q; want them the same", tt.client, tt.core, tt.mcp)
@@ -360,5 +362,27 @@ func TestCancelledCall(t *testing.T) {
 
 	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "isn't running") {
 		t.Errorf("Apps when cancelled = %v, want context.Canceled as it is", err)
+	}
+}
+
+// The store's laptop is the admin, who may change any app, so the store
+// itself never answers the client that an app isn't theirs yet; a stub does.
+// TestNotFoundMessagesAreTheStores checks the message is the core's.
+func TestSomeoneElsesAppPassesOnTheStoresError(t *testing.T) {
+	answer := func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"that app isn't yours; only its owner or the admin can change it"}],"data":null}`))
+	}
+	// A stub per call: each takes one request.
+	deployTo, _ := stub(t, answer)
+	removeFrom, _ := stub(t, answer)
+
+	_, deployErr := deployTo.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
+	_, removeErr := removeFrom.Remove(t.Context(), "todo-list")
+
+	want := "the Humhive store said: " + core.ErrNotYours.Error()
+	for name, err := range map[string]error{"Deploy": deployErr, "Remove": removeErr} {
+		if !errors.Is(err, mcpserver.ErrNotYours) || err.Error() != want {
+			t.Errorf("%s of someone else's app = %v, want %q, an ErrNotYours", name, err, want)
+		}
 	}
 }

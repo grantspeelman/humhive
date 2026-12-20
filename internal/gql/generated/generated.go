@@ -343,8 +343,14 @@ type Mutation {
   -2, -3 and so on added when another app already has it. An update replaces
   the app's HTML and name but keeps its slug, so its link stays the same even
   when the <title> changes; the version it replaces is kept for a later
-  restore. A slug no app has is an error with the message:
-  "no app with that slug; omit slug to create one".
+  restore, and its owner stays the same. A slug no app has is an error with the
+  message: "no app with that slug; omit slug to create one".
+
+  A new app belongs to whoever adds it (on the store's laptop, the admin). Only
+  an app's owner or the admin can update it; anyone else gets an error with the
+  message:
+  "that app isn't yours; only its owner or the admin can change it", and the
+  app is unchanged.
   """
   deployApp(file: Upload!, slug: String): App!
 
@@ -352,7 +358,10 @@ type Mutation {
   Removes the app with the slug, with every earlier version kept of it, and
   returns it as it was. It is then gone from apps, and its link no longer
   opens. A slug no app has is an error with the message:
-  "no app with that slug".
+  "no app with that slug". Only the app's owner or the admin can remove it;
+  anyone else gets an error with the message:
+  "that app isn't yours; only its owner or the admin can change it", and the
+  app stays.
   """
   removeApp(slug: String!): App!
 }
