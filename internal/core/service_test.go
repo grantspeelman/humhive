@@ -3,15 +3,16 @@ package core_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"image/png"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var now = time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
@@ -19,12 +20,7 @@ var now = time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
 // newService returns a Service over an empty in-memory store, and the store.
 func newService(t *testing.T) (*core.Service, *sqlite.Store) {
 	t.Helper()
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, fake.NewTailnet(fake.TailnetDomain)), store
+	return storetest.NewService(t, now, fake.NewTailnet(fake.TailnetDomain))
 }
 
 func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
@@ -32,48 +28,39 @@ func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
 
 	app, err := service.Deploy(t.Context(), doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	// The HTML is stored as uploaded.
-	want := core.App{ID: "id-1", Slug: "todo-list", Name: "Todo list", HTML: doc, CreatedAt: now}
-	if app.ID != want.ID || app.Slug != want.Slug || app.Name != want.Name ||
-		string(app.HTML) != string(want.HTML) || !app.CreatedAt.Equal(want.CreatedAt) {
-		t.Errorf("Deploy() = %+v, want %+v", app, want)
-	}
+	assert.Equal(t, "id-1", app.ID)
+	assert.Equal(t, "todo-list", app.Slug)
+	assert.Equal(t, "Todo list", app.Name)
+	assert.Equal(t, string(doc), string(app.HTML))
+	assert.WithinDuration(t, now, app.CreatedAt, 0)
 	got, err := service.App(t.Context(), "todo-list")
-	if err != nil || string(got.HTML) != string(doc) {
-		t.Errorf("App(todo-list) = %q, %v; want the HTML as uploaded", got.HTML, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(doc), string(got.HTML), "App(todo-list), want the HTML as uploaded")
 }
 
 func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	service, _ := newService(t)
 	doc := []byte("<html><head><title>Todo list</title></head><h1>Todo</h1>")
-	if _, err := service.Deploy(t.Context(), doc); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), doc)
+	require.NoError(t, err)
 
 	page, err := service.Page(t.Context(), "todo-list")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	// The page links to the app's manifest and icon, for the Home Screen.
 	want := `<html><head><link rel="manifest" href="manifest.webmanifest">` +
 		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo list</title></head><h1>Todo</h1>`
-	if string(page) != want {
-		t.Errorf("Page(todo-list) = %q, want %q", page, want)
-	}
+	assert.Equal(t, want, string(page))
 	// The stored HTML stays as uploaded, so nothing is injected twice.
 	app, err := service.App(t.Context(), "todo-list")
-	if err != nil || string(app.HTML) != string(doc) {
-		t.Errorf("App(todo-list).HTML = %q, %v; want the HTML as uploaded", app.HTML, err)
-	}
-	if again, err := service.Page(t.Context(), "todo-list"); err != nil || string(again) != want {
-		t.Errorf("Page(todo-list) again = %q, %v; want %q", again, err, want)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(doc), string(app.HTML), "App(todo-list).HTML, want the HTML as uploaded")
+	again, err := service.Page(t.Context(), "todo-list")
+	require.NoError(t, err)
+	assert.Equal(t, want, string(again), "Page(todo-list) again")
 }
 
 func TestDeployAddsASuffixForATakenSlug(t *testing.T) {
@@ -88,18 +75,11 @@ func TestDeployAddsASuffixForATakenSlug(t *testing.T) {
 		"<title>Todo 2</title>", // todo-2 is taken by now
 	} {
 		app, err := service.Deploy(ctx, []byte(doc))
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		slugs = append(slugs, app.Slug)
 	}
 
-	want := []string{"todo", "todo-2", "todo-3", "todo-2-2"}
-	for i := range want {
-		if slugs[i] != want[i] {
-			t.Fatalf("slugs = %q, want %q", slugs, want)
-		}
-	}
+	assert.Equal(t, []string{"todo", "todo-2", "todo-3", "todo-2-2"}, slugs)
 }
 
 func TestDeployWithoutATitleAsksForOne(t *testing.T) {
@@ -108,17 +88,13 @@ func TestDeployWithoutATitleAsksForOne(t *testing.T) {
 	for _, doc := range []string{"<h1>No title</h1>", "<title> </title>"} {
 		_, err := service.Deploy(t.Context(), []byte(doc))
 
-		if !errors.Is(err, core.ErrNoTitle) {
-			t.Errorf("Deploy(%q) error = %v, want ErrNoTitle", doc, err)
-		}
+		assert.ErrorIs(t, err, core.ErrNoTitle, "Deploy(%q)", doc)
 	}
-	if msg := core.ErrNoTitle.Error(); !strings.Contains(msg, "add one") || !strings.Contains(msg, "<title>") {
-		t.Errorf("ErrNoTitle = %q, want it to ask for a <title>", msg)
-	}
+	assert.ErrorContains(t, core.ErrNoTitle, "add one")
+	assert.ErrorContains(t, core.ErrNoTitle, "<title>")
 	apps, err := service.Apps(t.Context())
-	if err != nil || len(apps) != 0 {
-		t.Errorf("Apps() = %v, %v; want none added", apps, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, apps, "Apps(), want none added")
 }
 
 func TestDeployReportsAStoreFailure(t *testing.T) {
@@ -127,27 +103,23 @@ func TestDeployReportsAStoreFailure(t *testing.T) {
 
 	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
 
-	if err == nil || errors.Is(err, core.ErrSlugTaken) {
-		t.Errorf("Deploy() on a closed store: error = %v, want the store's error", err)
-	}
+	require.Error(t, err, "Deploy() on a closed store, want the store's error")
+	assert.NotErrorIs(t, err, core.ErrSlugTaken)
 }
 
 func TestAppsListsOldestFirst(t *testing.T) {
 	service, _ := newService(t)
 	for _, doc := range []string{"<title>B</title>", "<title>A</title>"} {
-		if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := service.Deploy(t.Context(), []byte(doc))
+		require.NoError(t, err)
 	}
 
 	apps, err := service.Apps(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
-	if len(apps) != 2 || apps[0].Name != "B" || apps[1].Name != "A" {
-		t.Errorf("Apps() = %+v, want B then A", apps)
-	}
+	require.Len(t, apps, 2)
+	assert.Equal(t, "B", apps[0].Name)
+	assert.Equal(t, "A", apps[1].Name)
 }
 
 func TestAppIsNotFoundForAnUnknownSlug(t *testing.T) {
@@ -155,21 +127,16 @@ func TestAppIsNotFoundForAnUnknownSlug(t *testing.T) {
 
 	_, err := service.App(t.Context(), "nope")
 
-	if !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("App(nope) error = %v, want ErrNotFound", err)
-	}
+	assert.ErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestManifest(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Monthly Budget Tracker</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Monthly Budget Tracker</title>"))
+	require.NoError(t, err)
 
 	b, err := service.Manifest(t.Context(), "monthly-budget-tracker")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	var m struct {
 		ID        string `json:"id"`
@@ -177,112 +144,90 @@ func TestManifest(t *testing.T) {
 		ShortName string `json:"short_name"`
 		StartURL  string `json:"start_url"`
 	}
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatalf("Manifest() = %s: %v", b, err)
-	}
-	if m.ID != "/apps/monthly-budget-tracker/" || m.StartURL != m.ID ||
-		m.Name != "Monthly Budget Tracker" || m.ShortName != "Monthly Budg" {
-		t.Errorf("Manifest() = %s", b)
-	}
+	require.NoError(t, json.Unmarshal(b, &m), "Manifest() = %s", b)
+	assert.Equal(t, "/apps/monthly-budget-tracker/", m.ID)
+	assert.Equal(t, m.ID, m.StartURL)
+	assert.Equal(t, "Monthly Budget Tracker", m.Name)
+	assert.Equal(t, "Monthly Budg", m.ShortName)
 }
 
 func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
 	service, _ := newService(t)
 
-	if _, err := service.Page(t.Context(), "nope"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Page(nope) error = %v, want ErrNotFound", err)
-	}
-	if _, err := service.Manifest(t.Context(), "nope"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Manifest(nope) error = %v, want ErrNotFound", err)
-	}
-	if _, err := service.Icon(t.Context(), "nope", 192); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Icon(nope, 192) error = %v, want ErrNotFound", err)
-	}
+	_, err := service.Page(t.Context(), "nope")
+	assert.ErrorIs(t, err, core.ErrNotFound, "Page(nope)")
+	_, err = service.Manifest(t.Context(), "nope")
+	assert.ErrorIs(t, err, core.ErrNotFound, "Manifest(nope)")
+	_, err = service.Icon(t.Context(), "nope", 192)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Icon(nope, 192)")
 }
 
 func TestIcon(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 
 	for _, size := range []int{192, 512} {
 		b, err := service.Icon(t.Context(), "todo", size)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		cfg, err := png.DecodeConfig(bytes.NewReader(b))
-		if err != nil || cfg.Width != size || cfg.Height != size {
-			t.Errorf("Icon(todo, %d) = %dx%d PNG, %v; want %dx%d", size, cfg.Width, cfg.Height, err, size, size)
-		}
+		require.NoError(t, err, "Icon(todo, %d) isn't a PNG", size)
+		assert.Equal(t, size, cfg.Width, "Icon(todo, %d) width", size)
+		assert.Equal(t, size, cfg.Height, "Icon(todo, %d) height", size)
 	}
 	for _, size := range []int{0, 180, 1024} {
-		if _, err := service.Icon(t.Context(), "todo", size); !errors.Is(err, core.ErrNoIconSize) {
-			t.Errorf("Icon(todo, %d) error = %v, want ErrNoIconSize", size, err)
-		}
+		_, err := service.Icon(t.Context(), "todo", size)
+		assert.ErrorIs(t, err, core.ErrNoIconSize, "Icon(todo, %d)", size)
 	}
 }
 
 func TestLinksAreOnTheTailnet(t *testing.T) {
 	service, _ := newService(t)
 
-	if got := service.Domain(); got != fake.TailnetDomain {
-		t.Errorf("Domain() = %q, want %q", got, fake.TailnetDomain)
-	}
-	if got, want := service.Link("todo-list"), "https://humhive.tail-test.ts.net/apps/todo-list/"; got != want {
-		t.Errorf("Link(todo-list) = %q, want %q", got, want)
-	}
+	assert.Equal(t, fake.TailnetDomain, service.Domain())
+	assert.Equal(t, "https://humhive.tail-test.ts.net/apps/todo-list/", service.Link("todo-list"))
 }
 
 func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 	tailnet := fake.NewTailnet("")
 	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
 
-	if domain, link, login := service.Domain(), service.Link("todo"), service.LoginLink(); domain != "" || link != "" || login != "" {
-		t.Errorf("before joining: Domain() = %q, Link(todo) = %q, LoginLink() = %q; want none", domain, link, login)
-	}
+	assert.Empty(t, service.Domain(), "before joining: Domain()")
+	assert.Empty(t, service.Link("todo"), "before joining: Link(todo)")
+	assert.Empty(t, service.LoginLink(), "before joining: LoginLink()")
 	// The store waits for the owner's Tailscale login.
 	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
-	if got := service.LoginLink(); got != "https://login.tailscale.com/a/abc123" {
-		t.Errorf("waiting for the login: LoginLink() = %q, want the link", got)
-	}
+	assert.Equal(t, "https://login.tailscale.com/a/abc123", service.LoginLink(), "waiting for the login")
 	tailnet.Join("humhive.example.ts.net")
-	if got, want := service.Link("todo"), "https://humhive.example.ts.net/apps/todo/"; got != want {
-		t.Errorf("after joining: Link(todo) = %q, want %q", got, want)
-	}
-	if got := service.LoginLink(); got != "" {
-		t.Errorf("after joining: LoginLink() = %q, want none", got)
-	}
+	assert.Equal(t, "https://humhive.example.ts.net/apps/todo/", service.Link("todo"), "after joining")
+	assert.Empty(t, service.LoginLink(), "after joining: LoginLink()")
 }
 
 func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	doc := []byte("<title>Shopping list</title><p>new")
 
 	app, err := service.Update(t.Context(), "todo", doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	// The name follows the new <title>; the slug, ID and creation time stay.
-	if app.ID != "id-1" || app.Slug != "todo" || app.Name != "Shopping list" || string(app.HTML) != string(doc) ||
-		!app.CreatedAt.Equal(now) {
-		t.Errorf("Update() = %+v, want id-1 todo, named Shopping list, created %v", app, now)
-	}
-	if page, err := service.Page(t.Context(), "todo"); err != nil || !strings.Contains(string(page), "<p>new") {
-		t.Errorf("Page(todo) = %q, %v; want the new HTML", page, err)
-	}
-	if apps, err := service.Apps(t.Context()); err != nil || len(apps) != 1 || apps[0].Name != "Shopping list" {
-		t.Errorf("Apps() = %+v, %v; want only the updated app", apps, err)
-	}
+	assert.Equal(t, "id-1", app.ID)
+	assert.Equal(t, "todo", app.Slug)
+	assert.Equal(t, "Shopping list", app.Name)
+	assert.Equal(t, string(doc), string(app.HTML))
+	assert.WithinDuration(t, now, app.CreatedAt, 0)
+	page, err := service.Page(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Contains(t, string(page), "<p>new", "Page(todo), want the new HTML")
+	apps, err := service.Apps(t.Context())
+	require.NoError(t, err)
+	require.Len(t, apps, 1, "Apps(), want only the updated app")
+	assert.Equal(t, "Shopping list", apps[0].Name)
 }
 
 func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
@@ -290,31 +235,24 @@ func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
 
 	_, err := service.Update(t.Context(), "nope", []byte("<title>Todo</title>"))
 
-	if !errors.Is(err, core.ErrNoAppToUpdate) || !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Update(nope) error = %v, want ErrNoAppToUpdate, an ErrNotFound", err)
-	}
-	if want := "no app with that slug; omit slug to create one"; err == nil || err.Error() != want {
-		t.Errorf("Update(nope) error = %v, want %q", err, want)
-	}
-	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
-		t.Errorf("Apps() = %+v, want none added", apps)
-	}
+	assert.ErrorIs(t, err, core.ErrNoAppToUpdate)
+	assert.ErrorIs(t, err, core.ErrNotFound)
+	assert.EqualError(t, err, "no app with that slug; omit slug to create one")
+	apps, _ := service.Apps(t.Context())
+	assert.Empty(t, apps, "Apps(), want none added")
 }
 
 func TestUpdateWithoutATitleAsksForOne(t *testing.T) {
 	service, _ := newService(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 
-	_, err := service.Update(t.Context(), "todo", []byte("<h1>No title</h1>"))
+	_, err = service.Update(t.Context(), "todo", []byte("<h1>No title</h1>"))
 
-	if !errors.Is(err, core.ErrNoTitle) {
-		t.Errorf("Update() without a <title>: error = %v, want ErrNoTitle", err)
-	}
-	if app, err := service.App(t.Context(), "todo"); err != nil || app.Name != "Todo" {
-		t.Errorf("App(todo) = %+v, %v; want it unchanged", app, err)
-	}
+	assert.ErrorIs(t, err, core.ErrNoTitle, "Update() without a <title>")
+	app, err := service.App(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Equal(t, "Todo", app.Name, "App(todo), want it unchanged")
 }
 
 func TestUpdateReportsAStoreFailure(t *testing.T) {
@@ -323,31 +261,28 @@ func TestUpdateReportsAStoreFailure(t *testing.T) {
 
 	_, err := service.Update(t.Context(), "todo", []byte("<title>Todo</title>"))
 
-	if err == nil || errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Update() on a closed store: error = %v, want the store's error", err)
-	}
+	require.Error(t, err, "Update() on a closed store, want the store's error")
+	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestRemoveTakesTheAppAway(t *testing.T) {
 	service, _ := newService(t)
 	for _, doc := range []string{"<title>Todo</title>", "<title>Notes</title>"} {
-		if _, err := service.Deploy(t.Context(), []byte(doc)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := service.Deploy(t.Context(), []byte(doc))
+		require.NoError(t, err)
 	}
 
 	app, err := service.Remove(t.Context(), "todo")
 
-	if err != nil || app.Slug != "todo" || app.Name != "Todo" {
-		t.Errorf("Remove(todo) = %+v, %v; want the removed app", app, err)
-	}
-	if apps, err := service.Apps(t.Context()); err != nil || len(apps) != 1 || apps[0].Slug != "notes" {
-		t.Errorf("Apps() = %+v, %v; want only notes", apps, err)
-	}
-	if _, err := service.Page(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Page(todo) after Remove() error = %v, want ErrNotFound", err)
-	}
-	if _, err := service.Remove(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Remove(todo) again: error = %v, want ErrNotFound", err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "todo", app.Slug)
+	assert.Equal(t, "Todo", app.Name)
+	apps, err := service.Apps(t.Context())
+	require.NoError(t, err)
+	require.Len(t, apps, 1, "Apps(), want only notes")
+	assert.Equal(t, "notes", apps[0].Slug)
+	_, err = service.Page(t.Context(), "todo")
+	assert.ErrorIs(t, err, core.ErrNotFound, "Page(todo) after Remove()")
+	_, err = service.Remove(t.Context(), "todo")
+	assert.ErrorIs(t, err, core.ErrNotFound, "Remove(todo) again")
 }

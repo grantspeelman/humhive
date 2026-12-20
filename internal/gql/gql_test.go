@@ -16,18 +16,17 @@ import (
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // newServiceOn returns a service over an empty in-memory store, on a fake
 // tailnet it has joined as domain ("" for not yet).
 func newServiceOn(t *testing.T, domain string) *core.Service {
 	t.Helper()
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}, fake.NewTailnet(domain))
+	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), fake.NewTailnet(domain))
+	return service
 }
 
 func newService(t *testing.T) *core.Service {
@@ -47,9 +46,7 @@ func do(t *testing.T, h http.Handler, r *http.Request) response {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var resp response
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("response %d %q isn't JSON: %v", w.Code, w.Body, err)
-	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), "response %d %q isn't JSON", w.Code, w.Body)
 	return resp
 }
 
@@ -90,12 +87,8 @@ func TestDeployThenList(t *testing.T) {
 	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
-	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(deployed.Data) != want {
-		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
-	}
-	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
-	}
+	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`, string(deployed.Data), "deployApp, errors: %v", deployed.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
 }
 
 func TestLinkIsNullBeforeJoiningTheTailnet(t *testing.T) {
@@ -104,44 +97,30 @@ func TestLinkIsNullBeforeJoiningTheTailnet(t *testing.T) {
 	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
 	listed := do(t, h, query(`{ apps { slug link } }`))
 
-	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":null}}`; string(deployed.Data) != want {
-		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
-	}
-	if want := `{"apps":[{"slug":"todo-list","link":null}]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
-	}
+	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Todo list","link":null}}`, string(deployed.Data), "deployApp, errors: %v", deployed.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"todo-list","link":null}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
 }
 
 // While the store waits for the owner's Tailscale login, the tailnet query
 // gives the login link; once it has joined, its domain and no link (D39).
 func TestTailnetGivesTheLoginLinkUntilTheStoreJoins(t *testing.T) {
 	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 	tailnet := fake.NewTailnet("")
 	h := NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, tailnet))
 	ask := func() string {
 		t.Helper()
 		resp := do(t, h, query(`{ tailnet { loginLink domain } }`))
-		if len(resp.Errors) > 0 {
-			t.Fatalf("errors = %+v", resp.Errors)
-		}
+		require.Empty(t, resp.Errors)
 		return string(resp.Data)
 	}
 
-	if got, want := ask(), `{"tailnet":{"loginLink":null,"domain":null}}`; got != want {
-		t.Errorf("while starting: %s, want %s", got, want)
-	}
+	assert.Equal(t, `{"tailnet":{"loginLink":null,"domain":null}}`, ask(), "while starting")
 	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
-	if got, want := ask(), `{"tailnet":{"loginLink":"https://login.tailscale.com/a/abc123","domain":null}}`; got != want {
-		t.Errorf("waiting for the login: %s, want %s", got, want)
-	}
+	assert.Equal(t, `{"tailnet":{"loginLink":"https://login.tailscale.com/a/abc123","domain":null}}`, ask(), "waiting for the login")
 	tailnet.Join(fake.TailnetDomain)
-	if got, want := ask(), `{"tailnet":{"loginLink":null,"domain":"humhive.tail-test.ts.net"}}`; got != want {
-		t.Errorf("joined: %s, want %s", got, want)
-	}
+	assert.Equal(t, `{"tailnet":{"loginLink":null,"domain":"humhive.tail-test.ts.net"}}`, ask(), "joined")
 }
 
 func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
@@ -149,9 +128,8 @@ func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
 
 	resp := do(t, h, upload(t, "<h1>Untitled</h1>"))
 
-	if len(resp.Errors) != 1 || resp.Errors[0].Message != core.ErrNoTitle.Error() {
-		t.Errorf("errors = %+v, want %q", resp.Errors, core.ErrNoTitle)
-	}
+	require.Len(t, resp.Errors, 1)
+	assert.Equal(t, core.ErrNoTitle.Error(), resp.Errors[0].Message)
 }
 
 func TestUploadsAreCapped(t *testing.T) {
@@ -159,9 +137,7 @@ func TestUploadsAreCapped(t *testing.T) {
 
 	resp := do(t, h, upload(t, "<title>Big</title>"+strings.Repeat("x", MaxUploadSize)))
 
-	if len(resp.Errors) == 0 {
-		t.Error("an upload over the cap was accepted")
-	}
+	assert.NotEmpty(t, resp.Errors, "an upload over the cap was accepted")
 }
 
 func TestGetIsNotAllowed(t *testing.T) {
@@ -170,9 +146,7 @@ func TestGetIsNotAllowed(t *testing.T) {
 
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/graphql?query={apps{slug}}", nil))
 
-	if w.Code == http.StatusOK {
-		t.Errorf("GET /graphql = %d, want an error", w.Code)
-	}
+	assert.NotEqual(t, http.StatusOK, w.Code, "GET /graphql, want an error")
 }
 
 func TestDeployWithASlugUpdatesThatApp(t *testing.T) {
@@ -184,12 +158,8 @@ func TestDeployWithASlugUpdatesThatApp(t *testing.T) {
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
 	// The name follows the new <title>; the slug and link stay.
-	if want := `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(updated.Data) != want {
-		t.Errorf("deployApp = %s %v, want %s", updated.Data, updated.Errors, want)
-	}
-	if want := `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
-	}
+	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`, string(updated.Data), "deployApp, errors: %v", updated.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
 }
 
 func TestDeployWithAnUnknownSlugIsAnError(t *testing.T) {
@@ -199,12 +169,9 @@ func TestDeployWithAnUnknownSlugIsAnError(t *testing.T) {
 	resp := do(t, h, uploadTo(t, "<title>Todo list</title>", &slug))
 	listed := do(t, h, query(`{ apps { slug } }`))
 
-	if want := "no app with that slug; omit slug to create one"; len(resp.Errors) != 1 || resp.Errors[0].Message != want {
-		t.Errorf("errors = %+v, want %q", resp.Errors, want)
-	}
-	if want := `{"apps":[]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s, want %s", listed.Data, want)
-	}
+	require.Len(t, resp.Errors, 1)
+	assert.Equal(t, "no app with that slug; omit slug to create one", resp.Errors[0].Message)
+	assert.Equal(t, `{"apps":[]}`, string(listed.Data))
 }
 
 // An empty slug is a slug like any other, so no app has it (D31); only a
@@ -216,12 +183,9 @@ func TestDeployWithAnEmptySlugIsAnUnknownSlug(t *testing.T) {
 	resp := do(t, h, uploadTo(t, "<title>Todo list</title>", &slug))
 	listed := do(t, h, query(`{ apps { slug } }`))
 
-	if want := core.ErrNoAppToUpdate.Error(); len(resp.Errors) != 1 || resp.Errors[0].Message != want {
-		t.Errorf("errors = %+v, want %q", resp.Errors, want)
-	}
-	if want := `{"apps":[]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s, want %s", listed.Data, want)
-	}
+	require.Len(t, resp.Errors, 1)
+	assert.Equal(t, core.ErrNoAppToUpdate.Error(), resp.Errors[0].Message)
+	assert.Equal(t, `{"apps":[]}`, string(listed.Data))
 }
 
 func TestRemoveApp(t *testing.T) {
@@ -232,15 +196,10 @@ func TestRemoveApp(t *testing.T) {
 	listed := do(t, h, query(`{ apps { slug } }`))
 	again := do(t, h, query(`mutation { removeApp(slug: "todo-list") { slug } }`))
 
-	if want := `{"removeApp":{"slug":"todo-list","name":"Todo list"}}`; string(removed.Data) != want {
-		t.Errorf("removeApp = %s %v, want %s", removed.Data, removed.Errors, want)
-	}
-	if want := `{"apps":[]}`; string(listed.Data) != want {
-		t.Errorf("apps = %s, want %s", listed.Data, want)
-	}
-	if len(again.Errors) != 1 || again.Errors[0].Message != core.ErrNotFound.Error() {
-		t.Errorf("removeApp again: errors = %+v, want %q", again.Errors, core.ErrNotFound)
-	}
+	assert.Equal(t, `{"removeApp":{"slug":"todo-list","name":"Todo list"}}`, string(removed.Data), "removeApp, errors: %v", removed.Errors)
+	assert.Equal(t, `{"apps":[]}`, string(listed.Data))
+	require.Len(t, again.Errors, 1, "removeApp again")
+	assert.Equal(t, core.ErrNotFound.Error(), again.Errors[0].Message, "removeApp again")
 }
 
 type failingReader struct{}
@@ -253,9 +212,7 @@ func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
 
 	_, err := r.DeployApp(t.Context(), graphql.Upload{File: failingReader{}}, nil)
 
-	if err == nil || !strings.Contains(err.Error(), "disk on fire") {
-		t.Errorf("DeployApp() error = %v, want the read error", err)
-	}
+	assert.ErrorContains(t, err, "disk on fire")
 }
 
 var _ io.ReadSeeker = failingReader{}

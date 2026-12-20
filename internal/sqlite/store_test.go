@@ -2,13 +2,14 @@ package sqlite
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/core"
 )
@@ -18,9 +19,7 @@ var when = time.Date(2026, 12, 13, 9, 0, 0, 123, time.UTC)
 func memory(t *testing.T) *Store {
 	t.Helper()
 	store, err := Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	return store
 }
@@ -32,49 +31,38 @@ func todo(id, slug string) core.App {
 func TestAddThenGet(t *testing.T) {
 	store := memory(t)
 
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
 	got, err := store.Get(t.Context(), "todo")
 
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	want := todo("id-1", "todo")
-	if got.ID != want.ID || got.Slug != want.Slug || got.Name != want.Name ||
-		string(got.HTML) != string(want.HTML) || !got.CreatedAt.Equal(want.CreatedAt) {
-		t.Errorf("Get() = %+v, want %+v", got, want)
-	}
+	assert.Equal(t, want.ID, got.ID)
+	assert.Equal(t, want.Slug, got.Slug)
+	assert.Equal(t, want.Name, got.Name)
+	assert.Equal(t, string(want.HTML), string(got.HTML))
+	assert.WithinDuration(t, want.CreatedAt, got.CreatedAt, 0)
 }
 
 func TestAddRefusesATakenSlug(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
 
 	err := store.Add(t.Context(), todo("id-2", "todo"))
 
-	if !errors.Is(err, core.ErrSlugTaken) {
-		t.Errorf("Add() with a taken slug: error = %v, want ErrSlugTaken", err)
-	}
-	if apps, _ := store.List(t.Context()); len(apps) != 1 {
-		t.Errorf("List() = %+v, want only the first app", apps)
-	}
+	assert.ErrorIs(t, err, core.ErrSlugTaken)
+	apps, _ := store.List(t.Context())
+	assert.Len(t, apps, 1, "want only the first app")
 }
 
 func TestAddReportsOtherErrors(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
 
 	// The same ID with another slug isn't a slug clash.
 	err := store.Add(t.Context(), todo("id-1", "other"))
 
-	if err == nil || errors.Is(err, core.ErrSlugTaken) {
-		t.Errorf("Add() with a used ID: error = %v, want a database error", err)
-	}
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, core.ErrSlugTaken)
 }
 
 func TestListIsOldestFirstWithoutHTML(t *testing.T) {
@@ -82,131 +70,96 @@ func TestListIsOldestFirstWithoutHTML(t *testing.T) {
 	later := todo("id-1", "later")
 	later.CreatedAt = when.Add(time.Hour)
 	for _, app := range []core.App{later, todo("id-2", "first"), todo("id-3", "second")} {
-		if err := store.Add(t.Context(), app); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, store.Add(t.Context(), app))
 	}
 
 	apps, err := store.List(t.Context())
 
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var slugs []string
 	for _, app := range apps {
 		slugs = append(slugs, app.Slug)
-		if app.HTML != nil {
-			t.Errorf("List() gave %s's HTML, want none", app.Slug)
-		}
+		assert.Nil(t, app.HTML, "List() gave %s's HTML", app.Slug)
 	}
-	if len(slugs) != 3 || slugs[0] != "first" || slugs[1] != "second" || slugs[2] != "later" {
-		t.Errorf("List() slugs = %q, want first, second, later", slugs)
-	}
-	if !apps[2].CreatedAt.Equal(later.CreatedAt) {
-		t.Errorf("List() CreatedAt = %v, want %v", apps[2].CreatedAt, later.CreatedAt)
-	}
+	require.Equal(t, []string{"first", "second", "later"}, slugs)
+	assert.WithinDuration(t, later.CreatedAt, apps[2].CreatedAt, 0)
 }
 
 func TestListOfNothingIsEmpty(t *testing.T) {
 	apps, err := memory(t).List(t.Context())
 
-	if err != nil || apps == nil || len(apps) != 0 {
-		t.Errorf("List() = %#v, %v; want an empty list", apps, err)
-	}
+	require.NoError(t, err)
+	assert.NotNil(t, apps)
+	assert.Empty(t, apps)
 }
 
 func TestGetUnknownSlugIsNotFound(t *testing.T) {
 	_, err := memory(t).Get(t.Context(), "nope")
 
-	if !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Get(nope) error = %v, want ErrNotFound", err)
-	}
+	assert.ErrorIs(t, err, core.ErrNotFound)
 }
 
 // A row that doesn't scan: created_at that isn't a number.
 func TestBadRowsAreErrors(t *testing.T) {
 	store := memory(t)
-	if _, err := store.db.ExecContext(t.Context(),
-		`INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'bad', 'Bad', x'00', 'not a time')`); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.db.ExecContext(t.Context(),
+		`INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'bad', 'Bad', x'00', 'not a time')`)
+	require.NoError(t, err)
 
-	if _, err := store.List(t.Context()); err == nil {
-		t.Error("List() with a bad row: no error")
-	}
-	if _, err := store.Get(t.Context(), "bad"); err == nil || errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Get() of a bad row: error = %v, want a scan error", err)
-	}
+	_, err = store.List(t.Context())
+	assert.Error(t, err, "List() with a bad row")
+	_, err = store.Get(t.Context(), "bad")
+	assert.Error(t, err, "Get() of a bad row")
+	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestClosedStoreErrors(t *testing.T) {
 	store := memory(t)
 	store.Close()
 
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err == nil {
-		t.Error("Add() on a closed store: no error")
-	}
-	if _, err := store.List(t.Context()); err == nil {
-		t.Error("List() on a closed store: no error")
-	}
-	if _, err := store.Replace(t.Context(), todo("id-1", "todo"), when); err == nil || errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Replace() on a closed store: error = %v, want a database error", err)
-	}
+	assert.Error(t, store.Add(t.Context(), todo("id-1", "todo")), "Add() on a closed store")
+	_, err := store.List(t.Context())
+	assert.Error(t, err, "List() on a closed store")
+	_, err = store.Replace(t.Context(), todo("id-1", "todo"), when)
+	assert.Error(t, err, "Replace() on a closed store")
+	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	require.NoError(t, store.Close())
 
 	again, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer again.Close()
-	if _, err := again.Get(t.Context(), "todo"); err != nil {
-		t.Errorf("Get() after reopening: %v", err)
-	}
+	_, err = again.Get(t.Context(), "todo")
+	assert.NoError(t, err, "Get() after reopening")
 }
 
 func TestOpenTakesPathsWithURISpecialCharacters(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a?b#c%20d e")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Mkdir(dir, 0o700))
 	path := filepath.Join(dir, "humhive.db")
 	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("the database isn't at %s: %v", path, err)
-	}
+	assert.FileExists(t, path)
 	var mode string
-	if err := store.db.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
-		t.Errorf("journal_mode = %q, %v; want wal (the pragmas were lost)", mode, err)
-	}
+	require.NoError(t, store.db.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&mode))
+	assert.Equal(t, "wal", mode, "journal_mode (the pragmas were lost)")
 }
 
 func TestOpenFailsWithoutItsDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", "humhive.db")
 
-	if _, err := Open(t.Context(), path); err == nil {
-		t.Error("Open() in a missing directory: no error")
-	}
-	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Open() made the directory (stat: %v)", err)
-	}
+	_, err := Open(t.Context(), path)
+	assert.Error(t, err, "Open() in a missing directory")
+	_, err = os.Stat(filepath.Dir(path))
+	assert.ErrorIs(t, err, os.ErrNotExist, "Open() made the directory")
 }
 
 // versions returns the versions kept of the app with the ID, oldest first.
@@ -214,56 +167,44 @@ func versions(t *testing.T, store *Store, id string) []string {
 	t.Helper()
 	rows, err := store.db.QueryContext(t.Context(),
 		`SELECT name, html, replaced_at FROM versions WHERE app_id = ? ORDER BY replaced_at, rowid`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer rows.Close()
 	var got []string
 	for rows.Next() {
 		var name, html string
 		var at int64
-		if err := rows.Scan(&name, &html, &at); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, rows.Scan(&name, &html, &at))
 		got = append(got, fmt.Sprintf("%s %s %s", name, html, time.Unix(0, at).UTC().Format(time.RFC3339)))
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, rows.Err())
 	return got
 }
 
 func TestReplaceKeepsTheOldVersion(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
 	first, second := when.Add(time.Hour), when.Add(2*time.Hour)
 
 	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	_, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second)
+	require.NoError(t, err)
 
 	// The app keeps its ID, slug and creation time.
-	if got.ID != "id-1" || got.Slug != "todo" || got.Name != "Tasks" || string(got.HTML) != "<title>Tasks</title>" ||
-		!got.CreatedAt.Equal(when) {
-		t.Errorf("Replace() = %+v, want id-1 todo, named Tasks, created %v", got, when)
-	}
+	assert.Equal(t, "id-1", got.ID)
+	assert.Equal(t, "todo", got.Slug)
+	assert.Equal(t, "Tasks", got.Name)
+	assert.Equal(t, "<title>Tasks</title>", string(got.HTML))
+	assert.WithinDuration(t, when, got.CreatedAt, 0)
 	now, err := store.Get(t.Context(), "todo")
-	if err != nil || now.Name != "Chores" || string(now.HTML) != "<title>Chores</title>" {
-		t.Errorf("Get() = %+v, %v; want the latest version", now, err)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, "Chores", now.Name)
+	assert.Equal(t, "<title>Chores</title>", string(now.HTML))
 	want := []string{
 		"Todo <title>Todo</title> 2026-12-13T10:00:00Z",
 		"Tasks <title>Tasks</title> 2026-12-13T11:00:00Z",
 	}
-	if got := versions(t, store, "id-1"); !slices.Equal(got, want) {
-		t.Errorf("versions = %q, want %q", got, want)
-	}
+	assert.Equal(t, want, versions(t, store, "id-1"))
 }
 
 func TestReplaceUnknownSlugIsNotFound(t *testing.T) {
@@ -271,12 +212,9 @@ func TestReplaceUnknownSlugIsNotFound(t *testing.T) {
 
 	_, err := store.Replace(t.Context(), todo("", "nope"), when)
 
-	if !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Replace(nope) error = %v, want ErrNotFound", err)
-	}
-	if apps, _ := store.List(t.Context()); len(apps) != 0 {
-		t.Errorf("List() = %+v, want nothing added", apps)
-	}
+	assert.ErrorIs(t, err, core.ErrNotFound)
+	apps, _ := store.List(t.Context())
+	assert.Empty(t, apps, "want nothing added")
 }
 
 func TestReplaceChangesNothingWhenItFails(t *testing.T) {
@@ -292,25 +230,19 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := memory(t)
-			if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.db.ExecContext(t.Context(), tt.sql); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+			_, err := store.db.ExecContext(t.Context(), tt.sql)
+			require.NoError(t, err)
 
-			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+			_, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
 
-			if err == nil || errors.Is(err, core.ErrNotFound) {
-				t.Errorf("Replace() error = %v, want a database error", err)
-			}
-			if app, err := store.Get(t.Context(), "todo"); err != nil || app.Name != "Todo" {
-				t.Errorf("Get() = %+v, %v; want the app unchanged", app, err)
-			}
+			assert.Error(t, err)
+			assert.NotErrorIs(t, err, core.ErrNotFound)
+			app, err := store.Get(t.Context(), "todo")
+			assert.NoError(t, err)
+			assert.Equal(t, "Todo", app.Name, "want the app unchanged")
 			if tt.rollback {
-				if got := versions(t, store, "id-1"); len(got) != 0 {
-					t.Errorf("versions = %q, want the copy rolled back", got)
-				}
+				assert.Empty(t, versions(t, store, "id-1"), "want the copy rolled back")
 			}
 		})
 	}
@@ -323,10 +255,8 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 func TestOpenUpgradesADatabaseFromBeforeVersions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ExecContext(t.Context(), `
+	require.NoError(t, err)
+	_, err = old.ExecContext(t.Context(), `
 CREATE TABLE apps (
 	id         TEXT PRIMARY KEY,
 	slug       TEXT NOT NULL UNIQUE,
@@ -334,85 +264,66 @@ CREATE TABLE apps (
 	html       BLOB NOT NULL,
 	created_at INTEGER NOT NULL -- Unix nanoseconds
 );
-INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`)
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
 	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 
 	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
-	if err != nil || updated.ID != "id-1" || updated.Name != "Tasks" {
-		t.Fatalf("Replace() = %+v, %v; want the old app updated", updated, err)
-	}
-	if got, want := versions(t, store, "id-1"), []string{"Todo <title>Todo</title> 2026-12-13T09:00:00Z"}; !slices.Equal(got, want) {
-		t.Errorf("versions after Replace() = %q, want %q", got, want)
-	}
-	if _, err := store.Remove(t.Context(), "todo"); err != nil {
-		t.Fatal(err)
-	}
-	if got := versions(t, store, "id-1"); len(got) != 0 {
-		t.Errorf("versions after Remove() = %q, want none", got)
-	}
+	require.NoError(t, err)
+	require.Equal(t, "id-1", updated.ID)
+	require.Equal(t, "Tasks", updated.Name)
+	assert.Equal(t, []string{"Todo <title>Todo</title> 2026-12-13T09:00:00Z"}, versions(t, store, "id-1"),
+		"versions after Replace()")
+	_, err = store.Remove(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Empty(t, versions(t, store, "id-1"), "versions after Remove()")
 }
 
 func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), todo("id-2", "other")} {
-		if err := store.Add(t.Context(), app); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, store.Add(t.Context(), app))
+		_, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when)
+		require.NoError(t, err)
 	}
 
 	got, err := store.Remove(t.Context(), "todo")
 
-	if err != nil || got.ID != "id-1" || got.Slug != "todo" || got.Name != "New" || got.HTML != nil || !got.CreatedAt.Equal(when) {
-		t.Errorf("Remove() = %+v, %v; want todo without its HTML", got, err)
-	}
-	if _, err := store.Get(t.Context(), "todo"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Get() after Remove() error = %v, want ErrNotFound", err)
-	}
-	if v := versions(t, store, "id-1"); len(v) != 0 {
-		t.Errorf("versions of the removed app = %q, want none", v)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, "id-1", got.ID)
+	assert.Equal(t, "todo", got.Slug)
+	assert.Equal(t, "New", got.Name)
+	assert.Nil(t, got.HTML)
+	assert.WithinDuration(t, when, got.CreatedAt, 0)
+	_, err = store.Get(t.Context(), "todo")
+	assert.ErrorIs(t, err, core.ErrNotFound, "Get() after Remove()")
+	assert.Empty(t, versions(t, store, "id-1"), "versions of the removed app")
 	// The other app and its versions stay.
-	if apps, _ := store.List(t.Context()); len(apps) != 1 || apps[0].Slug != "other" {
-		t.Errorf("List() = %+v, want only the other app", apps)
+	apps, _ := store.List(t.Context())
+	if assert.Len(t, apps, 1) {
+		assert.Equal(t, "other", apps[0].Slug)
 	}
-	if v := versions(t, store, "id-2"); len(v) != 1 {
-		t.Errorf("versions of the other app = %q, want its one", v)
-	}
+	assert.Len(t, versions(t, store, "id-2"), 1, "versions of the other app")
 }
 
 func TestRemoveUnknownSlugIsNotFound(t *testing.T) {
 	_, err := memory(t).Remove(t.Context(), "nope")
 
-	if !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Remove(nope) error = %v, want ErrNotFound", err)
-	}
+	assert.ErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestRemoveReportsOtherErrors(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(),
-		`CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	_, err := store.db.ExecContext(t.Context(),
+		`CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`)
+	require.NoError(t, err)
 
-	_, err := store.Remove(t.Context(), "todo")
+	_, err = store.Remove(t.Context(), "todo")
 
-	if err == nil || errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Remove() error = %v, want a database error", err)
-	}
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, core.ErrNotFound)
 }

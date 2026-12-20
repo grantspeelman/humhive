@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type failingReader struct{}
@@ -18,9 +21,7 @@ func (failingReader) Read([]byte) (int, error) { return 0, errors.New("disk on f
 // package state.
 func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.html")
-	if err := os.WriteFile(path, []byte("<title>x</title>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte("<title>x</title>"), 0o600))
 	tests := []struct {
 		name string
 		open func(string) (io.ReadCloser, error)
@@ -41,8 +42,7 @@ func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 
 		_, err := readApp(path)
 
-		if err == nil || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("%s: readApp = %v, want an error with %q", tt.name, err, tt.want)
-		}
+		assert.ErrorContains(t, err, tt.want, tt.name)
+
 	}
 }

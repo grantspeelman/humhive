@@ -2,7 +2,6 @@ package storeclient
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,10 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
-	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
@@ -27,19 +29,12 @@ func realStore(t *testing.T) *Client {
 // realStoreOn is realStore on the given tailnet.
 func realStoreOn(t *testing.T, tailnet *fake.Tailnet) *Client {
 	t.Helper()
-	db, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{}, tailnet)
+	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), tailnet)
 	srv := httptest.NewServer(web.NewHandler(service))
 	t.Cleanup(srv.Close)
 	// The trailing slash is dropped.
 	c, err := New(srv.URL + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return c
 }
 
@@ -47,18 +42,15 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 	c := realStore(t)
 
 	apps, err := c.Apps(t.Context())
-	if err != nil || len(apps) != 0 {
-		t.Fatalf("Apps on an empty store = %v, %v; want none", apps, err)
-	}
+	require.NoError(t, err)
+	require.Empty(t, apps, "Apps on an empty store")
 	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"), "")
 	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
-	if err != nil || app != want {
-		t.Fatalf("Deploy = %+v, %v; want %+v", app, err, want)
-	}
+	require.NoError(t, err)
+	require.Equal(t, want, app)
 	apps, err = c.Apps(t.Context())
-	if err != nil || len(apps) != 1 || apps[0] != want {
-		t.Errorf("Apps = %+v, %v; want the app", apps, err)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, []mcpserver.App{want}, apps)
 }
 
 // Until the store has joined the tailnet, its links are null.
@@ -69,29 +61,27 @@ func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	apps, listErr := c.Apps(t.Context())
 
 	want := mcpserver.App{Slug: "todo-list", Name: "Todo list"}
-	if err != nil || app != want || listErr != nil || len(apps) != 1 || apps[0] != want {
-		t.Errorf("Deploy = %+v, %v; Apps = %+v, %v; want %+v without a link", app, err, apps, listErr, want)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, want, app)
+	assert.NoError(t, listErr)
+	assert.Equal(t, []mcpserver.App{want}, apps)
 }
 
 func TestUpdateAndRemoveAgainstTheRealStore(t *testing.T) {
 	c := realStore(t)
-	if _, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), ""); err != nil {
-		t.Fatal(err)
-	}
+	_, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), "")
+	require.NoError(t, err)
 
 	updated, err := c.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
 	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
-	if err != nil || updated != want {
-		t.Fatalf("Deploy with a slug = %+v, %v; want %+v", updated, err, want)
-	}
+	require.NoError(t, err)
+	require.Equal(t, want, updated, "Deploy with a slug")
 	removed, err := c.Remove(t.Context(), "todo-list")
-	if err != nil || removed != want {
-		t.Fatalf("Remove = %+v, %v; want %+v", removed, err, want)
-	}
-	if apps, err := c.Apps(t.Context()); err != nil || len(apps) != 0 {
-		t.Errorf("Apps after Remove = %+v, %v; want none", apps, err)
-	}
+	require.NoError(t, err)
+	require.Equal(t, want, removed)
+	apps, err := c.Apps(t.Context())
+	assert.NoError(t, err)
+	assert.Empty(t, apps, "Apps after Remove")
 }
 
 func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
@@ -100,14 +90,10 @@ func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
 	_, deployErr := c.Deploy(t.Context(), []byte("<title>Todo</title>"), "nope")
 	_, removeErr := c.Remove(t.Context(), "nope")
 
-	if want := "the Humhive store said: " + core.ErrNoAppToUpdate.Error(); !errors.Is(deployErr, mcpserver.ErrNoAppToUpdate) ||
-		deployErr.Error() != want {
-		t.Errorf("Deploy with an unknown slug = %v, want %q, an ErrNoAppToUpdate", deployErr, want)
-	}
-	if want := "the Humhive store said: " + core.ErrNotFound.Error(); !errors.Is(removeErr, mcpserver.ErrNoSuchApp) ||
-		removeErr.Error() != want {
-		t.Errorf("Remove of an unknown slug = %v, want %q, an ErrNoSuchApp", removeErr, want)
-	}
+	assert.ErrorIs(t, deployErr, mcpserver.ErrNoAppToUpdate)
+	assert.EqualError(t, deployErr, "the Humhive store said: "+core.ErrNoAppToUpdate.Error())
+	assert.ErrorIs(t, removeErr, mcpserver.ErrNoSuchApp)
+	assert.EqualError(t, removeErr, "the Humhive store said: "+core.ErrNotFound.Error())
 }
 
 // The client knows the store's not-found messages by heart (schema.graphql
@@ -117,9 +103,8 @@ func TestNotFoundMessagesAreTheStores(t *testing.T) {
 		{noAppToUpdate, core.ErrNoAppToUpdate.Error(), mcpserver.ErrNoAppToUpdate.Error()},
 		{noSuchApp, core.ErrNotFound.Error(), mcpserver.ErrNoSuchApp.Error()},
 	} {
-		if tt.client != tt.core || tt.client != tt.mcp {
-			t.Errorf("client message %q, core's %q, mcpserver's %q; want them the same", tt.client, tt.core, tt.mcp)
-		}
+		assert.Equal(t, tt.core, tt.client, "the client's message and the core's")
+		assert.Equal(t, tt.mcp, tt.client, "the client's message and mcpserver's")
 	}
 }
 
@@ -130,9 +115,8 @@ func TestDeployPassesOnOtherErrors(t *testing.T) {
 
 	_, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "a")
 
-	if err == nil || errors.Is(err, mcpserver.ErrNoAppToUpdate) || !strings.Contains(err.Error(), "disk on fire") {
-		t.Errorf("Deploy = %v, want the store's errors, not ErrNoAppToUpdate", err)
-	}
+	assert.ErrorContains(t, err, "disk on fire")
+	assert.NotErrorIs(t, err, mcpserver.ErrNoAppToUpdate)
 }
 
 func TestRemovePassesOnOtherErrors(t *testing.T) {
@@ -144,10 +128,9 @@ func TestRemovePassesOnOtherErrors(t *testing.T) {
 
 		_, err := c.Remove(t.Context(), "a")
 
-		if err == nil || errors.Is(err, mcpserver.ErrNoSuchApp) || !strings.Contains(err.Error(), "the Humhive store said: ") ||
-			!strings.Contains(err.Error(), "disk on fire") {
-			t.Errorf("Remove answered %s = %v, want the store's error, not ErrNoSuchApp", body, err)
-		}
+		assert.ErrorContains(t, err, "the Humhive store said: ", "Remove answered %s", body)
+		assert.ErrorContains(t, err, "disk on fire", "Remove answered %s", body)
+		assert.NotErrorIs(t, err, mcpserver.ErrNoSuchApp, "Remove answered %s", body)
 	}
 }
 
@@ -156,9 +139,7 @@ func TestDeployPassesOnTheStoresError(t *testing.T) {
 
 	_, err := c.Deploy(t.Context(), []byte("<p>no title"), "")
 
-	if err == nil || err.Error() != "the Humhive store said: "+core.ErrNoTitle.Error() {
-		t.Errorf("Deploy without a <title> = %v, want the store's error asking for one", err)
-	}
+	assert.EqualError(t, err, "the Humhive store said: "+core.ErrNoTitle.Error())
 }
 
 func TestNewTakesOnlyHTTPURLs(t *testing.T) {
@@ -166,9 +147,8 @@ func TestNewTakesOnlyHTTPURLs(t *testing.T) {
 		"", "127.0.0.1:4747", "ftp://localhost", "http://", "http://%zz", "file:///tmp/x",
 		"http://127.0.0.1:4747?x=1", "http://127.0.0.1:4747/#top",
 	} {
-		if _, err := New(u); err == nil || !strings.Contains(err.Error(), "isn't an http:// or https:// URL with no query or fragment") {
-			t.Errorf("New(%q) = %v, want an error", u, err)
-		}
+		_, err := New(u)
+		assert.ErrorContains(t, err, "isn't an http:// or https:// URL with no query or fragment", "New(%q)", u)
 	}
 	for u, endpoint := range map[string]string{
 		"http://127.0.0.1:4747":           "http://127.0.0.1:4747/graphql",
@@ -176,8 +156,10 @@ func TestNewTakesOnlyHTTPURLs(t *testing.T) {
 		"https://humhive.example.ts.net/": "https://humhive.example.ts.net/graphql",
 		"http://localhost:4747/humhive":   "http://localhost:4747/humhive/graphql",
 	} {
-		if c, err := New(u); err != nil || c.endpoint != endpoint || c.http.Timeout != Timeout {
-			t.Errorf("New(%q) = %+v, %v; want endpoint %s and the timeout", u, c, err, endpoint)
+		c, err := New(u)
+		if assert.NoError(t, err, "New(%q)", u) {
+			assert.Equal(t, endpoint, c.endpoint, "New(%q)", u)
+			assert.Equal(t, Timeout, c.http.Timeout, "New(%q)", u)
 		}
 	}
 }
@@ -189,10 +171,8 @@ func TestUnreachableStore(t *testing.T) {
 
 	_, err := c.Apps(t.Context())
 
-	if err == nil || !strings.Contains(err.Error(), "the Humhive store isn't running at "+url) ||
-		!strings.Contains(err.Error(), "start it with `humhive serve`") {
-		t.Errorf("Apps with no store = %v, want the not-running error", err)
-	}
+	assert.ErrorContains(t, err, "the Humhive store isn't running at "+url)
+	assert.ErrorContains(t, err, "start it with `humhive serve`")
 }
 
 // stub returns a client of a server that runs handler, and the requests it
@@ -210,43 +190,39 @@ func stub(t *testing.T, handler http.HandlerFunc) (*Client, chan *http.Request) 
 	return c, got
 }
 
-func TestRequestsCarryTheHeaderAndTheUpload(t *testing.T) {
+// stubDeploy deploys <title>A</title>, as an update of slug unless slug is
+// "", to a stub store that answers with app a, and returns the request the
+// stub got.
+func stubDeploy(t *testing.T, slug string) *http.Request {
+	t.Helper()
 	c, got := stub(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":{"deployApp":{"slug":"a","name":"A","link":"l"}}}`))
 	})
 
-	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>"), ""); err != nil {
-		t.Fatal(err)
-	}
+	_, err := c.Deploy(t.Context(), []byte("<title>A</title>"), slug)
+	require.NoError(t, err)
+	return <-got
+}
 
-	r := <-got
-	if r.URL.Path != "/graphql" || r.Header.Get("X-Humhive") != "1" {
-		t.Errorf("request to %s with X-Humhive %q, want /graphql and 1", r.URL.Path, r.Header.Get("X-Humhive"))
-	}
-	if ops := r.FormValue("operations"); !strings.Contains(ops, "deployApp(file: $file, slug: $slug)") ||
-		!strings.Contains(ops, `"variables":{"file":null,"slug":null}`) {
-		t.Errorf("operations = %q, want a new app (a null slug)", ops)
-	}
-	if m := r.FormValue("map"); m != `{"0":["variables.file"]}` {
-		t.Errorf("map = %q", m)
-	}
-	if f := r.MultipartForm.File["0"]; len(f) != 1 || f[0].Filename != "app.html" || f[0].Size != int64(len("<title>A</title>")) {
-		t.Errorf("file part = %+v, want app.html with the HTML", f)
+func TestRequestsCarryTheHeaderAndTheUpload(t *testing.T) {
+	r := stubDeploy(t, "")
+
+	assert.Equal(t, "/graphql", r.URL.Path)
+	assert.Equal(t, "1", r.Header.Get("X-Humhive"))
+	ops := r.FormValue("operations")
+	assert.Contains(t, ops, "deployApp(file: $file, slug: $slug)")
+	assert.Contains(t, ops, `"variables":{"file":null,"slug":null}`, "want a new app (a null slug)")
+	assert.Equal(t, `{"0":["variables.file"]}`, r.FormValue("map"))
+	if f := r.MultipartForm.File["0"]; assert.Len(t, f, 1) {
+		assert.Equal(t, "app.html", f[0].Filename)
+		assert.Equal(t, int64(len("<title>A</title>")), f[0].Size)
 	}
 }
 
 func TestUpdateSendsTheSlug(t *testing.T) {
-	c, got := stub(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":{"deployApp":{"slug":"a","name":"A","link":"l"}}}`))
-	})
+	r := stubDeploy(t, "a")
 
-	if _, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "a"); err != nil {
-		t.Fatal(err)
-	}
-
-	if ops := (<-got).FormValue("operations"); !strings.Contains(ops, `"variables":{"file":null,"slug":"a"}`) {
-		t.Errorf("operations = %q, want the slug", ops)
-	}
+	assert.Contains(t, r.FormValue("operations"), `"variables":{"file":null,"slug":"a"}`)
 }
 
 func TestRemoveSendsTheSlug(t *testing.T) {
@@ -260,13 +236,12 @@ func TestRemoveSendsTheSlug(t *testing.T) {
 	app, err := c.Remove(t.Context(), "a")
 
 	r, body := <-got, <-bodies
-	if err != nil || app != (mcpserver.App{Slug: "a", Name: "A", Link: "l"}) {
-		t.Errorf("Remove = %+v, %v; want the app", app, err)
-	}
-	if r.Header.Get("X-Humhive") != "1" || r.Header.Get("Content-Type") != "application/json" ||
-		!strings.Contains(string(body), "removeApp(slug: $slug)") || !strings.Contains(string(body), `"variables":{"slug":"a"}`) {
-		t.Errorf("request %v with body %s, want the removeApp mutation for a", r.Header, body)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, mcpserver.App{Slug: "a", Name: "A", Link: "l"}, app)
+	assert.Equal(t, "1", r.Header.Get("X-Humhive"))
+	assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+	assert.Contains(t, string(body), "removeApp(slug: $slug)")
+	assert.Contains(t, string(body), `"variables":{"slug":"a"}`)
 }
 
 func TestOddAnswers(t *testing.T) {
@@ -293,9 +268,7 @@ func TestOddAnswers(t *testing.T) {
 
 		_, err := c.Apps(t.Context())
 
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: Apps = %v, want an error with %q", tt.name, err, want)
-		}
+		assert.ErrorContains(t, err, want, tt.name)
 	}
 }
 
@@ -307,9 +280,7 @@ func TestCutOffAnswer(t *testing.T) {
 
 	_, err := c.Apps(t.Context())
 
-	if err == nil || !strings.Contains(err.Error(), "didn't answer in full") {
-		t.Errorf("Apps = %v, want the cut-off error", err)
-	}
+	assert.ErrorContains(t, err, "didn't answer in full")
 }
 
 func TestARequestThatCantBeBuilt(t *testing.T) {
@@ -317,9 +288,7 @@ func TestARequestThatCantBeBuilt(t *testing.T) {
 
 	_, err := c.Apps(context.Background())
 
-	if err == nil || !strings.Contains(err.Error(), "can't call the Humhive store at x") {
-		t.Errorf("Apps = %v, want the request error", err)
-	}
+	assert.ErrorContains(t, err, "can't call the Humhive store at x")
 }
 
 func TestDeployWithoutAnApp(t *testing.T) {
@@ -328,9 +297,8 @@ func TestDeployWithoutAnApp(t *testing.T) {
 
 		app, err := c.Deploy(t.Context(), []byte("<title>A</title>"), "")
 
-		if err == nil || !strings.Contains(err.Error(), "answered without the app's slug") || app != (mcpserver.App{}) {
-			t.Errorf("Deploy answered %s = %+v, %v; want an error and no app", body, app, err)
-		}
+		assert.ErrorContains(t, err, "answered without the app's slug", "Deploy answered %s", body)
+		assert.Zero(t, app, "Deploy answered %s", body)
 	}
 }
 
@@ -342,9 +310,7 @@ func TestSlowStore(t *testing.T) {
 
 	_, err := c.Apps(t.Context())
 
-	if err == nil || !strings.Contains(err.Error(), "the Humhive store at "+c.url+" didn't answer in time (50ms)") {
-		t.Errorf("Apps on a slow store = %v, want the timeout error", err)
-	}
+	assert.ErrorContains(t, err, "the Humhive store at "+c.url+" didn't answer in time (50ms)")
 }
 
 func TestCancelledCall(t *testing.T) {
@@ -358,7 +324,6 @@ func TestCancelledCall(t *testing.T) {
 
 	_, err := c.Apps(ctx)
 
-	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "isn't running") {
-		t.Errorf("Apps when cancelled = %v, want context.Canceled as it is", err)
-	}
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotContains(t, err.Error(), "isn't running")
 }

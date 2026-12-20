@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestMainExitsWithRunsCode(t *testing.T) {
@@ -14,7 +16,5 @@ func TestMainExitsWithRunsCode(t *testing.T) {
 
 	main()
 
-	if code != 0 {
-		t.Errorf("humhive help exited %d, want 0", code)
-	}
+	assert.Equal(t, 0, code, "humhive help's exit code")
 }

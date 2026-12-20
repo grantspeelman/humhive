@@ -11,22 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
 )
 
 const appsQuery = `{"query":"{ apps { slug } }"}`
 
 func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
 	t.Helper()
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
-		fake.NewTailnet(fake.TailnetDomain)), store
+	return storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), fake.NewTailnet(fake.TailnetDomain))
 }
 
 func newHandler(t *testing.T) (http.Handler, *core.Service) {
@@ -58,25 +56,19 @@ func TestAllowedHosts(t *testing.T) {
 		"localhost", "localhost:4747", "LocalHost:4747", "127.0.0.1", "127.0.0.1:4747", "127.0.0.1:9999",
 		domain, domain + ":443", "HumHive.Tail-Test.ts.net",
 	} {
-		if !allowedHost(host, domain) {
-			t.Errorf("allowedHost(%q, %q) = false, want true", host, domain)
-		}
+		assert.True(t, allowedHost(host, domain), "allowedHost(%q, %q)", host, domain)
 	}
 	for _, host := range []string{
 		"", "evil.example", "evil.example:4747", "localhost.evil.example", "127.0.0.1.nip.io:4747",
 		"[::1]:4747", "0.0.0.0:4747", "192.168.1.10:4747", "humhive.other.ts.net", "humhive",
 		domain + ".evil.example", "evil." + domain, domain + ".", ":443",
 	} {
-		if allowedHost(host, domain) {
-			t.Errorf("allowedHost(%q, %q) = true, want false", host, domain)
-		}
+		assert.False(t, allowedHost(host, domain), "allowedHost(%q, %q)", host, domain)
 	}
 	// Before the store has joined the tailnet it has no name there, and an
 	// empty Host mustn't match it.
 	for _, host := range []string{"", ":443", domain} {
-		if allowedHost(host, "") {
-			t.Errorf("allowedHost(%q, \"\") = true, want false", host)
-		}
+		assert.False(t, allowedHost(host, ""), "allowedHost(%q, \"\")", host)
 	}
 }
 
@@ -85,9 +77,8 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 	for _, host := range []string{"localhost", "localhost:4747", "127.0.0.1", "127.0.0.1:4747"} {
 		w := serve(h, apiRequest(host, true))
 
-		if w.Code != http.StatusOK || w.Body.String() != `{"data":{"apps":[]}}` {
-			t.Errorf("Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
-		}
+		assert.Equal(t, http.StatusOK, w.Code, "Host %q", host)
+		assert.Equal(t, `{"data":{"apps":[]}}`, w.Body.String(), "Host %q", host)
 	}
 }
 
@@ -95,34 +86,25 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 // the port, once it has joined (S4).
 func TestAPIAndAppsAcceptTheTailnetName(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	for _, host := range []string{domain, domain + ":443"} {
-		if w := serve(h, apiRequest(host, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
-			t.Errorf("API with Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
-		}
+		w := serve(h, apiRequest(host, true))
+		assert.Equal(t, http.StatusOK, w.Code, "API with Host %q", host)
+		assert.Contains(t, w.Body.String(), `"slug":"todo"`, "API with Host %q", host)
 		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/apps/todo/", nil)
-		if w := serve(h, r); w.Code != http.StatusOK {
-			t.Errorf("GET https://%s/apps/todo/ = %d, want 200", host, w.Code)
-		}
+		assert.Equal(t, http.StatusOK, serve(h, r).Code, "GET https://%s/apps/todo/", host)
 	}
 }
 
 func TestTheTailnetNameIsRejectedBeforeJoining(t *testing.T) {
 	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 	h := NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet("")))
 
-	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusMisdirectedRequest {
-		t.Errorf("Host %q before joining: %d, want 421", domain, w.Code)
-	}
-	if w := serve(h, apiRequest("localhost:4747", true)); w.Code != http.StatusOK {
-		t.Errorf("Host localhost:4747 before joining: %d, want 200", w.Code)
-	}
+	assert.Equal(t, http.StatusMisdirectedRequest, serve(h, apiRequest(domain, true)).Code, "Host %q before joining", domain)
+	assert.Equal(t, http.StatusOK, serve(h, apiRequest("localhost:4747", true)).Code, "Host localhost:4747 before joining")
 }
 
 func TestAPIRejectsOtherHosts(t *testing.T) {
@@ -135,9 +117,7 @@ func TestAPIRejectsOtherHosts(t *testing.T) {
 	} {
 		w := serve(h, apiRequest(host, true))
 
-		if w.Code != http.StatusMisdirectedRequest {
-			t.Errorf("Host %q: %d, want 421", host, w.Code)
-		}
+		assert.Equal(t, http.StatusMisdirectedRequest, w.Code, "Host %q", host)
 	}
 }
 
@@ -152,9 +132,8 @@ func TestAPIRejectsAMissingOrWrongHeader(t *testing.T) {
 	} {
 		w := serve(h, r)
 
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "X-Humhive: 1") {
-			t.Errorf("%s header: %d %q, want 403 naming the header", name, w.Code, w.Body)
-		}
+		assert.Equal(t, http.StatusForbidden, w.Code, "%s header", name)
+		assert.Contains(t, w.Body.String(), "X-Humhive: 1", "%s header", name)
 	}
 }
 
@@ -174,32 +153,25 @@ func TestUploadWithoutTheHeaderIsRejected(t *testing.T) {
 
 	w := serve(h, r)
 
-	if w.Code != http.StatusForbidden {
-		t.Errorf("upload without the header: %d, want 403", w.Code)
-	}
-	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
-		t.Errorf("the upload added %+v", apps)
-	}
+	assert.Equal(t, http.StatusForbidden, w.Code, "upload without the header")
+	apps, _ := service.Apps(t.Context())
+	assert.Empty(t, apps, "the upload added apps")
 }
 
 func TestAppsGetTheHostCheckToo(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "evil.example"
 
-	if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
-		t.Errorf("app with Host evil.example: %d, want 421", w.Code)
-	}
+	assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "app with Host evil.example")
 }
 
 func TestServesAnApp(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>"))
+	require.NoError(t, err)
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost:4747"
 
@@ -208,17 +180,14 @@ func TestServesAnApp(t *testing.T) {
 	// The page, with the Home Screen tags injected.
 	want := `<!doctype html><link rel="manifest" href="manifest.webmanifest">` +
 		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo</title><h1>Todo</h1>`
-	if w.Code != http.StatusOK || w.Body.String() != want {
-		t.Errorf("GET /apps/todo/ = %d %q, want 200 and %q", w.Code, w.Body, want)
-	}
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, want, w.Body.String())
 	for k, want := range map[string]string{
 		"Content-Type":           "text/html; charset=utf-8",
 		"X-Content-Type-Options": "nosniff",
 		"Cache-Control":          "no-cache",
 	} {
-		if got := w.Header().Get(k); got != want {
-			t.Errorf("%s = %q, want %q", k, got, want)
-		}
+		assert.Equal(t, want, w.Header().Get(k), k)
 	}
 }
 
@@ -229,9 +198,8 @@ func TestAppWithoutTheSlashRedirects(t *testing.T) {
 
 	w := serve(h, r)
 
-	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/apps/todo/" {
-		t.Errorf("GET /apps/todo = %d to %q, want 301 to /apps/todo/", w.Code, w.Header().Get("Location"))
-	}
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+	assert.Equal(t, "/apps/todo/", w.Header().Get("Location"))
 }
 
 func TestNotFound(t *testing.T) {
@@ -243,21 +211,16 @@ func TestNotFound(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
-		if w := serve(h, r); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", path, w.Code)
-		}
+		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s", path)
 	}
 }
 
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	manifest, err := service.Manifest(t.Context(), "todo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	for path, want := range map[string]struct {
 		contentType, cacheControl string
@@ -273,43 +236,34 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 
 		w := serve(h, r)
 
-		if w.Code != http.StatusOK {
-			t.Errorf("GET %s = %d, want 200", path, w.Code)
-		}
+		assert.Equal(t, http.StatusOK, w.Code, "GET %s", path)
 		for k, v := range map[string]string{
 			"Content-Type":           want.contentType,
 			"X-Content-Type-Options": "nosniff",
 			"Cache-Control":          want.cacheControl,
 		} {
-			if got := w.Header().Get(k); got != v {
-				t.Errorf("GET %s: %s = %q, want %q", path, k, got, v)
-			}
+			assert.Equal(t, v, w.Header().Get(k), "GET %s: %s", path, k)
 		}
 		if want.size == 0 {
-			if w.Body.String() != string(manifest) {
-				t.Errorf("GET %s = %q, want %q", path, w.Body, manifest)
-			}
+			assert.Equal(t, string(manifest), w.Body.String(), "GET %s", path)
 			continue
 		}
 		cfg, err := png.DecodeConfig(w.Body)
-		if err != nil || cfg.Width != want.size || cfg.Height != want.size {
-			t.Errorf("GET %s = a %dx%d PNG, %v; want %dx%d", path, cfg.Width, cfg.Height, err, want.size, want.size)
-		}
+		assert.NoError(t, err, "GET %s", path)
+		assert.Equal(t, want.size, cfg.Width, "GET %s", path)
+		assert.Equal(t, want.size, cfg.Height, "GET %s", path)
 	}
 }
 
 func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
 	h, service := newHandler(t)
-	if _, err := service.Deploy(t.Context(), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(t.Context(), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	for _, path := range []string{"/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "evil.example"
 
-		if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
-			t.Errorf("GET %s with Host evil.example: %d, want 421", path, w.Code)
-		}
+		assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "GET %s with Host evil.example", path)
 	}
 }
 
@@ -321,8 +275,6 @@ func TestStoreFailureIs500(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
-		if w := serve(h, r); w.Code != http.StatusInternalServerError {
-			t.Errorf("GET %s with a closed store = %d, want 500", path, w.Code)
-		}
+		assert.Equal(t, http.StatusInternalServerError, serve(h, r).Code, "GET %s with a closed store", path)
 	}
 }
