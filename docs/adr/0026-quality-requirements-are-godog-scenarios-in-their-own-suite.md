@@ -24,9 +24,10 @@ Quality requirements are godog scenarios in their own suite, `quality/`, next to
 - There is no separate quality requirements document. An ADR that rests on a quality links to the scenario that holds the bar: the ADR keeps the why, the scenario keeps the measure. The threat model keeps explaining the threats and still names each mitigation and whether it is built; it adds a link to the `@security` scenario next to each mitigation that can be tested. A pending or tagged scenario is not protection.
 - A quality that is a static check (dependency rules, no outbound endpoints in the binary, maintainability) still gets a scenario, whose steps run that check. A quality that can't be stated as pass or fail isn't a requirement yet.
 - When it needs mock services, the suite runs a test build, like the end-to-end `e2e` build. Any hook it needs in the binary sits behind a Go build tag and is never in a release build ([ADR 0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md)).
+- A new `quality-reviewer`, a sibling of `feature-reviewer`, reviews `quality/`. It checks that each quality requirement in the change is a scenario there, shaped as a quality attribute scenario with a measure in its Then step, tagged with its ISO 25010 quality, in the right suite, and not a thin wrapper around one unit test. `feature-reviewer` keeps `features/` and its rule that scenarios run through GraphQL.
 - The suite runs as its own CI job. `@security` and `@privacy` scenarios always run in the per-PR gate. Only noisy measures, such as timings, may run apart from it.
 
-**Chosen over:** ADRs holding the quality requirements; a separate quality requirements document (arc42 §10, or `docs/quality-requirements.md`), which duplicates the tests; quality scenarios in `features/` through GraphQL; plain unit tests or rake checks with no stated requirement.
+**Chosen over:** ADRs holding the quality requirements; a separate quality requirements document (arc42 §10, or `docs/quality-requirements.md`), which duplicates the tests; quality scenarios in `features/` through GraphQL; plain unit tests or rake checks with no stated requirement; widening `feature-reviewer` to cover `quality/`, since its remit is business scenarios through GraphQL and quality scenarios need different checks.
 
 ## Consequences
 
@@ -40,8 +41,7 @@ Once this ADR is accepted, these need follow-up changes:
 
 - the godog rule in `AGENTS.md`, so it covers quality scenarios in `quality/` as well as business scenarios in `features/`;
 - the [Testing levels](../code-design.md#testing-levels) table, with a new level for the quality suite;
-- [the review process](../review-process.md) and the `feature-reviewer` remit (or a sibling reviewer) for `quality/`;
-- `REVIEWOWNERS`, for `quality/`;
+- the `quality-reviewer` definition in `.claude/agents/`, its row in [the review process](../review-process.md) table, and its `REVIEWOWNERS` lines for `quality/`;
 - the CI workflow (`.github/workflows/ci.yml`), for the new job;
 - whether `quality/` counts toward the 100% Go coverage bar in [ADR 0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md) and the Testing levels table;
 - the tests that load `testdata/malicious/`, which must keep proving each attempt is blocked, whether or not they move to the quality suite.
