@@ -107,14 +107,14 @@ fi
 
 # ---- install: offline ------------------------------------------------------
 [ -d "$cache" ] || {
-    echo "the baked browser cache $cache is missing: the overlay image wasn't built with it. Rebuild the kit image (.sandbox/start.sh --reset)." >&2
+    echo "the browser cache $cache is missing; re-run the browser fetch" >&2
     exit 1
 }
 for i in "${!sums[@]}"; do
     f="$cache/${locals[$i]}"
-    [ -f "$f" ] || { echo "baked browser zip missing: $f. Rebuild the kit image (.sandbox/start.sh --reset)." >&2; exit 1; }
+    [ -f "$f" ] || { echo "browser zip missing: $f; re-run the browser fetch" >&2; exit 1; }
     echo "${sums[$i]}  $f" | sha256sum -c - >&2 \
-        || { echo "SHA-256 mismatch for baked browser zip $f. Rebuild the kit image (.sandbox/start.sh --reset)." >&2; exit 1; }
+        || { echo "SHA-256 mismatch for browser zip $f; re-run the browser fetch" >&2; exit 1; }
 done
 
 srv="$(mktemp -d)"

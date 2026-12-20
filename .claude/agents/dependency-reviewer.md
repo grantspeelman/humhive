@@ -1,6 +1,6 @@
 ---
 name: dependency-reviewer
-description: "Reviews every dependency a Humhive change adds, removes or updates: Go modules, Dart packages, npm packages, mise tools, GitHub Actions, the sandbox image, the plugins a session installs, and the mise pin in `.cursor/install-mise.sh`. Checks need, upkeep, licence, what upstream changed and pinning. Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews every dependency a Humhive change adds, removes or updates: Go modules, Dart packages, npm packages, mise tools, GitHub Actions, the sandbox image, the plugins a session installs, the mise pin in `.cursor/install-mise.sh`, and the Playwright hash files in `.cursor/playwright/`. Checks need, upkeep, licence, what upstream changed and pinning. Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: opus
 ---
@@ -22,7 +22,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 
 ## What you check
 
-- **Where they are.** `go.mod` and `go.sum`; `frontend/pubspec.yaml` and `pubspec.lock`; `package.json` and `package-lock.json` in `e2e/` and `tools/remark/`; `mise.toml`, `mise.lock` and `.mise/locks/`; `uses:` in `.github/workflows/`; the image and checksums in `.sandbox/`; the plugins and marketplaces in `.claude/settings.json`, what `.claude/hooks/session-start.sh` installs, and the mise pin in `.cursor/install-mise.sh`.
+- **Where they are.** `go.mod` and `go.sum`; `frontend/pubspec.yaml` and `pubspec.lock`; `package.json` and `package-lock.json` in `e2e/` and `tools/remark/`; `mise.toml`, `mise.lock` and `.mise/locks/`; `uses:` in `.github/workflows/`; the image and checksums in `.sandbox/`; the plugins and marketplaces in `.claude/settings.json`, what `.claude/hooks/session-start.sh` installs, the mise pin in `.cursor/install-mise.sh`, and the Playwright hash files in `.cursor/playwright/`.
 - **Needed.** `AGENTS.md`'s open-source rule cuts both ways: a well-known library beats our own code, but a few lines of standard library beat a new dependency.
 - **Sound.** Well known and maintained (recent releases, more than one maintainer, widely used), and a licence compatible with Humhive's AGPL-3.0. Anything that runs code at install or build time, or pulls in a large tree, needs a reason.
 - **What changed upstream.** For each update, read what changed between the old and new versions in the published package or module (source diff where you can get it, then the changelog). A breaking change the code doesn't handle, a yanked version or a moved tag is a finding. Review every package the lockfiles add, remove or move, transitive ones included.

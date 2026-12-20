@@ -52,14 +52,36 @@ repo="$(find_repo)" || fail "cannot find the Humhive checkout (tried git, \$PWD,
 cd "$repo"
 log "repository $repo"
 
+playwright_arch() {
+  case "$(uname -m)" in
+    x86_64) printf '%s\n' amd64 ;;
+    aarch64|arm64) printf '%s\n' arm64 ;;
+    *) fail "unsupported architecture $(uname -m) for Playwright browsers; use linux x86_64 or arm64, then run bash .cursor/install.sh" ;;
+  esac
+}
+
+check_playwright_inputs() {
+  local arch installer hashes
+  arch="$(playwright_arch)"
+  installer="$repo/.sandbox/humhive/playwright/install-browsers.sh"
+  hashes="$repo/.cursor/playwright/webkit-${arch}.sha256"
+  [ -f "$installer" ] || fail "missing $installer; restore the sandbox Playwright installer and run bash .cursor/install.sh"
+  [ -f "$repo/.sandbox/humhive/playwright/browsers-${arch}.sha256" ] \
+    || fail "missing Chromium hash file for $arch; restore .sandbox/humhive/playwright/browsers-${arch}.sha256 and run bash .cursor/install.sh"
+  [ -f "$hashes" ] || fail "missing $hashes; restore the WebKit hash file and run bash .cursor/install.sh"
+}
+
+# Fail before mise or package installs if the hash-checked browser files are gone.
+check_playwright_inputs
+
 export PATH="/usr/local/bin:$PATH"
 
-if ! command -v mise >/dev/null 2>&1 || [ "$(mise --version 2>/dev/null | awk '{print $1}')" != "2026.12.2" ]; then
-  log "mise missing or not 2026.12.2; running .cursor/install-mise.sh"
-  bash "$repo/.cursor/install-mise.sh" \
-    || fail "install-mise.sh failed; run bash .cursor/install-mise.sh, then bash .cursor/install.sh"
-  hash -r 2>/dev/null || true
-fi
+# Always run the pinned installer so /usr/local/bin/mise is hash-checked,
+# even when a matching version is already on PATH.
+log "ensuring mise 2026.12.2 with .cursor/install-mise.sh"
+bash "$repo/.cursor/install-mise.sh" \
+  || fail "install-mise.sh failed; run bash .cursor/install-mise.sh, then bash .cursor/install.sh"
+hash -r 2>/dev/null || true
 command -v mise >/dev/null 2>&1 || fail "mise is not on PATH after install-mise.sh; run bash .cursor/install-mise.sh, then bash .cursor/install.sh"
 [ "$(mise --version | awk '{print $1}')" = "2026.12.2" ] || fail "mise is $(mise --version), want 2026.12.2; run bash .cursor/install-mise.sh, then bash .cursor/install.sh"
 
@@ -127,7 +149,7 @@ install_lefthook() {
   git config --local core.hooksPath "$current"
   return 1
 }
-install_lefthook || fail "lefthook install failed; run mise exec -- lefthook install, then bash .cursor/install.sh"
+install_lefthook || fail "lefthook install failed; run bash .cursor/install.sh"
 
 mise exec -- go mod download || fail "go mod download failed; run mise exec -- go mod download, then bash .cursor/install.sh"
 
@@ -156,17 +178,10 @@ fi
 # WebKit hashes live in .cursor/playwright/. A missing browser is fatal.
 install_playwright_browsers() {
   local arch cache dest hashes installer
-  case "$(uname -m)" in
-    x86_64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) fail "unsupported architecture $(uname -m) for Playwright browsers; use linux x86_64 or arm64, then run bash .cursor/install.sh" ;;
-  esac
+  check_playwright_inputs
+  arch="$(playwright_arch)"
   installer="$repo/.sandbox/humhive/playwright/install-browsers.sh"
   hashes="$repo/.cursor/playwright/webkit-${arch}.sha256"
-  [ -f "$installer" ] || fail "missing $installer; restore the sandbox Playwright installer and run bash .cursor/install.sh"
-  [ -f "$repo/.sandbox/humhive/playwright/browsers-${arch}.sha256" ] \
-    || fail "missing Chromium hash file for $arch; restore .sandbox/humhive/playwright/browsers-${arch}.sha256 and run bash .cursor/install.sh"
-  [ -f "$hashes" ] || fail "missing $hashes; restore the WebKit hash file and run bash .cursor/install.sh"
 
   log "installing Playwright system libraries for Chromium and WebKit"
   mise exec -- playwright install-deps chromium webkit \

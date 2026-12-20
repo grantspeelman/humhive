@@ -28,10 +28,15 @@ if command -v mise >/dev/null 2>&1; then
   current="$(mise --version 2>/dev/null | awk '{print $1}')"
   if [ "$current" = "$MISE_VERSION" ] && [ -x /usr/local/bin/mise ]; then
     if echo "${bin_sha}  /usr/local/bin/mise" | sha256sum -c - >/dev/null; then
-      log "mise $MISE_VERSION already installed"
-      exit 0
+      installed="$(/usr/local/bin/mise --version 2>/dev/null | awk '{print $1}')"
+      if [ "$installed" = "$MISE_VERSION" ]; then
+        log "mise $MISE_VERSION already installed"
+        exit 0
+      fi
+      log "/usr/local/bin/mise --version is ${installed:-unknown}, want $MISE_VERSION; reinstalling"
+    else
+      log "mise $MISE_VERSION is on PATH but /usr/local/bin/mise failed the SHA-256 check; reinstalling"
     fi
-    log "mise $MISE_VERSION is on PATH but /usr/local/bin/mise failed the SHA-256 check; reinstalling"
   fi
 fi
 

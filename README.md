@@ -87,16 +87,19 @@ link, a QR code and the store page's address.
 
 ## Developer setup
 
-The toolchain (agent-apropos, Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`. With [mise](https://mise.jdx.dev)
-installed, run this once in the repo to install the tools and the git hooks:
+The toolchain (agent-apropos, Flutter, Go, lefthook, Node, Playwright, Ruby) is pinned in `mise.toml`.
+
+Laptop setup, with [mise](https://mise.jdx.dev) installed: run this once in the repo to install the tools and the git hooks:
 
 ```bash
 mise install && mise exec -- lefthook install
 ```
 
 Claude Code cloud sessions do this automatically (see `.claude/hooks/session-start.sh`).
-Grok Build sessions already install the tools, put them on PATH, install git hooks, and fetch test dependencies. If setup must be repeated, run `bash .cursor/install.sh`.
-The first run downloads agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby; later runs have nothing to fetch.
+Grok Build cloud Builds install from `.cursor/environment.json`. Grok Build cloud sessions use that install.
+If the tools are missing, run `bash .cursor/install.sh`.
+On a laptop, the first `mise install` downloads agent-apropos, Flutter, Go, lefthook, Node, Playwright and Ruby; later `mise install` runs have nothing to fetch.
+On Grok Build, the first `bash .cursor/install.sh` does that download; later runs of the same script have nothing to fetch.
 
 The project's scripts are Rake tasks (`Rakefile`, `rakelib/`); `rake -T` lists them, and `rake test`
 runs their specs (`rakelib/test/`). They need mise's Ruby on PATH: activate mise in your shell
@@ -107,7 +110,8 @@ To build humhive, run `rake build`: it builds the Flutter store page and then `b
 page built in. A plain `go build` works without Flutter, but its binary has no store page.
 
 `rake e2e` runs the Playwright tests in Chromium and WebKit, and stops early if their browsers aren't installed.
-Install them once with `cd e2e && npm ci && npx playwright install chromium webkit` (on Linux, then
+Grok Build install already fetches Chromium and WebKit. On other machines, install them once with
+`cd e2e && npm ci && npx playwright install chromium webkit` (on Linux, then
 `npx playwright install-deps chromium webkit` for their system libraries). On a machine without
 WebKit, `rake "e2e[chromium]"` runs the tests in Chromium only.
 
@@ -137,9 +141,9 @@ spans staged and unstaged lines, `git add -p` may need the hunk edited by hand (
 Coding conventions for agents live in `docs/conventions/`, one concern per Markdown file. Hooks in
 `.claude/settings.json` run [agent-apropos](https://github.com/NEXL-LTS/agent-apropos), which puts a
 convention into Claude Code's context when it writes a file the convention's frontmatter matches
-(`paths:` globs, `contents:` regexes, or both). Grok Build does not run the Claude hooks, and agents
-should `agent-apropos match` before a write. `docs/conventions/README.md` describes the
-frontmatter. To add a convention, write the file, then run:
+(`paths:` globs, `contents:` regexes, or both). Grok Build does not run the Claude hooks. Before a
+write, agents run `agent-apropos match <file>` and read each listed `docs/conventions/` file.
+`docs/conventions/README.md` describes the frontmatter. To add a convention, write the file, then run:
 
 ```bash
 agent-apropos generate   # rebuild the trigger index and any skill wrappers

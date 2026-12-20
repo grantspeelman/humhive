@@ -10,7 +10,7 @@ root `AGENTS.md`; anything a tool can enforce lives in that tool.
 | Layer | For | Trigger | Delivered by |
 | --- | --- | --- | --- |
 | 1 Root file | Universal rules | Always loaded | `AGENTS.md` |
-| 2 Scoped rules | Guidance for a path, an API / construct, or both | A **write** to a matching **path** and/or matching written **content** (regex) | Pre/PostToolUse hooks |
+| 2 Scoped rules | Guidance for a path, an API / construct, or both | A **write** to a matching **path** and/or matching written **content** (regex) | Claude Code Pre/PostToolUse hooks. Grok Build agents run `agent-apropos match <file>` and read each listed doc |
 | 3 Intent skills | Task-nature guidance | Skill match | Generated `.claude/skills/*/SKILL.md` |
 
 ## Frontmatter
@@ -49,7 +49,8 @@ post-execution event and a partial (offset/limit) read is ignored.
 
 Claude Code delivers via PreToolUse `additionalContext`; run
 `agent-apropos doctor` to verify the version. Grok Build does not run the
-Claude hooks, and agents should `agent-apropos match` before a write.
+Claude hooks. Before a write, Grok Build agents run `agent-apropos match <file>`
+and read each listed `docs/conventions/` file.
 OpenCode delivers via
 `tool.execute.before` and `tool.execute.after`, injecting context with
 `noReply: true` through the generated plugin. Gemini CLI and GitHub

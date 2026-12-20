@@ -1,6 +1,6 @@
 ---
 name: agent-experience-reviewer
-description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, .cursor/ environment files, docs/conventions/, docs/review-process.md, REVIEWOWNERS). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, Grok Build environment files in `.cursor/`, docs/conventions/, docs/review-process.md, REVIEWOWNERS). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
