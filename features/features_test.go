@@ -102,6 +102,9 @@ type store struct {
 	host string
 	// tmp holds databases written by steps, removed after the scenario.
 	tmp string
+	// nameless are the people who have no display name in Tailscale, only
+	// a login.
+	nameless map[string]bool
 }
 
 // me is who the API says I am.
@@ -124,9 +127,14 @@ const (
 )
 
 // person is the Tailscale login of someone a scenario names: "Sam" is
-// sam@example.com, shown as Sam.
-func person(name string) core.Person {
-	return core.Person{Login: strings.ToLower(name) + "@example.com", Name: name}
+// sam@example.com, shown as Sam, unless a step said they have no display
+// name in Tailscale.
+func (s *store) person(name string) core.Person {
+	p := core.Person{Login: strings.ToLower(name) + "@example.com", Name: name}
+	if s.nameless[name] {
+		p.Name = ""
+	}
+	return p
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
@@ -153,6 +161,12 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.Given(`^the store was joined to the tailnet by "([^"]*)"$`, s.joinedBy)
 	sc.Given(`^I am signed in as "([^"]*)"$`, s.signIn)
+	sc.Given(`^"([^"]*)" has no display name in Tailscale$`, func(name string) {
+		if s.nameless == nil {
+			s.nameless = map[string]bool{}
+		}
+		s.nameless[name] = true
+	})
 	sc.Given(`^I am on the tailnet from a device Tailscale can't place$`, func() { s.from = unknownAddress })
 	sc.Given(`^I am on the tailnet from a tagged device with no login$`, func() {
 		// In the fake a tagged device is a peer with an empty core.Person,
@@ -238,14 +252,14 @@ func (s *store) start(ctx context.Context) error {
 // joinedBy makes the store's node join the tailnet as name's login, and
 // report it.
 func (s *store) joinedBy(ctx context.Context, name string) error {
-	s.tailnet.JoinAs(fake.TailnetDomain, person(name))
+	s.tailnet.JoinAs(fake.TailnetDomain, s.person(name))
 	return s.service.Joined(ctx, s.tailnet.Owner())
 }
 
 // signIn signs me in to Tailscale as name, on a device of my own on the
 // tailnet, which my requests then come from.
 func (s *store) signIn(name string) {
-	s.signedIn = person(name)
+	s.signedIn = s.person(name)
 	// Each device its own address: 100.64.0.10 and up.
 	s.from = fmt.Sprintf("100.64.0.%d", 10+s.devices)
 	s.devices++

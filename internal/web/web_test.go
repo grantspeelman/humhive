@@ -446,3 +446,23 @@ func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 		}
 	}
 }
+
+// A caller the store can't tell gets the unidentified 403 on an app's
+// routes, even for an app shared with the family: Family is everyone the
+// store can tell, not anyone at all.
+func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
+	service := samsTodo(t)
+	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
+		t.Fatal(err)
+	}
+	h := as(core.Caller{}, storeHandler(service, testPage))
+
+	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+
+		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
+		if w.Code != http.StatusForbidden || w.Body.String() != want {
+			t.Errorf("GET %s unidentified = %d %q, want 403 %q", path, w.Code, w.Body, want)
+		}
+	}
+}

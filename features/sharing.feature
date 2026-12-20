@@ -70,3 +70,12 @@ Feature: Apps are just for me until I share them with the family
     And I am signed in as "Gman"
     When I share "Chores" with "Family"
     Then "Chores" is shared with "Family"
+
+  @s3
+  Scenario: A family app whose owner has no display name shows their login
+    Given "Gman" has no display name in Tailscale
+    And "Gman" has added an app titled "Chores"
+    And "Gman" has shared "Chores" with "Family"
+    And I am signed in as "Sam"
+    When I look at my apps
+    Then "Chores" is listed in my apps as "Chores, by gman@example.com"

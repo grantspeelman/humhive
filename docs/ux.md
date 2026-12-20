@@ -9,7 +9,7 @@ The UX decides whether anyone uses the store, because the security work is invis
 - **Feels like a real app.** The store injects a web manifest, so "Add to Home Screen" installs each app with its own icon, full screen.
 - **Mistakes are easy to undo.** Replacing an app keeps its link and keeps the old version for 30 days. Today an update keeps the link and the replaced version; restoring it, and undoing a removal, come later.
 - **Warnings are yes/no questions in plain English.** For example: "This app wants to load a chart tool from the internet. Keep a safe copy?" Problems the user cannot fix come with a suggestion they can paste back into the assistant that built it.
-- **Sharing is one toggle.** "Who can open this? Just me / Family" maps to Tailscale grants behind the scenes.
+- **Sharing is one toggle.** "Share with the family" switches an app between Just me (its owner and the admin) and Family (everyone on the tailnet). The store keeps the setting on each app and enforces it by who is calling ([ADR 0024](adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)); Tailscale only decides who can reach the store.
 - **The phone is the main screen.** Every ready app shows a QR code so the user can open it on their phone straight away.
 
 ## Setup and onboarding

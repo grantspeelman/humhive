@@ -1,9 +1,8 @@
 // Package sqlite is the store's real adapter for core.Store: SQLite through
 // modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs, each
-// app's owner, and the store's admin. Opening a database brings its schema
-// up to date with goose (see migrate.go). Each app also keeps who it's shared
-// with (core.Sharing). Memory gives tests the same store
-// without a file.
+// app's owner and who it's shared with (core.Sharing), and the store's
+// admin. Opening a database brings its schema up to date with goose (see
+// migrate.go). Memory gives tests the same store without a file.
 package sqlite
 
 import (
@@ -145,11 +144,10 @@ func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 
 // Replace gives the app with app.Slug app's name and HTML, keeping the
 // version it replaces in versions, its owner and its sharing, if by may
-// change it. It
-// returns core.ErrNotFound or core.ErrNotYours otherwise. The owner check,
-// the copy and the update happen in one transaction, so a failure changes
-// nothing and no other request can remove the app and add another with its
-// slug between the check and the change.
+// change it. It returns core.ErrNotFound or core.ErrNotYours otherwise. The
+// owner check, the copy and the update happen in one transaction, so a
+// failure changes nothing and no other request can remove the app and add
+// another with its slug between the check and the change.
 func (s *Store) Replace(ctx context.Context, app core.App, at time.Time, by core.Me) (core.App, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

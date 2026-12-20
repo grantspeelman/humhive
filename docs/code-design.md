@@ -25,7 +25,7 @@ The core holds the domain logic, the GraphQL layer and SQLite. App files are sto
 | CDN fetcher | HTTPS client | Canned library files | Mock CDN serving files set through its control API |
 | Clock and IDs | System | Fixed values, for repeatable tests | Fixed values |
 
-The identity port works through the request context: each listener's adapter (the loopback wrapper, WhoIs on the tailnet listener, or the fake) puts a `core.Caller` in it, and the core reads it with `core.CallerOf`. The end-to-end mock's control API for adding identities is still to come: today `fake.LocalTailnet` makes every caller the fixed owner, and the family plan's S3 adds a second identity.
+The identity port works through the request context: each listener's adapter (the loopback wrapper, WhoIs on the tailnet listener, or the fake) puts a `core.Caller` in it, and the core reads it with `core.CallerOf`. The end-to-end mock's control API for adding identities is still to come. Today `fake.LocalTailnet` has two fixed identities: every caller on its address is the owner (`fake.Owner`, the admin), and every caller on a second listener, on another port, is a family member (`fake.FamilyMember`), so a test acts as either by the address it opens.
 
 Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake.
 

@@ -8,8 +8,8 @@ import (
 // Store keeps the apps. The real one is SQLite (internal/sqlite), with an
 // in-memory mode for tests.
 type Store interface {
-	// Add saves a new app, with its sharing. It returns ErrSlugTaken, and saves nothing, when
-	// another app already has the slug.
+	// Add saves a new app, with its sharing. It returns ErrSlugTaken, and
+	// saves nothing, when another app already has the slug.
 	Add(ctx context.Context, app App) error
 	// List returns every app, oldest first, without their HTML. Who may
 	// see which is the Service's to decide.
@@ -18,9 +18,9 @@ type Store interface {
 	Get(ctx context.Context, slug string) (App, error)
 	// Replace gives the app with app.Slug app's name and HTML, keeping the
 	// version it replaces, with the time it was replaced (at), for a later
-	// restore (D30), its owner and its sharing. It does so only if by.MayChange the
-	// app's owner, checked in the same step as the change, so nothing can
-	// change hands in between. It returns the app as now stored, or
+	// restore (D30), its owner and its sharing. It does so only if
+	// by.MayChange the app's owner, checked in the same step as the change,
+	// so nothing can change hands in between. It returns the app as now stored, or
 	// ErrNotFound for an unknown slug, or ErrNotYours, and changes nothing.
 	Replace(ctx context.Context, app App, at time.Time, by Me) (App, error)
 	// Remove deletes the app with the slug and every version kept of it

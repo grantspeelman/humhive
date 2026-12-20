@@ -60,6 +60,14 @@ Feature: The store knows who is calling
       | deploy an app titled "Chores" with the slug "todo-list" |
       | remove the app with the slug "todo-list"                |
 
+  @assumed @s3
+  Scenario: A caller the store can't identify can't open an app
+    Given "Gman" has added an app titled "Chores"
+    And "Gman" has shared "Chores" with "Family"
+    And I am on the tailnet from a device Tailscale can't place
+    When I open "Chores"
+    Then I'm told "the store can't tell who you are"
+
   @s1
   Scenario: The store still knows its admin after it is tagged and restarted
     Given the store has been tagged and restarted
