@@ -12,32 +12,49 @@
 // bytes don't match.
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deploy, removeAll } from './store';
 
 // An outside server, on another port of 127.0.0.1 and so another origin
 // than the store's, that counts what reaches it. It answers everything with
 // a script that marks the page, so a script that got through would show.
+// It serves HTTPS, like the store, so nothing from it is mixed content,
+// which WebKit blocks even on loopback (Chromium doesn't): then the CSP
+// tests could pass in WebKit without the CSP doing the work. Its key and
+// certificate are a throwaway self-signed pair made here for the run (the
+// config's ignoreHTTPSErrors accepts it), so no key is kept in the repo.
 let outside: Server;
 let outsideOrigin: string;
+let certDir: string;
 const reached: string[] = [];
 
 test.beforeAll(async () => {
-  outside = createServer((req, res) => {
+  certDir = await mkdtemp(join(tmpdir(), 'humhive-outside-'));
+  const key = join(certDir, 'key.pem');
+  const cert = join(certDir, 'cert.pem');
+  execFileSync('openssl', [
+    'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes',
+    '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1',
+  ], { stdio: 'ignore' });
+  outside = createServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
     reached.push(`${req.method} ${req.url}`);
     // CORS, so a fetch that gets here resolves rather than failing on CORS.
     res.writeHead(200, { 'Content-Type': 'text/javascript', 'Access-Control-Allow-Origin': '*' });
     res.end('window.outsideScriptRan = true;');
   });
   await new Promise<void>((resolve) => outside.listen(0, '127.0.0.1', resolve));
-  outsideOrigin = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`;
+  outsideOrigin = `https://127.0.0.1:${(outside.address() as AddressInfo).port}`;
 });
 
 test.afterAll(async () => {
   outside.closeAllConnections();
   await new Promise((resolve) => outside.close(resolve));
+  await rm(certDir, { recursive: true, force: true });
 });
 
 // Each test starts with an empty store and nothing reached.
@@ -289,15 +306,23 @@ test("a hostile app can't make a service worker of its own script", async ({ pag
 // fetches a worker's script. Then, with that header taken off the request
 // too, the escape works: the worker makes up a page with no CSP, whose
 // fetch reaches the outside server.
-test('without the CSP, __inline/ still refuses to be a worker, and without that too the app escapes', async ({ page, context, request }) => {
+test('without the CSP, __inline/ still refuses to be a worker, and without that too the app escapes', async ({ page, context, request, browserName }) => {
   const app = await deploy(request, workerApp(outsideOrigin));
   await withoutCSP(page, app.link);
 
   const refused = await tryAWorker(page, app);
-  expect(refused.registered).toMatch(/^refused .*404/);
+  // Chromium's error names the 404; WebKit's only says the script's "load
+  // failed". That no worker answers in its scope, below, is the proof.
+  expect(refused.registered).toMatch(/^refused .*(404|load failed)/);
   expect(refused.status).toBe(404);
   expect(refused.registrations).toBe(0);
   expect(reached).toEqual([]);
+
+  // The escape needs the Service-Worker header taken off the worker
+  // script's request, by the route below. Playwright supports service
+  // workers, and so the routing of their requests, in Chromium only, so
+  // WebKit can't show it and stops at the refusal above.
+  if (browserName !== 'chromium') return;
 
   // Fetched by Playwright and fulfilled, since a request it continues
   // fails on the store's self-signed certificate when it's a worker's.
