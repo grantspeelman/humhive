@@ -4,8 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grantspeelman/humhive/internal/system"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/grantspeelman/humhive/internal/system"
 )
 
 func TestClockIsNowInUTC(t *testing.T) {
@@ -14,7 +15,7 @@ func TestClockIsNowInUTC(t *testing.T) {
 	after := time.Now()
 
 	assert.WithinRange(t, got, before, after)
-	assert.Equal(t, time.UTC, got.Location())
+	assert.Same(t, time.UTC, got.Location())
 }
 
 func TestIDsAreLongAndDifferent(t *testing.T) {

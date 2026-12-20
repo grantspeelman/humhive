@@ -27,6 +27,8 @@ The core holds the domain logic, the GraphQL layer and SQLite. App files are sto
 
 Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake.
 
+Next to the fakes, `internal/storetest` wires the real core service over an in-memory SQLite store with fakes for other packages' tests. It is test-only and, like `internal/fake`, kept out of the release build.
+
 ## Cross-cutting concepts
 
 ### Libraries

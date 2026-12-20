@@ -24,7 +24,7 @@ Each check reads as one line, such as `assert.Equal(t, want, got)` or `require.N
 
 Tests take a test-only dependency. testify isn't linked into the store binary.
 
-Existing tests are converted to testify file by file. Until that is done, both styles exist side by side.
+All existing Go tests were converted to testify with its adoption, so there is one style. godog step functions in `features/` still return errors, because godog needs that.
 
 ## Source
 

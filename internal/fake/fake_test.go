@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grantspeelman/humhive/internal/fake"
-	"github.com/grantspeelman/humhive/internal/mcpserver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/grantspeelman/humhive/internal/fake"
+	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
 
 func TestClockReturnsItsTime(t *testing.T) {

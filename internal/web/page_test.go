@@ -66,7 +66,7 @@ func TestServesTheStorePage(t *testing.T) {
 			}
 			etag := w.Header().Get("ETag")
 			assert.Len(t, etag, 34, "GET %s on %s: ETag, want a quoted hash", path, host)
-			assert.Regexp(t, `^"`, etag, "GET %s on %s: ETag, want a quoted hash", path, host)
+			assert.True(t, strings.HasPrefix(etag, `"`), "GET %s on %s: ETag %q, want a quoted hash", path, host, etag)
 		}
 	}
 }

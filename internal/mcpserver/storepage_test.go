@@ -20,5 +20,4 @@ func TestStorePage(t *testing.T) {
 func TestStorePageNote(t *testing.T) {
 	assert.Equal(t, "page https://h.ts.net/.", storePageNote("https://h.ts.net/apps/todo/", "page %s."))
 	assert.Empty(t, storePageNote("/apps/todo/", "page %s."))
-
 }

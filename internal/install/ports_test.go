@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +21,7 @@ func TestOSFiles(t *testing.T) {
 	f, err := files.CreateTemp(dir, ".file.*.tmp")
 	require.NoError(t, err)
 	assert.Equal(t, dir, filepath.Dir(f.Name()))
-	assert.Regexp(t, `^\.file\.`, filepath.Base(f.Name()))
+	assert.True(t, strings.HasPrefix(filepath.Base(f.Name()), ".file."), "CreateTemp made %q, want it to start .file.", filepath.Base(f.Name()))
 	_, err = f.Write([]byte("hi"))
 	require.NoError(t, err)
 	require.NoError(t, f.Chmod(0o640))
@@ -125,5 +126,4 @@ func TestResolvedResolvesSymlinks(t *testing.T) {
 	boom := errors.New("boom")
 	_, err = resolved("", boom)
 	assert.Same(t, boom, err, "resolved after an error should return that error")
-
 }

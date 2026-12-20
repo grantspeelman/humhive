@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/grantspeelman/humhive/internal/fake"
 )
 
 var _ Commands = (*fake.Commands)(nil)
@@ -483,7 +484,6 @@ func TestTheUnitRunsServeAndRestartsSlowly(t *testing.T) {
 		assert.Contains(t, got, want)
 	}
 	assert.NotContains(t, got, "Environment=")
-
 }
 
 func TestTheUnitQuotesThePathAndEnvironment(t *testing.T) {

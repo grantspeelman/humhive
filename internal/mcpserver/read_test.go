@@ -43,6 +43,5 @@ func TestReadAppWhenOpeningOrReadingFails(t *testing.T) {
 		_, err := readApp(path)
 
 		assert.ErrorContains(t, err, tt.want, tt.name)
-
 	}
 }

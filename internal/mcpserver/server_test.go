@@ -451,6 +451,5 @@ func TestServeStopsWhenCancelled(t *testing.T) {
 		assert.ErrorIs(t, err, context.Canceled, "Serve after cancel")
 	case <-time.After(10 * time.Second):
 		require.Fail(t, "Serve didn't stop when cancelled")
-
 	}
 }

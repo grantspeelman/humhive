@@ -38,5 +38,4 @@ func TestDeployReplyEscapesMarkdownInTheAppsName(t *testing.T) {
 	msg := result.Content[1].(*mcp.TextContent).Text
 	want := `**Say "hi" \*now\* \[x\]\_y\_ ` + "\\`z\\` \\<b\\> a\\|b \\~c\\~ \\\\** is updated, at the same link: https://h.ts.net/apps/say-hi/\n"
 	assert.True(t, strings.HasPrefix(msg, want), "deployReply's message = %q, want it to start %q", msg, want)
-
 }
