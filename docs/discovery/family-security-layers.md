@@ -25,7 +25,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 | [`features/sharing.feature`](../../features/sharing.feature) | S3 | 7 |
 | [`features/apps.feature`](../../features/apps.feature) (the three `@s5` scenarios) | S5 | 3 |
 
-## Assumptions (say these out loud)
+## Assumptions
 
 1. "Gman" (the admin) and "Sam" (a family member) are test personas; any tailnet login works: the scenarios read as one household, not every shape of tailnet (check with: owner).
 2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenario that uses the last is `@assumed` (check with: owner). The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
