@@ -12,7 +12,7 @@ Not written yet.
 
 ### Trust boundaries
 
-Each outlined area is a trust boundary; the unoutlined top row groups what Humhive doesn't control. Only the tailnet holds today. Everything marked planned comes with the security layers: in the skeleton every app shares one origin, with no CSP, wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
+Each outlined area is a trust boundary; the unoutlined top row groups what Humhive doesn't control. Only the tailnet holds today. Everything marked planned comes with the security layers: in the skeleton every app shares one origin, with a strict CSP but no wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
 
 ```mermaid
 flowchart TB
@@ -31,7 +31,7 @@ flowchart TB
         subgraph browser["User's phone or laptop: browser"]
             wrapper["App's wrapper origin (planned): only it saves backups"]
             subgraph frame["Sandboxed frame, own origin (planned)"]
-                app["Static app (exists today); planned: CSP connect-src 'self', no downloads"]
+                app["Static app with CSP connect-src 'self' (exists today); planned: no downloads"]
             end
         end
         devices["User's other devices and tailnet services"]
@@ -41,7 +41,7 @@ flowchart TB
     hosts -- "serves" --> wrapper
     wrapper -- "embeds" --> app
     app -. "today: can call /graphql (accepted risk)" .-> store
-    internet x-. "blocked by CSP + frame (planned); WebRTC/DNS leaks remain" .-x app
+    internet x-. "blocked by CSP + frame (frame planned); WebRTC/DNS leaks remain" .-x app
     host -. "can't start connections (tagged, planned)" .-x devices
     style outside fill:none,stroke:none
     classDef planned stroke-dasharray: 5 5

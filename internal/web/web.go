@@ -2,6 +2,12 @@
 // web build, see internal/storepage), the GraphQL API at /graphql and the
 // apps at /apps/<slug>/ (with their web manifests and icons).
 //
+// Every response under /apps/ carries a strict set of headers, the named
+// checklist appHeaderChecklist (appheaders.go): a Content-Security-Policy
+// that lets an app's page run only its own inline scripts (allowed by their
+// hashes, worked out from the page as served) and reach only its own
+// origin, and headers against sniffing, framing, referrers and openers.
+//
 // Every request needs a caller the store can tell (core.CallerOf): the
 // listener it arrived on puts one in its context. Loopback does that for the
 // loopback listener, where the caller is whoever is on the store's laptop,
@@ -49,12 +55,31 @@ func NewHandler(service *core.Service) http.Handler {
 // storeHandler is NewHandler with page as the store page's web build.
 func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	// The store page, and its files; the routes below are more specific, so
-	// they win. Anything else under / that isn't one of the page's files is
-	// 404. It has no method in its pattern, which would conflict with
-	// /graphql's; servePage answers 405 to anything but GET and HEAD.
+	// The store page, and its files; /graphql is more specific, so it wins,
+	// and /apps/ never gets here (below). Anything else under / that isn't
+	// one of the page's files is 404. It has no method in its pattern, which
+	// would conflict with /graphql's; servePage answers 405 to anything but
+	// GET and HEAD.
 	mux.Handle("/", servePage(page))
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
+	guarded := checkHost(service, requireCaller(mux))
+	// Everything under /apps/ gets the app headers, the guards' refusals
+	// included, and goes to the apps' own routes, never the store page's.
+	apps := withAppHeaders(checkHost(service, requireCaller(appRoutes(service))))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/apps/") {
+			apps.ServeHTTP(w, r)
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
+}
+
+// appRoutes serves the apps under /apps/: each app's page, web manifest and
+// icons, and a redirect from /apps/<slug> to its page. Anything else there is
+// 404, or 405 for a method other than GET or HEAD on one of those.
+func appRoutes(service *core.Service) http.Handler {
+	mux := http.NewServeMux()
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
 	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveManifest(service))
 	mux.Handle("GET /apps/{slug}/icon-192.png", serveIcon(service, 192))
@@ -62,7 +87,7 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/apps/"+url.PathEscape(r.PathValue("slug"))+"/", http.StatusMovedPermanently)
 	})
-	return checkHost(service, requireCaller(mux))
+	return mux
 }
 
 // Loopback returns next with every request's caller set to whoever is on
@@ -142,27 +167,31 @@ const (
 	weekLong = "public, max-age=604800"
 )
 
-// serveApp serves an app's page, with the Home Screen tags.
+// serveApp serves an app's page, with the Home Screen tags and the
+// Content-Security-Policy that allows its inline scripts.
 func serveApp(service *core.Service) http.Handler {
-	return serveBytes("text/html; charset=utf-8", noCache, service.Page)
+	return serveBytes("text/html; charset=utf-8", noCache, true, service.Page)
 }
 
 // serveManifest serves an app's web manifest.
 func serveManifest(service *core.Service) http.Handler {
-	return serveBytes("application/manifest+json", noCache, service.Manifest)
+	return serveBytes("application/manifest+json", noCache, false, service.Manifest)
 }
 
 // serveIcon serves an app's size×size icon. It depends only on the slug, so
 // it can be kept for a week.
 func serveIcon(service *core.Service, size int) http.Handler {
-	return serveBytes("image/png", weekLong, func(ctx context.Context, slug string) ([]byte, error) {
+	return serveBytes("image/png", weekLong, false, func(ctx context.Context, slug string) ([]byte, error) {
 		return service.Icon(ctx, slug, size)
 	})
 }
 
 // serveBytes serves what get returns for the request's slug, as
 // contentType with cacheControl, or 404 when there's no app with the slug.
-func serveBytes(contentType, cacheControl string, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
+// For an app's page, document, the Content-Security-Policy is the page's
+// own (appDocumentCSP), worked out from the bytes served. The other app
+// headers come from withAppHeaders.
+func serveBytes(contentType, cacheControl string, document bool, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := get(r.Context(), r.PathValue("slug"))
 		if errors.Is(err, core.ErrNotFound) {
@@ -175,8 +204,10 @@ func serveBytes(contentType, cacheControl string, get func(ctx context.Context, 
 		}
 		h := w.Header()
 		h.Set("Content-Type", contentType)
-		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", cacheControl)
+		if document {
+			h.Set("Content-Security-Policy", appDocumentCSP(body))
+		}
 		w.Write(body)
 	})
 }
