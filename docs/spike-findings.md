@@ -1,6 +1,6 @@
 # Spike findings
 
-What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) and the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
+What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone) the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)) and the per-app names spike (Spike S4 of the [family security plan](../plans/family-security-layers.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
 
 ## Summary
 
@@ -13,6 +13,7 @@ What the spikes found, and the rules later work must follow because of them. The
 | Backup save | Works: direct save and fallback, Chromium and iPhone (tab and home-screen app) | The wrapper's backup rules below |
 | iPhone storage | Data saved in the frame is lost when Safari or the home-screen app closes | Must be solved before the frame returns |
 | tsnet under test and on a real tailnet | Works against `testcontrol`; real HTTPS certificates are on | The tailnet adapter's shape |
+| How does each app get its own origin on a real tailnet? | A port per app on the store's one node works, with no credential and one certificate; WhoIs names invited family; cookies are shared between ports in Safari | Ports per app; the store sets no cookies |
 
 ## Packaging spike
 
@@ -79,7 +80,7 @@ Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `loca
 
 - `ts.net` is on the Public Suffix List (private section), so `<tailnet>.ts.net` is one site. Every app host, the store's own pages and every other HTTPS service on the tailnet share it. Any app can set a cookie for the whole tailnet that all of them receive.
 - An app can also fill the site's cookie jar (about 180 cookies), evicting other cookies and making `Cookie` headers so large that requests fail (from review, not tested). `SameSite` doesn't help: apps and the store are same-site.
-- Cookies ignore ports, so with a port-per-app fallback even host-only and `__Host-` cookies would be shared.
+- Cookies ignore ports, so with a port per app even host-only and `__Host-` cookies are shared. The [per-app names spike](#per-app-names-spike) saw this in Safari.
 - IndexedDB, the Cache API and `BroadcastChannel` were not checked; they are per origin like `localStorage`.
 
 The decision (accepted, with mitigations) and the remaining risks are in the [threat table](threat-model.md#threat-table) and [ADR 0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md).
@@ -172,7 +173,7 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
   If these turn out to be common, choose between allowing `'unsafe-eval'`, rewriting at upload, or blocking those apps.
 - **The browsers:** headless Chromium as root on an enterprise-managed build, mouse clicks not taps; the iPhone by hand with no Web Inspector, so no console messages, and "blocked" for external schemes rests on what the screen showed.
-- **The spike's names and certificates** were `.test` names from its own resolver and CA, not `ts.net` names and Tailscale certificates. That each app can get two HTTPS names on a real tailnet is for the per-app names spike.
+- **The spike's names and certificates** were `.test` names from its own resolver and CA, not `ts.net` names and Tailscale certificates. The [per-app names spike](#per-app-names-spike) then chose a port per app on the store's one node over per-app names.
 - **The service workers were throwaway:** no versioned caches or clean-up, no update flow, no offline page, no handling of a vendored file failing SRI offline.
 - **Icons were placeholders** (plain squares); no maskable icon.
 
@@ -200,9 +201,39 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 - Tests need only the Go module proxy (`proxy.golang.org`, `sum.golang.org`).
 - A real tailnet node needs `controlplane.tailscale.com`, `log.tailscale.com` (unless the log upload is turned off in code; `TS_NO_LOGS_NO_SUPPORT` doesn't do it for tsnet), the DERP relays (`derpN.tailscale.com`), `acme-v02.api.letsencrypt.org`, and UDP for STUN and WireGuard, which an HTTPS allowlist can't express. So real-tailnet checks run on the host, not in the dev sandbox or the cloud container. tsnet does honour `HTTPS_PROXY`.
 
+## Per-app names spike
+
+**Asked (Spike S4 of the [family security plan](../plans/family-security-layers.md), 20 Dec 2026):** how does each app get its own HTTPS origin on a real tailnet: one tsnet node per app, Tailscale Services, or one node with a port per app? Does WhoIs still identify an invited family member there, and does the one grant let them in (the plan's A2)? What does each option cost the owner? No code was kept.
+
+**Setup:** a throwaway tsnet program (`tailscale.com` v1.106.5) on the owner's Linux laptop: one untagged node serving HTTPS on ports 443, 8401 and 8402, with `tls.NewListener` and the node's `LocalClient().GetCertificate`. Each page showed the WhoIs result, the `Cookie` header it received and its `localStorage`, with a button that set both. The tailnet kept Tailscale's default allow-all policy. Two invited family members tested, each on their own Android phone (Chrome), plus the owner's iPhone (Safari). Per-app nodes and Services were weighed from Tailscale's docs and tsnet's source, and tried in throwaway Go tests under `testcontrol`.
+
+**Findings on the real tailnet:**
+
+- Every port loaded with a valid certificate and no warning.
+- WhoIs named each invited member's own login and phone, with no tags.
+- `localStorage` was separate per port in both browsers.
+- **Cookies:** in Safari on the iPhone, a cookie set on 443 was sent to 8401, so cookies were shared across ports, as the standard says. In Chrome on both Android phones, 8401's `Cookie` header was empty after 443 had set a cookie, which looks like Chrome binding cookies to ports. The Chrome version wasn't recorded and the overwrite check wasn't done, so that is not confirmed. Either way the design must assume the shared behaviour (Safari).
+- **Onboarding:** every new invitee got a personal tailnet of their own at first sign-in, even after opening the invite first. The Android app then asked them to pick a tailnet, and one phone first joined the invitee's own tailnet by mistake. Tailscale documents that a [tailnet is created at first login](https://tailscale.com/docs/concepts/tailnet), and open GitHub issues report the same with no staff reply ([#15059](https://github.com/tailscale/tailscale/issues/15059), [#10731](https://github.com/tailscale/tailscale/issues/10731), [#14159](https://github.com/tailscale/tailscale/issues/14159)). What worked: in the app, account icon → Add another account → the same account → pick the owner's tailnet. [Device sharing](https://tailscale.com/docs/features/sharing) avoids the picker but reverses the family plan's D4 ([ADR 0022](adr/0022-family-join-the-owners-tailnet.md)). This is for the family plan's S8 and the owner's easy-setup discussion to weigh; nothing is decided here.
+
+**The three options:**
+
+- **One tsnet node per app.** Needs a credential or a step per app: a Tailscale OAuth client secret on the laptop (with the `auth_keys` scope and tags; it doesn't expire and can add tagged devices to the tailnet; tsnet accepts a `tskey-client-` secret as `AuthKey` through `feature/condregister/oauthkey`, which it imports by default), a reusable tagged auth key (expires after at most 90 days), or one login link per app (untagged nodes owned by the owner, each with 180-day key expiry). The free Personal plan includes 50 tagged resources, then $1 a month each ([pricing](https://tailscale.com/pricing), [tags](https://tailscale.com/kb/1068/tags)). Each node fetches its own Let's Encrypt certificate: about 37 s the first time ([tsnet spike](#tsnet-spike)), and Let's Encrypt allows 50 new certificates per registered domain per week (`<tailnet>.ts.net` is a registered domain because `ts.net` is on the Public Suffix List). Every app's hostname is published in Certificate Transparency logs ([enabling HTTPS](https://tailscale.com/kb/1153/enabling-https)), which a private home doesn't want. It is cheap in the process: under `testcontrol`, 20 nodes in one process came up in about 0.45 s, at about 3.3 MiB of heap and 77 goroutines per node, and WhoIs on each node named the caller.
+- **Tailscale Services** (generally available since February 2026: [announcement](https://tailscale.com/blog/services-ga), [docs](https://tailscale.com/kb/1552/tailscale-services)). Personal users can create up to 10. Each Service must be defined in the admin console or through the API (an OAuth client with the `services` scope) before a host can advertise it, and hosts must be tagged and approved, or auto-approved in the policy. In tsnet v1.106.5, `Server.ListenService` proxies to a socket on the OS's localhost (`net.Listen("tcp", "localhost:0")`), and in HTTP mode the caller arrives as `Tailscale-User-Login` headers rather than through WhoIs on the connection. So it doesn't fit [ADR 0024](adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) (callers identified by listener and WhoIs), and any local process can connect to that socket. It can't run under `testcontrol`: `ListenService` returned "service hosts must be tagged nodes", and `testcontrol` has no Service virtual IPs, so the adapter's tests couldn't cover it.
+- **A port per app on the store's one node.** No secrets and no per-app setup. One certificate: the `ts.net` certificate is for the hostname, so it works on every port. WhoIs is unchanged, and it is fully testable under `testcontrol` (WhoIs on ports 8443–8445 of one node named the caller). Costs: cookies are shared between ports, so the store sets none; apps get a port rather than a readable name; and a restricted policy's grant has to allow the port range.
+
+**The owner's setup cost under ports:** nothing with Tailscale's default policy. With a restricted policy, one grant from `autogroup:member` to the store's node allowing `tcp:443` and the app port range (for example `tcp:8400-8999`), set once. Humhive could later print that snippet for the owner. A short-lived API token, used once and never stored, is an option to consider later; a stored policy-editing credential stays ruled out ([ADR 0024](adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
+
+**Not checked:**
+
+- That the one grant alone lets family in. The allow-all rule stayed on, so this moves to the family plan's S8 check by hand. A2's WhoIs half is confirmed; its "the one grant is enough" half isn't.
+- A tagged store node.
+- Services and per-app nodes on the real tailnet.
+
+**What it led to:** the owner chose ports per app on 20 Dec 2026 ([ADR 0025](adr/0025-each-app-gets-its-own-port.md)), with each app served on its future frame port ([ADR 0028](adr/0028-each-app-is-served-on-its-future-frame-port.md)), and the [per-app port rules](#per-app-ports) below.
+
 ## Rules for the implementation
 
-Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md)), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin.
+Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0010](adr/0010-accept-tailnet-wide-cookies-with-mitigations.md)), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin. The last set, [per-app ports](#per-app-ports), comes from the per-app names spike.
 
 ### App document headers
 
@@ -287,6 +318,17 @@ Draft rules for the build skill and starter file, from the sample apps. Most cos
 11. Back up through the store's wrapper (post the backup message to `parent` from a tap handler); restore through a file picker in the app, validating the JSON and showing it with `textContent`. The app's restore limit matches the wrapper's 5 MiB, so any backup the wrapper saves can be restored. Never a direct download.
 12. No cookies; use `localStorage`, which is per app.
 
+### Per-app ports
+
+From the [per-app names spike](#per-app-names-spike); the decisions are [ADR 0025](adr/0025-each-app-gets-its-own-port.md) and [ADR 0028](adr/0028-each-app-is-served-on-its-future-frame-port.md).
+
+- Each app gets a port from a fixed range, stored with the app in SQLite and never reused for another app. A reused port would hand the old app's saved data to a new one.
+- The range is fixed because the family grant names it.
+- The wrapper will later need a second port per app.
+- The store's page and `/graphql` stay on 443 only.
+- Callers are still identified by the listener they arrived on and WhoIs ([ADR 0024](adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)).
+- The store sets no cookies: apps on other ports would receive them.
+
 ## Testing notes
 
 Playwright and Chromium gotchas the spike hit, for later browser tests:
@@ -313,5 +355,7 @@ The spike code, the full write-ups, the iPhone guide, the prompts and the trimme
 
 - [`spikes/packaging/`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/spikes/packaging): the Go server, attacker and resolver, the packager, the service workers and wrapper script, and the Node scripts for each question ([README](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/spikes/packaging/README.md));
 - [`docs/spikes/`](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes): the [plan](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/packaging.md), the [static findings](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/sample-apps-findings.md), the [prompts](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/prompts), the [iPhone guide](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/iphone.md), and the [results](https://github.com/grantspeelman/humhive/tree/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/results) with their evidence folders: Q2, Q3, Q4 and the backup save in Chromium and on the iPhone, the iPhone storage finding, and [tsnet](https://github.com/grantspeelman/humhive/blob/bd56134266bbfa8fd672ffe158803cc8c4957038/docs/spikes/results/tsnet.md).
+
+The per-app names spike's code was not kept; this doc is its only record.
 
 To re-run a spike, check out that commit (`git switch --detach bd56134266bbfa8fd672ffe158803cc8c4957038`) and follow `spikes/packaging/README.md` and each result's "How to rerun". The Chromium scripts need root (for a private mount namespace and port 53), Go, Node and Playwright 1.63 with its Chromium; the iPhone runs follow `docs/spikes/iphone.md`.

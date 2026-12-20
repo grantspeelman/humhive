@@ -38,7 +38,7 @@ As of 16 Dec 2026.
 
 ## Decisions
 
-These D-numbers collide with the first plan's, so code that cites one names this plan or cites the slice. Architecture decisions are cited by ADR: D4, D7, D8, D9 and D11 are recorded as ADRs 0022–0025 (linked in their rows; see the [ADR index](../docs/adr/README.md)), and D1, D2, D3, D5, D6 and D10 keep their numbers.
+These D-numbers collide with the first plan's, so code that cites one names this plan or cites the slice. Architecture decisions are cited by ADR: D4, D7, D8, D9 and D11 are recorded as ADRs 0022–0025 and D15 as ADR 0028 (linked in their rows; see the [ADR index](../docs/adr/README.md)), and D1, D2, D3, D5, D6 and D10 keep their numbers.
 
 | # | Decision | Chosen | Over | Who |
 |---|---|---|---|---|
@@ -48,25 +48,27 @@ These D-numbers collide with the first plan's, so code that cites one names this
 | D4 | How family join ([ADR 0022](../docs/adr/0022-family-join-the-owners-tailnet.md)) | Invited to the owner's tailnet, with Tailscale on their phones | Sharing the store machine with their own tailnets; leaving it to the spike | User |
 | D5 | Who may change an app | The person who deployed it owns it; only they can update it, remove it or change its sharing. The admin can do all of that on any app | Anyone can change any app; only the admin changes apps | User |
 | D6 | Where the store runs | Stays on the owner's laptop; family open apps while it's awake. Offline and an always-on host are out of scope | An always-on box; adding offline to this plan | User |
-| D7 | Each app's name now ([ADR 0023](../docs/adr/0023-each-app-is-served-on-its-future-frame-name.md)) | Each app is served on its future frame name (for example `budget-app`), and links point there. When the wrapper arrives it takes `budget` and links move to it, while saved data stays on `budget-app` | One name now and a data migration later; both names now | User |
+| D7 | Each app's name now ([ADR 0023](../docs/adr/0023-each-app-is-served-on-its-future-frame-name.md), superseded) | Replaced by D15 on 20 Dec 2026, once D11 chose ports. It was: each app is served on its future frame name (for example `budget-app`), and links point there. When the wrapper arrives it takes `budget` and links move to it, while saved data stays on `budget-app` | One name now and a data migration later; both names now | User |
 | D8 | Sign-in and enforcement ([ADR 0024](../docs/adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)) | Each person signs in to Tailscale with their own account; the store identifies them with WhoIs and enforces sharing and ownership itself. Family reach the store's nodes through one fixed grant | Everyone on the owner's account; the store editing Tailscale grants through the API; both | User |
 | D9 | Who the admin is ([ADR 0024](../docs/adr/0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)) | The tailnet login that joined the store, recorded in SQLite at first join (S1), so the store still knows the admin once its node, or the per-app nodes, are tagged and no longer belong to that login. `localhost` callers count as the admin: a `localhost` caller is a request that arrived on the loopback listener. Callers are identified by the listener they arrived on and WhoIs, never by the `Host` header or the remote address (the e2e fake tailnet also serves on 127.0.0.1, and `allowedHost` accepts `Host: localhost` on the tailnet listener) | n/a | Delegated |
 | D10 | Default sharing | Just me; the owner switches an app to Family | Family by default | Delegated |
-| D11 | How per-app names work ([ADR 0025](../docs/adr/0025-how-per-app-names-work.md), Proposed) | Decided by Spike S4: one tsnet node per app (auth keys from an OAuth client), Tailscale Services, or, as the fallback, one node with a port per app (a different port is a different origin, so `localStorage` and the API stay apart, though host-only cookies, `__Host-` ones included, are shared between ports, so an app could read or overwrite the store's cookies) | n/a | Delegated |
+| D11 | How each app gets its own origin ([ADR 0025](../docs/adr/0025-each-app-gets-its-own-port.md)) | Each app is served on its own port of the store's one tsnet node (for example `https://humhive.<tailnet>.ts.net:8401/`). A different port is a different origin, so `localStorage` and the API stay apart. Cookies are shared between ports, so the store sets none (S7). Chosen 20 Dec 2026 after Spike S4 | One tsnet node per app (a credential or a login link per app, a certificate per app, and every app's name in Certificate Transparency logs); Tailscale Services (each Service defined ahead, tagged hosts, the caller handed over as headers rather than through WhoIs, and no testing under `testcontrol`) | User |
+| D15 | Each app's port now ([ADR 0028](../docs/adr/0028-each-app-is-served-on-its-future-frame-port.md)) | Each app is served on the port that will be its frame's origin once the wrapper arrives, and links and QR codes point there. When the wrapper arrives it gets a port of its own and links move to it, while saved data stays on the frame port. Replaces D7 | One port now and a data migration later; both ports now | User |
 
 ## Assumptions and risks
 
 - **[A1]** Apps already deployed lose their saved data when they move off the shared origin; only the owner's test apps are affected. The old `/apps/<slug>/` links redirect to the new ones. (Affects S5.)
-- **[A2]** Invited users show up in WhoIs as their own login, and the one grant lets them reach every node the store runs. Spike S4 checks this on a real tailnet. (Affects S1, S3, S4, S5.)
+- **[A2]** Invited users show up in WhoIs as their own login, and the one grant lets them reach every port the store serves. Spike S4 confirmed the WhoIs half on a real tailnet: WhoIs named two invited family members' own logins and phones. It kept Tailscale's allow-all policy, so S8's check by hand confirms the one grant alone lets family in. (Affects S1, S3, S5, S8.)
 - **[A3]** `localhost` callers (requests that arrived on the loopback listener, as defined in D9 and ADR 0024) are the admin. Other OS users on the laptop can reach `localhost`; accepted, as in the first plan. (Affects S1.)
 - **Risk:** the store is the only gate (D8, ADR 0024), so a bug in a check exposes an app. → Every check has a godog scenario, and the end-to-end suite runs a hostile app and two identities.
-- **Risk:** a Home Screen icon added on the `-app` name opens the app without the wrapper once the wrapper arrives. → For the later frame work to handle (for example a redirect from the frame name when it's opened as the top page).
-- **Risk:** per-app names may need a credential (an OAuth client to mint auth keys) on the laptop. → Spike S4 weighs it; the port-per-app fallback needs none.
+- **Risk:** a Home Screen icon added on the frame port opens the app without the wrapper once the wrapper arrives (D15, ADR 0028). → For the later frame work to handle (for example a redirect from the frame port when it's opened as the top page).
+- **Risk (resolved 20 Dec 2026):** per-app names may need a credential (an OAuth client to mint auth keys) on the laptop. → Spike S4 chose a port per app, which needs none (D11, ADR 0025).
+- **Risk:** each invitee gets a personal tailnet of their own at first sign-in, and the Tailscale app then asks them to pick a tailnet; in Spike S4 one invitee's phone joined their own tailnet by mistake ([the finding](../docs/spike-findings.md#per-app-names-spike)). → S8's docs make the picker and the right choice clear; the owner's easy-setup discussion looks for something better.
 
 ## Interfaces
 
 - **GraphQL:** a `me` query (who the caller is, and whether they're the admin); each app gains its owner and its sharing (Just me or Family); a mutation to set an app's sharing; `apps` lists only apps the caller can open and shows each app's owner; `deployApp` with a slug and `removeApp` fail for anyone but the owner or the admin.
-- **HTTP:** apps are served on their own names (D7, S4; ADRs 0023 and 0025); `/graphql` and the store page answer only on the store's own name; an app the caller can't open gets a plain "not shared with you" page.
+- **HTTP:** apps are served on their own ports of the store's node (D11, D15; ADRs 0025 and 0028); `/graphql` and the store page answer only on 443; an app the caller can't open gets a plain "not shared with you" page.
 - **MCP:** unchanged tools; replies carry the app's new link.
 
 ## Slices
@@ -91,18 +93,19 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Done check: godog scenarios; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test with two identities in `rake e2e` shows the toggle working and the "not shared with you" page.
   - Depends on: S2
   - Scenarios: `features/sharing.feature` (all eight).
-- [ ] **Spike S4: per-app names** (timebox: one day)
+- [x] **Spike S4: per-app names** (timebox: one day)
   - Question: how does each app get its own HTTPS name on a real tailnet (D7, D11; ADRs 0023 and 0025): one tsnet node per app with auth keys from an OAuth client, Tailscale Services, or one node with a port per app? Does an invited user reach it through the one grant, and does WhoIs still identify them there? What does each option cost the owner in setup and secrets? Against the port-per-app fallback, weigh that host-only cookies (`__Host-` included) are shared between ports, so the store could set no cookies at all (S7).
-  - Output: a written finding in [`docs/spike-findings.md`](../docs/spike-findings.md) and a decision recorded here and in [ADR 0025](../docs/adr/0025-how-per-app-names-work.md), which becomes Accepted with the chosen option; no code kept.
+  - Output: a written finding in [`docs/spike-findings.md`](../docs/spike-findings.md) and a decision recorded here and in [ADR 0025](../docs/adr/0025-each-app-gets-its-own-port.md), which becomes Accepted with the chosen option; no code kept.
+  - Result (20 Dec 2026): a port per app on the store's one node (D11, ADR 0025), each app on its future frame port (D15, ADR 0028); see [the finding](../docs/spike-findings.md#per-app-names-spike).
   - Depends on: none (can run alongside S1–S3)
   - Unblocks: S5
   - Scenarios: none (spike).
 - [ ] **S5: Each app on its own origin**
-  - Aim: apps are served on their own `<slug>-app` names (or the S4 fallback), and links and QR codes point there; `/graphql` and the store page answer only on the store's own name; the old `/apps/<slug>/` links redirect. [ADR 0013](../docs/adr/0013-one-tsnet-node-and-one-origin-for-now.md) is marked Superseded by ADR 0023.
-  - Areas: `internal/tailnet`, `internal/web` (Host routing), `internal/fake` (`fake.LocalTailnet` gives each app its own origin), `internal/core` (links), `e2e/`, `docs/adr/` (ADR 0013's status).
+  - Aim: apps are served on their own ports of the store's node instead of `<slug>-app` names, each on its future frame port (D15, ADR 0028), and links and QR codes point there. Each app's port comes from a fixed range, is stored with the app and is never reused ([the per-app port rules](../docs/spike-findings.md#per-app-ports)). `/graphql` and the store page answer only on 443; the old `/apps/<slug>/` links redirect. [ADR 0013](../docs/adr/0013-one-tsnet-node-and-one-origin-for-now.md) is marked Superseded by ADR 0028.
+  - Areas: `internal/tailnet` (a listener per app port), `internal/web` (routing by port), `internal/sqlite` (each app's port), `internal/fake` (`fake.LocalTailnet` gives each app its own origin), `internal/core` (links), `e2e/`, `docs/adr/` (ADR 0013's status).
   - Done check: godog scenarios (each app has its own private address; old links redirect; the API answers only on the store's name); a Playwright test deploys a hostile app that tries to read another app's `localStorage` and to call `/graphql`, and both fail; `rake go:cover` and `rake e2e` pass.
   - Depends on: S3, Spike S4 · rests on [A1], [A2]
-  - Scenarios: the three `@s5` scenarios in `features/apps.feature`; the two existing scenarios there move to the new addresses.
+  - Scenarios: the three `@s5` scenarios in `features/apps.feature`; the two existing scenarios there move to the new addresses. The `@s5` scenarios speak of addresses, not names; S5 checks their wording against ports when it builds them.
 - [ ] **S6: CSP with inline-script hashes**
   - Aim: every app response carries a strict Content-Security-Policy (`connect-src 'self'`, no outside scripts, inline scripts allowed by their hashes per [ADR 0009](../docs/adr/0009-hash-based-script-src-for-inline-scripts.md)) and the other strict headers, checked against a named checklist. Known gaps: WebRTC and host-name lookups, and top-page navigation and pop-ups (until the sandboxed frame arrives).
   - Areas: `internal/web` (headers, hashing at serve time from the stored HTML), `e2e/`.
@@ -110,15 +113,15 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Depends on: S5
   - Scenarios: none in godog (unit and Playwright tests).
 - [ ] **S7: The store's cookie rules**
-  - Aim: the store uses only `__Host-` cookies (if any), and none at all under the port-per-app fallback (where apps share its cookies); keeps no sessions in cookies; and tolerates oversized `Cookie` headers up to a browser's full cookie jar.
+  - Aim: the store sets no cookies at all, since apps share its cookies across ports (ADR 0025); keeps no sessions in cookies; and tolerates oversized `Cookie` headers up to a browser's full cookie jar.
   - Areas: `internal/web`, `e2e/`.
   - Done check: unit tests; a Playwright test where an app floods the tailnet-wide cookie jar and the store page and other apps still load.
   - Depends on: S5
   - Scenarios: none in godog (unit and Playwright tests).
 - [ ] **S8: Ready for family**
-  - Aim: docs for inviting family to the tailnet, tagging the store's nodes and the one grant to add to the policy file (family reach only the store's nodes; the store can't start connections to their devices); the family docs say "Just me" means the owner and the admin (anyone on the laptop counts as the admin); the README's "What keeps it safe" and the [threat model](../docs/threat-model.md) say what now holds. The architecture doc's [Family and friends](../docs/architecture.md#family-and-friends) makes inviting to the tailnet the default (D4, ADR 0022); the [UX principles](../docs/ux.md#ux-principles), the [threat table](../docs/threat-model.md#threat-table) and the "Names and access" item in the architecture doc's [Context and containers](../docs/architecture.md#context-and-containers) stop saying Just me / Family maps to Tailscale grants (the store enforces it, D8, ADR 0024). The first plan's "Later slices" security-layers entry and the security-layers item in [`ROADMAP.md`](../ROADMAP.md#now) link to this plan.
+  - Aim: docs for inviting family to the tailnet, tagging the store's node and the one grant to add to the policy file, allowing `tcp:443` and the app port range (family reach only the store's node; the store can't start connections to their devices); the docs explain that each invitee gets a personal tailnet of their own at first sign-in, and which tailnet to pick in the Tailscale app; the family docs say "Just me" means the owner and the admin (anyone on the laptop counts as the admin); the README's "What keeps it safe" and the [threat model](../docs/threat-model.md) say what now holds. The architecture doc's [Family and friends](../docs/architecture.md#family-and-friends) makes inviting to the tailnet the default (D4, ADR 0022); the [UX principles](../docs/ux.md#ux-principles), the [threat table](../docs/threat-model.md#threat-table) and the "Names and access" item in the architecture doc's [Context and containers](../docs/architecture.md#context-and-containers) stop saying Just me / Family maps to Tailscale grants (the store enforces it, D8, ADR 0024); that "Names and access" item also says apps get ports, not hostnames (ADR 0025), and the threat table's cookie row says the store sets no cookies. The first plan's "Later slices" security-layers entry and the security-layers item in [`ROADMAP.md`](../ROADMAP.md#now) link to this plan.
   - Areas: `README.md`, `docs/threat-model.md`, `docs/architecture.md`, `docs/ux.md`, `ROADMAP.md`, `plans/first-workflow-skeleton.md`, this plan.
-  - Done check (by hand): a family member, invited and signed in as themselves on their phone, scans the owner's QR code and opens a Family app, and gets "not shared with you" on a Just me app.
+  - Done check (by hand): with Tailscale's allow-all rule off and only the one grant in the policy (A2), a family member, invited and signed in as themselves on their phone, scans the owner's QR code and opens a Family app, and gets "not shared with you" on a Just me app.
   - Depends on: S6, S7
   - Scenarios: none (docs and a check by hand).
 
@@ -136,7 +139,6 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 | Question | Why it matters | Who can answer | Blocks |
 |---|---|---|---|
 | How will family members deploy (D2)? | Until there's a path, only the admin deploys in practice; S2's ownership rules are ready for it | Owner | Nothing in this plan |
-| Which per-app name approach (D11, ADR 0025)? | Shapes S5 and whether a credential lives on the laptop | Spike S4 | S5 |
 
 ## Change log
 
@@ -149,3 +151,4 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
 - 19 Dec 2026: review fixes: S3's `apps` shows the owner's Tailscale display name (falling back to the login) as plain text, tested with a name with markup in it; S8's family docs say "Just me" means the owner and the admin.
 - 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) to S3 and an owner check on the admin updating someone else's app; S3 now has eight scenarios.
 - 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.
+- 20 Dec 2026: Spike S4 done. The owner chose a port per app on the store's one node (D11, ADR 0025 Accepted, superseding ADR 0002), and D15 (ADR 0028) replaces D7 (ADR 0023 superseded): each app is served on its future frame port. A2's WhoIs half is confirmed, and its grant half moves to S8's check by hand. The credential risk is resolved, the onboarding risk (each invitee's own tailnet and the tailnet picker) is added, and S5, S7 and S8 follow the decision. The per-app names open question is answered and removed.

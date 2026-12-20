@@ -15,7 +15,7 @@ A good rule of thumb is to write an ADR whenever a decision has a high cost of c
 - **External integrations and APIs:** the API style (REST, GraphQL, gRPC), versioning, or lock-in to a third-party vendor (for example Stripe or Adyen). In Humhive: one GraphQL schema as the API contract (0005), Tailscale built in with tsnet (0001), MCP tools replying with text only (0021).
 - **Infrastructure and deployment:** a cloud provider, container orchestration (for example Kubernetes or serverless), or how CI/CD deploys. In Humhive: no public deploy endpoint (0004), `humhive install` and its systemd user service (0015).
 - **Non-functional trade-offs:** giving up strict consistency for high availability, or taking a slightly slower algorithm to use far less memory. In Humhive: accepting tailnet-wide cookies with mitigations (0010).
-- **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0023 superseding 0013.
+- **Reversals and deprecations:** why an earlier decision is being undone, or why a legacy system is retired. In Humhive: an ADR that supersedes a "for now" one, such as 0028 superseding 0013.
 
 ### What not to log
 
@@ -57,7 +57,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | # | Title | Date | Status | Source |
 | --- | --- | --- | --- | --- |
 | [0001](0001-tailscale-built-into-the-store-with-tsnet.md) | Tailscale built into the store with tsnet | 3 Dec 2026 | Accepted | BRAINSTORM row "Tailscale on the host" |
-| [0002](0002-each-app-has-its-own-https-names.md) | Each app has its own HTTPS names | 3 Dec 2026 | Accepted | BRAINSTORM row "App addresses" (how: 0025) |
+| [0002](0002-each-app-has-its-own-https-names.md) | Each app has its own HTTPS names | 3 Dec 2026 | Superseded by [0025](0025-each-app-gets-its-own-port.md) | BRAINSTORM row "App addresses" |
 | [0003](0003-app-data-stays-in-browser-storage.md) | App data stays in browser storage | 3 Dec 2026 | Accepted | BRAINSTORM row "App data". Backup through the wrapper (rows "App data" as revised, "Backup and restore": the app hands a JSON backup to the wrapper, which saves it; restore is in the app) was decided 9 Dec 2026 and folds in; the backup limits and file naming go to the architecture doc |
 | [0004](0004-no-public-deploy-endpoint.md) | No public deploy endpoint | 3 Dec 2026 | Accepted | BRAINSTORM row "Deploy paths" |
 | [0005](0005-one-graphql-schema-is-the-api-contract.md) | One GraphQL schema is the API contract (gqlgen, typed Flutter client) | 3 Dec 2026 | Accepted | BRAINSTORM "Libraries" section (GraphQL server and typed client rows); first plan D7 (its GraphQL part) |
@@ -68,7 +68,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0010](0010-accept-tailnet-wide-cookies-with-mitigations.md) | Accept tailnet-wide cookies, with mitigations | 9 Dec 2026 | Accepted | BRAINSTORM row "Cookies" |
 | [0011](0011-offline-cache-first-then-refresh.md) | Offline: cache first, then refresh | 9 Dec 2026 | Accepted | BRAINSTORM row "Offline caching" |
 | [0012](0012-one-binary-store-and-local-mcp-server-for-now.md) | One binary: the store and a local MCP server, on the Claude Code machine, for now | 13 Dec 2026 | Accepted (for now) | First plan D2 + D11; BRAINSTORM rows "Where the store runs", "How the assistant deploys" (its D11 part) |
-| [0013](0013-one-tsnet-node-and-one-origin-for-now.md) | Apps are reached through one tsnet node and one origin, for now | 13 Dec 2026 | Accepted (for now: 0023 will supersede it, 0025 says how) | First plan D3 + D13; BRAINSTORM row "How apps are reached, for now" |
+| [0013](0013-one-tsnet-node-and-one-origin-for-now.md) | Apps are reached through one tsnet node and one origin, for now | 13 Dec 2026 | Accepted (for now: 0028 will supersede it; its own text still names 0023) | First plan D3 + D13; BRAINSTORM row "How apps are reached, for now" |
 | [0014](0014-claude-learns-the-rules-from-the-mcp-server-and-one-skill.md) | Claude learns the rules from the MCP server and one skill | 13 Dec 2026 | Accepted | First plan D5 + D36; BRAINSTORM rows "How the assistant deploys" (its D5 part), "The skill" |
 | [0015](0015-humhive-install-sets-up-a-systemd-user-service.md) | `humhive install` sets up a systemd user service | 13 Dec 2026 | Accepted | First plan D6 + D35; BRAINSTORM row "Install" (its D6 and D35 parts) |
 | [0016](0016-ports-and-adapters-with-fakes-and-the-testing-bar.md) | Ports and adapters with fakes, and the testing bar | 13 Dec 2026 | Accepted | First plan D7 (D14 stays; the GraphQL part is in 0005); BRAINSTORM row "Code bar" |
@@ -78,9 +78,10 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0020](0020-the-store-page-loads-code-and-fonts-only-from-the-store.md) | The store page loads code and fonts only from the store | 15 Dec 2026 | Accepted | First plan D28 |
 | [0021](0021-mcp-tools-reply-with-text-only.md) | MCP tools reply with text only | 16 Dec 2026 | Accepted | First plan D38 + D37; BRAINSTORM row "MCP replies" |
 | [0022](0022-family-join-the-owners-tailnet.md) | Family join the owner's tailnet | 16 Dec 2026 | Accepted | Family plan D4 |
-| [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Accepted (will supersede 0013) | Family plan D7 |
+| [0023](0023-each-app-is-served-on-its-future-frame-name.md) | Each app is served on its future frame name | 16 Dec 2026 | Superseded by [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Family plan D7 |
 | [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md) | Callers are identified by listener and WhoIs, and the store enforces sharing | 16 Dec 2026 | Accepted (will supersede 0018) | Family plan D8 + D9 |
-| [0025](0025-how-per-app-names-work.md) | How per-app names work | 16 Dec 2026 | Proposed | Family plan D11 |
+| [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 16 Dec 2026 | Accepted (decided 20 Dec 2026; supersedes 0002) | Family plan D11 |
+| [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 
 Notes:
 
