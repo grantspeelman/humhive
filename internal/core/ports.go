@@ -20,8 +20,9 @@ type Store interface {
 	// version it replaces, with the time it was replaced (at), for a later
 	// restore (D30), its owner and its sharing. It does so only if
 	// by.MayChange the app's owner, checked in the same step as the change,
-	// so nothing can change hands in between. It returns the app as now stored, or
-	// ErrNotFound for an unknown slug, or ErrNotYours, and changes nothing.
+	// so nothing can change hands in between. It returns the app as now
+	// stored, or ErrNotFound for an unknown slug, or ErrNotYours, and
+	// changes nothing.
 	Replace(ctx context.Context, app App, at time.Time, by Me) (App, error)
 	// Remove deletes the app with the slug and every version kept of it
 	// (D32), if by.MayChange its owner (checked in the same step), and
