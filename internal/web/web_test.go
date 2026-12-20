@@ -361,7 +361,8 @@ func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
 				r := httptest.NewRequest(http.MethodGet, path, nil)
 				r.Host = host
 				w := serve(h, r)
-				if w.Code != http.StatusForbidden || w.Body.String() != "humhive: the store can't tell who you are\n" {
+				if w.Code != http.StatusForbidden || w.Body.String() != "humhive: the store can't tell who you are. "+
+					"Sign in to Tailscale on this device as yourself, or ask the store's admin.\n" {
 					t.Errorf("%s, Host %s: GET %s = %d %q, want 403 saying so", name, host, path, w.Code, w.Body)
 				}
 			}

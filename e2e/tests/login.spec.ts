@@ -40,7 +40,7 @@ test('before the login the store page shows the Tailscale login link, and loggin
   await expect(page.getByText("No link yet: Humhive hasn't joined your tailnet.")).toBeVisible();
   // On the store's laptop (its localhost address) you're the admin, who has
   // no Tailscale login until the store joins.
-  await expect(page.getByText("Signed in as the laptop's owner", { exact: true })).toBeVisible();
+  await expect(page.getByText("You're the laptop's owner", { exact: true })).toBeVisible();
   // Marks this load of the page, to tell later that it never reloaded.
   await page.evaluate(() => ((window as unknown as { humhiveLoad: string }).humhiveLoad = 'before the login'));
 

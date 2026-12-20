@@ -79,7 +79,8 @@ type Me {
   """
   The name to show for them: their Tailscale display name, or their login when
   they have none. On the store's laptop before the store has joined the
-  tailnet, "the laptop's owner".
+  tailnet, "the laptop's owner" (login is null then; the store page says
+  "You're the laptop's owner").
   """
   name: String!
   """

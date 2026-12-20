@@ -26,15 +26,27 @@ Query$Apps$tailnet tailnet({
 /// A login link, as the real store gives one while it waits for the login.
 const loginLink = 'https://login.tailscale.com/a/abc123';
 
+/// Who is looking at the page, as the `Apps` query returns them: [name]
+/// signed in to Tailscale as [login] (a login made from the name by
+/// default).
+Query$Apps$me signedIn(String name, {String? login}) => Query$Apps$me(
+  login: login ?? '${name.toLowerCase()}@example.com',
+  name: name,
+);
+
+/// Whoever is on the store's laptop before the store has joined the tailnet:
+/// no login yet, and the store's name for them.
+final laptopOwner = Query$Apps$me(login: null, name: "the laptop's owner");
+
 /// The store's reply to the `Apps` query: [apps], on a store that has joined
 /// the tailnet unless [on] says otherwise, looked at by [me] (Gman by
 /// default).
 Query$Apps store(
   List<Query$Apps$apps> apps, {
   Query$Apps$tailnet? on,
-  String me = 'Gman',
+  Query$Apps$me? me,
 }) => Query$Apps(
-  me: Query$Apps$me(name: me),
+  me: me ?? signedIn('Gman'),
   apps: apps,
   tailnet: on ?? tailnet(),
 );

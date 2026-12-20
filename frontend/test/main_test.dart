@@ -22,7 +22,11 @@ void main() {
           jsonEncode({
             'data': {
               '__typename': 'Query',
-              'me': {'__typename': 'Me', 'name': 'Gman'},
+              'me': {
+                '__typename': 'Me',
+                'login': 'gman@example.com',
+                'name': 'Gman',
+              },
               'apps': <Object>[],
               'tailnet': {
                 '__typename': 'Tailnet',

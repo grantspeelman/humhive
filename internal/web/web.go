@@ -7,7 +7,8 @@
 // loopback listener, where the caller is whoever is on the store's laptop,
 // and the tailnet node does it with Tailscale's WhoIs (internal/tailnet). A
 // request without one gets nothing: the API answers only the error "the
-// store can't tell who you are", and everything else a 403 saying the same.
+// store can't tell who you are", and everything else a 403 saying the same
+// and what to do about it (unidentifiedHelp).
 // Neither the Host header nor the remote address makes a caller.
 //
 // Two more guards keep other web pages from reaching the API from the
@@ -74,6 +75,10 @@ func Loopback(next http.Handler) http.Handler {
 	})
 }
 
+// unidentifiedHelp is the next step for a caller the store can't tell, on
+// the plain 403 of the routes outside the API.
+const unidentifiedHelp = "Sign in to Tailscale on this device as yourself, or ask the store's admin."
+
 // requireCaller turns away a request whose caller the store can't tell, with
 // 403 Forbidden: on /graphql as a GraphQL error, so every client shows the
 // message, and anywhere else as plain text.
@@ -85,7 +90,7 @@ func requireCaller(next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path != "/graphql" {
-			http.Error(w, "humhive: "+err.Error(), http.StatusForbidden)
+			http.Error(w, "humhive: "+err.Error()+". "+unidentifiedHelp, http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

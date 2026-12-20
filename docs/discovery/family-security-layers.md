@@ -20,7 +20,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 
 | File | Plan slice(s) | Scenarios |
 |---|---|---|
-| [`features/who_is_calling.feature`](../../features/who_is_calling.feature) | S1 | 6 (one an outline with two examples) |
+| [`features/who_is_calling.feature`](../../features/who_is_calling.feature) | S1 | 6 (two of them outlines with two examples each) |
 | [`features/app_owners.feature`](../../features/app_owners.feature) | S2, plus one S1 scenario (apps added before owners) | 8 (7 for S2, 1 for S1) |
 | [`features/sharing.feature`](../../features/sharing.feature) | S3 | 8 |
 | [`features/apps.feature`](../../features/apps.feature) (the three `@s5` scenarios) | S5 | 3 |

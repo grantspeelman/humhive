@@ -205,7 +205,9 @@ void main() {
     await showPage(tester);
     expect(find.textContaining('Signed in as'), findsNothing);
 
-    source.calls.single.complete(store([app('todo', 'Todo')], me: 'Sam'));
+    source.calls.single.complete(
+      store([app('todo', 'Todo')], me: signedIn('Sam')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Signed in as Sam'), findsOneWidget);
@@ -217,11 +219,40 @@ void main() {
 
   testWidgets('shows who is signed in over an empty store too', (tester) async {
     await showPage(tester);
-    source.calls.single.complete(store([], me: "the laptop's owner"));
+    source.calls.single.complete(store([], me: signedIn('Sam')));
     await tester.pumpAndSettle();
 
-    expect(find.text("Signed in as the laptop's owner"), findsOneWidget);
+    expect(find.text('Signed in as Sam'), findsOneWidget);
     expect(find.textContaining('No apps yet.'), findsOneWidget);
+  });
+
+  testWidgets("says you're the laptop's owner before the store has joined", (
+    tester,
+  ) async {
+    await showPage(tester);
+    source.calls.single.complete(
+      store([], on: waitingForLogin, me: laptopOwner),
+    );
+    await tester.pump();
+
+    expect(find.text("You're the laptop's owner"), findsOneWidget);
+    expect(find.textContaining('Signed in as'), findsNothing);
+  });
+
+  testWidgets('keeps a very long name to two lines', (tester) async {
+    await showPage(tester);
+    final name = 'Sam ' * 200;
+    source.calls.single.complete(
+      store([
+        app('todo', 'Todo'),
+      ], me: signedIn(name, login: 'sam@example.com')),
+    );
+    await tester.pumpAndSettle();
+
+    final line = tester.widget<Text>(find.text('Signed in as $name'));
+    expect(line.maxLines, 2);
+    expect(line.overflow, TextOverflow.ellipsis);
+    expect(find.text('Todo'), findsOneWidget);
   });
 
   testWidgets("doesn't say who is signed in when the apps can't load", (

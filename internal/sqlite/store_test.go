@@ -641,3 +641,18 @@ ALTER TABLE apps ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`)
 		t.Errorf("owner_login columns = %d, %v; want the migration rolled back", columns, err)
 	}
 }
+
+// A database whose version can't be read isn't migrated.
+func TestMigrateFailsWhenTheVersionCantBeRead(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	err = migrate(t.Context(), db)
+
+	if err == nil || !strings.HasPrefix(err.Error(), "read the database's version: ") {
+		t.Errorf("migrate() = %v, want the error reading the version", err)
+	}
+}

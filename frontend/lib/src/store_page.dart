@@ -104,7 +104,7 @@ class _StorePageState extends State<StorePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
-          if (!_failed && store != null) _SignedInAs(name: store.me.name),
+          if (!_failed && store != null) _SignedInAs(me: store.me),
           Expanded(child: _body(store)),
         ],
       ),
@@ -192,20 +192,26 @@ class _LoginBanner extends StatelessWidget {
   }
 }
 
-/// Who the store says is looking at the page: their Tailscale name, or the
-/// store's wording for whoever is on its laptop before it has joined the
-/// tailnet.
+/// Who the store says is looking at the page: their Tailscale name, or,
+/// with no login (on the store's laptop before it has joined the tailnet),
+/// that they're the laptop's owner. Nobody has signed in then, so the page
+/// doesn't say they have.
 class _SignedInAs extends StatelessWidget {
-  const _SignedInAs({required this.name});
+  const _SignedInAs({required this.me});
 
-  final String name;
+  final Query$Apps$me me;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Text(
-        'Signed in as $name',
+        me.login == null
+            ? "You're the laptop's owner"
+            : 'Signed in as ${me.name}',
+        // A very long name mustn't squeeze the apps off the page.
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodyMedium,
       ),
     );

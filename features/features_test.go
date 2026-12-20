@@ -110,6 +110,8 @@ const (
 	laptopAddress = "100.64.0.1"
 	// unknownAddress is a device WhoIs can't tell anything about.
 	unknownAddress = "100.64.0.99"
+	// taggedAddress is a tagged device, which belongs to no login.
+	taggedAddress = "100.64.0.98"
 )
 
 // person is the Tailscale login of someone a scenario names: "Sam" is
@@ -142,7 +144,11 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.Given(`^the store was joined to the tailnet by "([^"]*)"$`, s.joinedBy)
 	sc.Given(`^I am signed in as "([^"]*)"$`, s.signIn)
-	sc.Given(`^I am on the tailnet but the store can't tell who I am$`, func() { s.from = unknownAddress })
+	sc.Given(`^I am on the tailnet from a device Tailscale can't place$`, func() { s.from = unknownAddress })
+	sc.Given(`^I am on the tailnet from a tagged device with no login$`, func() {
+		s.from = taggedAddress
+		s.tailnet.AddPeer(s.from, core.Person{})
+	})
 	sc.Given(`^the store has been tagged and restarted$`, s.taggedAndRestarted)
 	sc.Given(`^an app titled "([^"]*)" was added before apps had owners$`, s.addedBeforeOwners)
 	sc.When(`^the store starts$`, s.starts)

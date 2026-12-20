@@ -219,6 +219,13 @@ const documentNodeQueryApps = DocumentNode(
             selectionSet: SelectionSetNode(
               selections: [
                 FieldNode(
+                  name: NameNode(value: 'login'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+                FieldNode(
                   name: NameNode(value: 'name'),
                   alias: null,
                   arguments: [],
@@ -430,16 +437,20 @@ extension ClientExtension$Query$Apps on graphql.GraphQLClient {
 }
 
 class Query$Apps$me {
-  Query$Apps$me({required this.name, this.$__typename = 'Me'});
+  Query$Apps$me({this.login, required this.name, this.$__typename = 'Me'});
 
   factory Query$Apps$me.fromJson(Map<String, dynamic> json) {
+    final l$login = json['login'];
     final l$name = json['name'];
     final l$$__typename = json['__typename'];
     return Query$Apps$me(
+      login: (l$login as String?),
       name: (l$name as String),
       $__typename: (l$$__typename as String),
     );
   }
+
+  final String? login;
 
   final String name;
 
@@ -447,6 +458,8 @@ class Query$Apps$me {
 
   Map<String, dynamic> toJson() {
     final _resultData = <String, dynamic>{};
+    final l$login = login;
+    _resultData['login'] = l$login;
     final l$name = name;
     _resultData['name'] = l$name;
     final l$$__typename = $__typename;
@@ -456,9 +469,10 @@ class Query$Apps$me {
 
   @override
   int get hashCode {
+    final l$login = login;
     final l$name = name;
     final l$$__typename = $__typename;
-    return Object.hashAll([l$name, l$$__typename]);
+    return Object.hashAll([l$login, l$name, l$$__typename]);
   }
 
   @override
@@ -467,6 +481,11 @@ class Query$Apps$me {
       return true;
     }
     if (other is! Query$Apps$me || runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$login = login;
+    final lOther$login = other.login;
+    if (l$login != lOther$login) {
       return false;
     }
     final l$name = name;
@@ -497,7 +516,7 @@ abstract class CopyWith$Query$Apps$me<TRes> {
   factory CopyWith$Query$Apps$me.stub(TRes res) =
       _CopyWithStubImpl$Query$Apps$me;
 
-  TRes call({String? name, String? $__typename});
+  TRes call({String? login, String? name, String? $__typename});
 }
 
 class _CopyWithImpl$Query$Apps$me<TRes>
@@ -510,17 +529,21 @@ class _CopyWithImpl$Query$Apps$me<TRes>
 
   static const _undefined = <dynamic, dynamic>{};
 
-  TRes call({Object? name = _undefined, Object? $__typename = _undefined}) =>
-      _then(
-        Query$Apps$me(
-          name: name == _undefined || name == null
-              ? _instance.name
-              : (name as String),
-          $__typename: $__typename == _undefined || $__typename == null
-              ? _instance.$__typename
-              : ($__typename as String),
-        ),
-      );
+  TRes call({
+    Object? login = _undefined,
+    Object? name = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps$me(
+      login: login == _undefined ? _instance.login : (login as String?),
+      name: name == _undefined || name == null
+          ? _instance.name
+          : (name as String),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
 }
 
 class _CopyWithStubImpl$Query$Apps$me<TRes>
@@ -529,7 +552,7 @@ class _CopyWithStubImpl$Query$Apps$me<TRes>
 
   TRes _res;
 
-  call({String? name, String? $__typename}) => _res;
+  call({String? login, String? name, String? $__typename}) => _res;
 }
 
 class Query$Apps$apps {

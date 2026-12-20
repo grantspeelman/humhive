@@ -36,11 +36,16 @@ Feature: The store knows who is calling
       | coming from the laptop's own network address |
 
   @assumed @s1
-  Scenario: A caller the store can't identify gets nothing
-    Given I am on the tailnet but the store can't tell who I am
+  Scenario Outline: A caller the store can't identify gets nothing
+    Given I am on the tailnet <unidentified>
     When I open the store
     Then I'm told "the store can't tell who you are"
     And I am not the admin
+
+    Examples:
+      | unidentified                        |
+      | from a device Tailscale can't place |
+      | from a tagged device with no login  |
 
   @s1
   Scenario: The store still knows its admin after it is tagged and restarted

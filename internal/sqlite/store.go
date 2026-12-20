@@ -114,10 +114,9 @@ func open(ctx context.Context, dsn string) (*Store, error) {
 // user_version) is left as it is.
 func migrate(ctx context.Context, db *sql.DB) error {
 	var version int
-	// The schema has just been set up on this connection, so reading the
-	// version can't fail; were it to, version 0 reruns the first migration,
-	// which then fails on the columns it would add.
-	db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("read the database's version: %w", err)
+	}
 	for ; version < len(migrations); version++ {
 		_, err := db.ExecContext(ctx, fmt.Sprintf("BEGIN; %s; PRAGMA user_version = %d; COMMIT",
 			migrations[version], version+1))
