@@ -24,7 +24,7 @@ resolver:
   package: gql
   filename_template: "{name}.resolvers.go"
 
-# The domain's own App, Me and Person types, so there's no copy to keep in
+# The domain's own App, Me, Person and Sharing types, so there's no copy to keep in
 # step. An app's link depends on the store's name on the tailnet, so a
 # resolver asks the core; its owner is null until it has one.
 models:
@@ -43,5 +43,13 @@ models:
         resolver: true
   Person:
     model: github.com/grantspeelman/humhive/internal/core.Person
+  # The domain's Sharing, with its values bound to the core's constants.
+  Sharing:
+    model: github.com/grantspeelman/humhive/internal/core.Sharing
+    enum_values:
+      JUST_ME:
+        value: github.com/grantspeelman/humhive/internal/core.JustMe
+      FAMILY:
+        value: github.com/grantspeelman/humhive/internal/core.Family
   Upload:
     model: github.com/99designs/gqlgen/graphql.Upload

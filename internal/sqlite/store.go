@@ -1,7 +1,8 @@
 // Package sqlite is the store's real adapter for core.Store: SQLite through
 // modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs, each
 // app's owner, and the store's admin. Opening a database brings its schema
-// up to date with goose (see migrate.go). Memory gives tests the same store
+// up to date with goose (see migrate.go). Each app also keeps who it's shared
+// with (core.Sharing). Memory gives tests the same store
 // without a file.
 package sqlite
 
@@ -54,8 +55,8 @@ func open(ctx context.Context, dsn string) (*Store, error) {
 	// driver is imported above, so it can't fail.
 	db, _ := sql.Open("sqlite", dsn)
 	// One connection: an in-memory database lives only as long as its
-	// connection, and SQLite takes one writer at a time anyway. Replace and
-	// Remove rely on it too: their owner check and change are race-free
+	// connection, and SQLite takes one writer at a time anyway. Replace,
+	// Remove and Share rely on it too: their owner check and change are race-free
 	// only because no other transaction can run between them. Don't raise
 	// this cap without making those transactions take the write lock first
 	// (BEGIN IMMEDIATE).
@@ -73,11 +74,13 @@ func (s *Store) Close() error {
 }
 
 // Add saves a new app, or returns core.ErrSlugTaken when the slug is used.
+// The sharing column takes only core.JustMe and core.Family, so an app
+// without a sharing isn't saved.
 func (s *Store) Add(ctx context.Context, app core.App) error {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps (id, slug, name, html, created_at, owner_login, owner_name) VALUES (?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO apps (id, slug, name, html, created_at, owner_login, owner_name, sharing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (slug) DO NOTHING`,
-		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano(), app.Owner.Login, app.Owner.Name)
+		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano(), app.Owner.Login, app.Owner.Name, app.Sharing)
 	if err != nil {
 		return fmt.Errorf("add app %q: %w", app.Slug, err)
 	}
@@ -91,7 +94,7 @@ func (s *Store) Add(ctx context.Context, app core.App) error {
 // List returns every app, oldest first, without their HTML.
 func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, slug, name, created_at, owner_login, owner_name FROM apps ORDER BY created_at, rowid`)
+		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing FROM apps ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
 	}
@@ -100,7 +103,7 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	for rows.Next() {
 		var app core.App
 		var created int64
-		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name); err != nil {
+		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing); err != nil {
 			return nil, fmt.Errorf("list apps: %w", err)
 		}
 		app.CreatedAt = time.Unix(0, created).UTC()
@@ -114,18 +117,18 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 // Get returns the app with the slug, HTML included, or core.ErrNotFound.
 func (s *Store) Get(ctx context.Context, slug string) (core.App, error) {
 	return oneApp(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, created_at, owner_login, owner_name, html FROM apps WHERE slug = ?`, slug),
+		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing, html FROM apps WHERE slug = ?`, slug),
 		true, "get app "+strconv.Quote(slug))
 }
 
 // oneApp reads the app row holds: its id, slug, name, created_at,
-// owner_login and owner_name, then its html when withHTML is set. It
+// owner_login, owner_name and sharing, then its html when withHTML is set. It
 // returns core.ErrNotFound when there's no row, and otherwise says it
 // couldn't do what doing names.
 func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 	var app core.App
 	var created int64
-	into := []any{&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name}
+	into := []any{&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing}
 	if withHTML {
 		into = append(into, &app.HTML)
 	}
@@ -141,7 +144,8 @@ func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 }
 
 // Replace gives the app with app.Slug app's name and HTML, keeping the
-// version it replaces in versions and its owner, if by may change it. It
+// version it replaces in versions, its owner and its sharing, if by may
+// change it. It
 // returns core.ErrNotFound or core.ErrNotYours otherwise. The owner check,
 // the copy and the update happen in one transaction, so a failure changes
 // nothing and no other request can remove the app and add another with its
@@ -164,8 +168,8 @@ func (s *Store) Replace(ctx context.Context, app core.App, at time.Time, by core
 	}
 	var created int64
 	err = tx.QueryRowContext(ctx,
-		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at, owner_login, owner_name`,
-		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created, &app.Owner.Login, &app.Owner.Name)
+		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at, owner_login, owner_name, sharing`,
+		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing)
 	if err != nil {
 		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
 	}
@@ -190,8 +194,32 @@ func (s *Store) Remove(ctx context.Context, slug string, by core.Me) (core.App, 
 		return core.App{}, err
 	}
 	app, err := oneApp(tx.QueryRowContext(ctx,
-		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name`, slug),
+		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing`, slug),
 		false, "remove app "+strconv.Quote(slug))
+	if err != nil {
+		return core.App{}, err
+	}
+	// As in Replace, a failed commit comes with the app; callers drop it.
+	return app, tx.Commit()
+}
+
+// Share shares the app with the slug as sharing, if by may change it, and
+// returns it without its HTML. It returns core.ErrNotFound or
+// core.ErrNotYours otherwise. The owner check and the change happen in one
+// transaction, as in Replace.
+func (s *Store) Share(ctx context.Context, slug string, sharing core.Sharing, by core.Me) (core.App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return core.App{}, fmt.Errorf("share app %q: %w", slug, err)
+	}
+	defer tx.Rollback()
+	if err := mayChange(ctx, tx, slug, by, "share app"); err != nil {
+		return core.App{}, err
+	}
+	app, err := oneApp(tx.QueryRowContext(ctx,
+		`UPDATE apps SET sharing = ? WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing`,
+		sharing, slug),
+		false, "share app "+strconv.Quote(slug))
 	if err != nil {
 		return core.App{}, err
 	}
