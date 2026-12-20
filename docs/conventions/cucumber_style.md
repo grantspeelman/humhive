@@ -36,7 +36,7 @@ Feature: Add an app
 
 - `@pending` marks a scenario that's written but not built; godog skips it (`Tags: "~@pending"` in `features/features_test.go`).
 - `@sN` names the plan slice that builds it; that slice removes `@pending` and defines the steps. `@sN` stays after `@pending` goes, as a record of which slice built the scenario.
-- A scenario is taken as the user's decision unless it's tagged `@assumed`, which marks one that was inferred and is still to check with the user. The source of an `@assumed` scenario is recorded in the plan or discovery doc, not in the feature file.
+- Tag every scenario the user hasn't decided with `@assumed`; an untagged scenario is one the user decided. Remove `@assumed` once the user confirms the scenario. The source of an `@assumed` scenario is recorded in the plan or discovery doc, not in the feature file.
 
 Tags go on the line above `Scenario:`:
 
