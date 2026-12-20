@@ -322,7 +322,10 @@ func TestStoreFailureIs500(t *testing.T) {
 	service, store := newStore(t)
 	h := Loopback(NewHandler(service))
 	store.Close()
-	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+	for _, path := range []string{
+		"/apps/todo/", "/apps/todo/__inline/" + strings.Repeat("0", 64) + ".js",
+		"/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png",
+	} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 

@@ -4,9 +4,11 @@
 //
 // Every response under /apps/ carries a strict set of headers, the named
 // checklist appHeaderChecklist (appheaders.go): a Content-Security-Policy
-// that lets an app's page run only its own inline scripts (allowed by their
-// hashes, worked out from the page as served) and reach only its own
-// origin, and headers against sniffing, framing, referrers and openers.
+// that lets an app's page run scripts only from its own origin and reach
+// only its own origin, and headers against sniffing, framing, referrers and
+// openers. As the store serves a page it moves the page's inline scripts
+// into files of their own, at /apps/<slug>/__inline/<hash>.js
+// (inlinescripts.go; ADR 0030).
 //
 // Every request needs a caller the store can tell (core.CallerOf): the
 // listener it arrived on puts one in its context. Loopback does that for the
@@ -36,6 +38,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -75,12 +78,14 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	})
 }
 
-// appRoutes serves the apps under /apps/: each app's page, web manifest and
-// icons, and a redirect from /apps/<slug> to its page. Anything else there is
-// 404, or 405 for a method other than GET or HEAD on one of those.
+// appRoutes serves the apps under /apps/: each app's page, the inline
+// scripts moved out of it, its web manifest and icons, and a redirect from
+// /apps/<slug> to its page. Anything else there is 404, or 405 for a method
+// other than GET or HEAD on one of those.
 func appRoutes(service *core.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /apps/{slug}/{$}", serveApp(service))
+	mux.Handle("GET /apps/{slug}/"+inlineDir+"{file}", serveInlineScript(service))
 	mux.Handle("GET /apps/{slug}/manifest.webmanifest", serveManifest(service))
 	mux.Handle("GET /apps/{slug}/icon-192.png", serveIcon(service, 192))
 	mux.Handle("GET /apps/{slug}/icon-512.png", serveIcon(service, 512))
@@ -167,31 +172,67 @@ const (
 	weekLong = "public, max-age=604800"
 )
 
-// serveApp serves an app's page, with the Home Screen tags and the
-// Content-Security-Policy that allows its inline scripts.
+// serveApp serves an app's page, with the Home Screen tags, its inline
+// scripts moved into files (externalise) and its own
+// Content-Security-Policy.
 func serveApp(service *core.Service) http.Handler {
-	return serveBytes("text/html; charset=utf-8", noCache, true, service.Page)
+	return serveBytes("text/html; charset=utf-8", noCache, appDocumentCSP, func(ctx context.Context, slug string) ([]byte, error) {
+		page, err := service.Page(ctx, slug)
+		if err != nil {
+			return nil, err
+		}
+		return externalise(page).doc, nil
+	})
+}
+
+// scriptFileName matches the name of an externalised script's file: a hex
+// SHA-256, then .js.
+var scriptFileName = regexp.MustCompile(`^[0-9a-f]{64}\.js$`)
+
+// serveInlineScript serves one of the inline scripts moved out of an app's
+// page, by its file name, from the page as it is now: what serveApp sends
+// is worked out from the same bytes. It's 404 for a name that isn't one of
+// them. Until the store checks sharing (S3) it mustn't be kept by a cache,
+// so like the page it's no-cache.
+func serveInlineScript(service *core.Service) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		serveBytes("text/javascript; charset=utf-8", noCache, "", func(ctx context.Context, slug string) ([]byte, error) {
+			if !scriptFileName.MatchString(file) {
+				return nil, core.ErrNotFound
+			}
+			page, err := service.Page(ctx, slug)
+			if err != nil {
+				return nil, err
+			}
+			text, ok := externalise(page).files[file]
+			if !ok {
+				return nil, core.ErrNotFound
+			}
+			return []byte(text), nil
+		}).ServeHTTP(w, r)
+	})
 }
 
 // serveManifest serves an app's web manifest.
 func serveManifest(service *core.Service) http.Handler {
-	return serveBytes("application/manifest+json", noCache, false, service.Manifest)
+	return serveBytes("application/manifest+json", noCache, "", service.Manifest)
 }
 
 // serveIcon serves an app's size×size icon. It depends only on the slug, so
 // it can be kept for a week.
 func serveIcon(service *core.Service, size int) http.Handler {
-	return serveBytes("image/png", weekLong, false, func(ctx context.Context, slug string) ([]byte, error) {
+	return serveBytes("image/png", weekLong, "", func(ctx context.Context, slug string) ([]byte, error) {
 		return service.Icon(ctx, slug, size)
 	})
 }
 
 // serveBytes serves what get returns for the request's slug, as
 // contentType with cacheControl, or 404 when there's no app with the slug.
-// For an app's page, document, the Content-Security-Policy is the page's
-// own (appDocumentCSP), worked out from the bytes served. The other app
-// headers come from withAppHeaders.
-func serveBytes(contentType, cacheControl string, document bool, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
+// A csp other than "" replaces the Content-Security-Policy withAppHeaders
+// set, as the app's page does (appDocumentCSP); the other app headers come
+// from withAppHeaders.
+func serveBytes(contentType, cacheControl, csp string, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := get(r.Context(), r.PathValue("slug"))
 		if errors.Is(err, core.ErrNotFound) {
@@ -205,8 +246,8 @@ func serveBytes(contentType, cacheControl string, document bool, get func(ctx co
 		h := w.Header()
 		h.Set("Content-Type", contentType)
 		h.Set("Cache-Control", cacheControl)
-		if document {
-			h.Set("Content-Security-Policy", appDocumentCSP(body))
+		if csp != "" {
+			h.Set("Content-Security-Policy", csp)
 		}
 		w.Write(body)
 	})

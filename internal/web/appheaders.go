@@ -1,25 +1,13 @@
 package web
 
-import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
-	"net/http"
-	"slices"
-	"strings"
-	"unicode/utf8"
-
-	"golang.org/x/net/html"
-	"golang.org/x/net/html/atom"
-	"golang.org/x/text/encoding/unicode"
-)
+import "net/http"
 
 // appHeaderChecklist is the checklist of strict headers on every response
 // under /apps/: the app's page, its manifest and icons, the redirect to the
 // page and every 404 and error there (S6 of plans/family-security-layers.md;
 // docs/spike-findings.md, "App document headers"). withAppHeaders sets them
 // all; the app's page then swaps in its own Content-Security-Policy
-// (appDocumentCSP), with its inline scripts' hashes. Each rule, and why:
+// (appDocumentCSP). Each rule, and why:
 //
 //   - Content-Security-Policy: appLockedCSP: what isn't the page needs
 //     nothing at all, and nothing may frame it.
@@ -52,22 +40,24 @@ var appHeaderChecklist = []struct{ name, value string }{
 // but the app's page: it may load nothing and nothing may frame it.
 const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 
-// The app's page's Content-Security-Policy, around the hashes of its inline
-// scripts (docs/spike-findings.md, "App document headers"; ADR 0009). Its
-// own origin's scripts, styles, images, fonts and manifest, inline styles,
+// appDocumentCSP is the Content-Security-Policy of every app's page
+// (docs/spike-findings.md, "App document headers"; ADR 0030): its own
+// origin's scripts, styles, images, fonts and manifest, inline styles,
 // data: and blob: images, and requests to its own origin; nothing else: no
 // outside scripts or requests, no forms sent anywhere, no <base>, plugins
-// or frames, and no 'unsafe-inline', 'unsafe-eval' or 'unsafe-hashes' for
-// scripts (ADR 0009). manifest-src is for the Home Screen tags' manifest
-// link (core's injectHomeScreenTags); their apple-touch-icon is an image of
-// the app's own. frame-ancestors is 'none', with no report-uri, until the
-// wrapper and a report endpoint arrive (D16).
-const (
-	appCSPBeforeHashes = "default-src 'none'; script-src 'self'"
-	appCSPAfterHashes  = "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
-		"connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; " +
-		"frame-src 'none'; frame-ancestors 'none'"
-)
+// or frames. Scripts come only from the app's own origin: the store moves
+// the page's inline scripts into files there as it serves it
+// (inlinescripts.go), so there are no hash sources, which would let a
+// <script src> with a matching integrity load from anywhere, and no
+// 'unsafe-inline', 'unsafe-eval' or 'unsafe-hashes'. manifest-src is for
+// the Home Screen tags' manifest link (core's injectHomeScreenTags); their
+// apple-touch-icon is an image of the app's own. frame-ancestors is 'none',
+// with no report-uri, until the wrapper and a report endpoint arrive (D16).
+// Until each app has its own port (S5), 'self' is the store's origin, so
+// it still reaches /graphql (ADR 0013).
+const appDocumentCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
+	"form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'"
 
 // withAppHeaders returns next with appHeaderChecklist's headers on every
 // response. They're set before next runs, so they're on its errors and
@@ -80,71 +70,4 @@ func withAppHeaders(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// appDocumentCSP returns the Content-Security-Policy of an app's page, doc,
-// as the store serves it: its inline scripts are allowed by their hashes.
-func appDocumentCSP(doc []byte) string {
-	var b strings.Builder
-	b.WriteString(appCSPBeforeHashes)
-	for _, hash := range inlineScriptHashes(doc) {
-		b.WriteString(" '" + hash + "'")
-	}
-	b.WriteString(appCSPAfterHashes)
-	return b.String()
-}
-
-// inlineScriptHashes returns the CSP hash sources (sha256-<base64>) of the
-// inline scripts in doc, an HTML page served as UTF-8, each once, in the
-// order they first appear.
-//
-// It hashes what the browser hashes, a script's text after parsing:
-//
-//   - doc is decoded as the browser decodes UTF-8, each bad byte sequence
-//     becoming U+FFFD by the WHATWG rules (x/text's decoder);
-//   - the HTML parser (x/net/html's, as the browser's) turns CRLF and lone
-//     CR into LF and NUL into U+FFFD, and builds the tree the browser does:
-//     a <script> in <svg> is parsed as markup (its entities and CDATA
-//     decoded), and one in <noscript>, <title> or <textarea> is only text,
-//     as with scripting on.
-//   - a script's text is its own text children only, as the browser's
-//     "child text content": not the comments or elements an <svg> script
-//     can hold.
-//
-// Every <script> element without a src attribute counts, empty ones
-// included (the hash of ""), wherever it is: in a <template> it runs once
-// cloned into the page; one that never runs (a data block, one in <math>,
-// one cut off at the end of the file) adds a hash that does no harm, while
-// a missing hash would stop a script that should run. A <script src> is
-// left out: the browser ignores its text.
-func inlineScriptHashes(doc []byte) []string {
-	if !utf8.Valid(doc) {
-		// The UTF-8 decoder never fails: it replaces what it can't decode.
-		doc, _ = unicode.UTF8.NewDecoder().Bytes(doc)
-	}
-	// Parse fails only when reading fails, which a bytes.Reader never does.
-	root, _ := html.Parse(bytes.NewReader(doc))
-	var hashes []string
-	for n := range root.Descendants() {
-		if n.Type != html.ElementNode || n.DataAtom != atom.Script || hasAttr(n, "src") {
-			continue
-		}
-		var text strings.Builder
-		for c := range n.ChildNodes() {
-			if c.Type == html.TextNode {
-				text.WriteString(c.Data)
-			}
-		}
-		sum := sha256.Sum256([]byte(text.String()))
-		hash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
-		if !slices.Contains(hashes, hash) {
-			hashes = append(hashes, hash)
-		}
-	}
-	return hashes
-}
-
-// hasAttr reports whether n has an attribute called key, in no namespace.
-func hasAttr(n *html.Node, key string) bool {
-	return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Namespace == "" && a.Key == key })
 }

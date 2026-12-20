@@ -64,7 +64,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0006](0006-sqlite-through-modernc-sqlite.md) | SQLite through modernc.org/sqlite | 3 Dec 2026 | Accepted | BRAINSTORM "Libraries" section (Database row) |
 | [0007](0007-flag-the-leaks-the-csp-and-sandbox-cant-block.md) | Flag the leaks the CSP and sandbox can't block | 9 Dec 2026 | Accepted | BRAINSTORM row "Leaks the CSP and sandbox cannot block" |
 | [0008](0008-separate-wrapper-and-frame-origins.md) | Separate wrapper and frame origins per app (setup b) | 9 Dec 2026 | Accepted (its text still says `budget` / `budget-app` names; per-app origins are ports, 0025 and 0028) | BRAINSTORM rows "App frame setup" + "App frame sandbox tokens" |
-| [0009](0009-hash-based-script-src-for-inline-scripts.md) | Hash-based script-src for inline scripts | 9 Dec 2026 | Accepted | BRAINSTORM row "Inline scripts in apps" |
+| [0009](0009-hash-based-script-src-for-inline-scripts.md) | Hash-based script-src for inline scripts | 9 Dec 2026 | Superseded by [0030](0030-inline-scripts-are-served-as-same-origin-files.md) | BRAINSTORM row "Inline scripts in apps" |
 | [0010](0010-accept-tailnet-wide-cookies-with-mitigations.md) | Accept tailnet-wide cookies, with mitigations | 9 Dec 2026 | Superseded by [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | BRAINSTORM row "Cookies" |
 | [0011](0011-offline-cache-first-then-refresh.md) | Offline: cache first, then refresh | 9 Dec 2026 | Accepted | BRAINSTORM row "Offline caching" |
 | [0012](0012-one-binary-store-and-local-mcp-server-for-now.md) | One binary: the store and a local MCP server, on the Claude Code machine, for now | 13 Dec 2026 | Accepted (for now) | First plan D2 + D11; BRAINSTORM rows "Where the store runs", "How the assistant deploys" (its D11 part) |
@@ -84,6 +84,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023; will supersede 0013) | Family plan D15 |
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
+| [0030](0030-inline-scripts-are-served-as-same-origin-files.md) | Inline scripts are served as same-origin files | 20 Dec 2026 | Accepted (supersedes 0009) | Family plan D17, after the S6 security review |
 | [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
 
 Notes:

@@ -68,6 +68,8 @@ The bar was 90% of the sample working under the chosen setup and tokens. Each ap
 - It stops injected handlers: a recipe named `<img src=x onerror=…>` ran its handler in recipe-book-grok under `'unsafe-inline'`, and was blocked (with a `script-src-attr` report) under hashes.
 - Apps with `on*=` attributes or `javascript:` URLs would break. None in the sample; the build skill says to attach handlers in code. `'unsafe-hashes'` is not worth adding for them.
 
+Later (20 Dec 2026): hash sources turned out to let a `<script src>` to any address in when its `integrity` names a listed hash, so the store now moves inline scripts into same-origin files instead ([ADR 0030](adr/0030-inline-scripts-are-served-as-same-origin-files.md), superseding ADR 0009).
+
 #### Storage isolation
 
 Measured in Chromium, setup (b): the first app's frame and wrapper wrote a `localStorage` canary, a host-only cookie and a `Domain=spike.test` cookie; every other app's frame and wrapper reported what they could see.
@@ -235,7 +237,7 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 
 ## Rules for the implementation
 
-Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md)), cookies ([0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md), which superseded 0010), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin. The last set, [per-app ports](#per-app-ports), comes from the per-app names spike.
+Rules the store's packaging must follow that come from the packaging spike and aren't spelled out in the [architecture doc](architecture.md). The decisions behind them are ADRs: setup (b) and the tokens ([0008](adr/0008-separate-wrapper-and-frame-origins.md)), hash-based `script-src` ([0009](adr/0009-hash-based-script-src-for-inline-scripts.md), superseded by [0030](adr/0030-inline-scripts-are-served-as-same-origin-files.md): inline scripts as same-origin files), cookies ([0029](adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md), which superseded 0010), cache first then refresh ([0011](adr/0011-offline-cache-first-then-refresh.md)), and backup and restore ([0003](adr/0003-app-data-stays-in-browser-storage.md)). The spike served these headers word for word; `'self'` means the app's own origin. The last set, [per-app ports](#per-app-ports), comes from the per-app names spike.
 
 ### App document headers
 
@@ -251,6 +253,8 @@ Origin-Agent-Cluster: ?1
 - Hash each inline script after the HTML parser's newline normalisation (CRLF and lone CR become LF). All 15 fixtures have CRLF endings, so hashing the raw bytes would not match. Re-hash whenever the packager changes the document.
 - `'self'` stays in `script-src` for vendored libraries and for scripts the store injects. An injected script should be an external file; an inline one needs its own hash.
 - No `'unsafe-eval'` (nothing in the sample needed it) and no `'unsafe-hashes'`.
+
+Since [ADR 0030](adr/0030-inline-scripts-are-served-as-same-origin-files.md) the store sends no hash sources: it moves each inline script into a same-origin file, `__inline/<sha256>.js`, as it serves the page, and `script-src` is `'self'` only. The newline rule above still holds for the files' text. The spike's headers are kept above as it served them.
 
 ### Wrapper page headers
 
@@ -285,7 +289,7 @@ The wrapper's `frame-src` is what stops the frame navigating itself elsewhere (t
 
 ### Service workers
 
-- **Two workers.** The wrapper's (`/sw.js`, scope `/`) precaches the wrapper page, manifest, script, style and icons. The frame's, on the frame origin, is registered by an external script the store injects into the app document, and precaches the app document, that script and every vendored file. Without precache, a library loaded before the worker registered is missing offline until a later visit. The store generates both lists at upload.
+- **Two workers.** The wrapper's (`/sw.js`, scope `/`) precaches the wrapper page, manifest, script, style and icons. The frame's, on the frame origin, is registered by an external script the store injects into the app document, and precaches the app document, that script and every vendored file (and, since [ADR 0030](adr/0030-inline-scripts-are-served-as-same-origin-files.md), the document's `__inline/` script files). Without precache, a library loaded before the worker registered is missing offline until a later visit. The store generates both lists at upload.
 - **Cache first, then refresh** (decided, untested): vendored files and icons cache first (immutable: the version is in the path and SRI pins the bytes); documents open from the cache at once and refresh in the background. Never wait on the network before showing a cached document.
 - Look up the cache by exact URL, and keep precached URLs identical to the URLs pages request (an `ignoreSearch` lookup returns the first match).
 - Cache only complete good answers: 200-range, never 206.
@@ -312,7 +316,7 @@ Draft rules for the build skill and starter file, from the sample apps. Most cos
 3. Forms call `preventDefault` and have no `action`.
 4. `confirm`, `alert` and `print` are fine (`allow-modals` is granted). Keep a print button with `@media print` CSS.
 5. No pop-ups, `target=_blank`, top navigation or network APIs.
-6. Attach handlers in code, not `on*=` attributes, so the hash-based `script-src` works.
+6. Attach handlers in code, not `on*=` attributes, so the hash-based `script-src` works (now `script-src 'self'`, [ADR 0030](adr/0030-inline-scripts-are-served-as-same-origin-files.md), which blocks them just the same).
 7. Put user text in with `textContent`, not `innerHTML`.
 8. A short, plain `<title>`; it becomes the app's name.
 9. No manifest, service worker or icons; the store injects them. A `theme-color` meta is welcome.
