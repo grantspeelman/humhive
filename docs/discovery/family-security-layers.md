@@ -28,12 +28,12 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 ## Assumptions
 
 1. "Gman" (the admin) and "Sam" (a family member) are test personas; any tailnet login works: the scenarios read as one household, not every shape of tailnet (check with: owner).
-2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenario that uses the last is `@assumed` (check with: owner). The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
+2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenarios that use the last are `@assumed` (check with: owner). The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
 3. The admin can open and list every app, Just me ones included (the plan's S3 rule): confirmed by the owner on 19 Dec 2026 (see Answered questions).
 4. S6 (CSP) and S7 (cookies) get no godog scenarios: they are response headers and cookie handling, not business behaviour through the GraphQL API, so the plan proves them with unit and Playwright tests (check with: owner).
 5. The S5 scenarios leave the address shape open until Spike S4 decides: they can't name the address yet, and when S5 is built the two existing scenarios in `apps.feature` that use `/apps/<slug>/` addresses change too (check with: owner).
 6. `@pending` scenarios are skipped by godog (`Tags: "~@pending"`): a slice removes the tag from its scenarios when it builds them, so nothing pending runs until then (check with: owner).
-7. A tailnet caller WhoIs can't name (a failed lookup, or a tagged device with no login) is refused: the store fails closed rather than treating them as anyone (check with: owner).
+7. A tailnet caller WhoIs can't name (a failed lookup, or a tagged device with no login) is refused: the store fails closed rather than treating them as anyone, so they can't update or remove an app either (`who_is_calling.feature`, added in S2 review) (check with: owner).
 8. The feature files go over the guide of about five scenarios a file because each one covers a whole slice; splitting them would scatter a slice across files (check with: owner).
 
 ## Answered questions
@@ -64,3 +64,4 @@ The owner answered all four on 19 Dec 2026.
 - 20 Dec 2026: comments removed from the feature files: the owner quotes above `@heard` scenarios are gone, and each decision's source is recorded in the plan or this discovery doc.
 - 20 Dec 2026: PR review added an unshare scenario (taking an app back to Just me) and an owner check on the admin updating someone else's app.
 - 20 Dec 2026: `@heard` removed; untagged scenarios are the user's decisions, `@assumed` marks inferred ones.
+- 20 Dec 2026: S2 review added an `@assumed` outline: a caller the store can't identify can't update or remove an app (assumption 7).

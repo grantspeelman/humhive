@@ -54,7 +54,11 @@ func open(ctx context.Context, dsn string) (*Store, error) {
 	// driver is imported above, so it can't fail.
 	db, _ := sql.Open("sqlite", dsn)
 	// One connection: an in-memory database lives only as long as its
-	// connection, and SQLite takes one writer at a time anyway.
+	// connection, and SQLite takes one writer at a time anyway. Replace and
+	// Remove rely on it too: their owner check and change are race-free
+	// only because no other transaction can run between them. Don't raise
+	// this cap without making those transactions take the write lock first
+	// (BEGIN IMMEDIATE).
 	db.SetMaxOpenConns(1)
 	if err := migrate(ctx, db, migrations); err != nil {
 		db.Close()
@@ -198,7 +202,8 @@ func (s *Store) Remove(ctx context.Context, slug string, by core.Me) (core.App, 
 // mayChange reads, in tx, the owner of the app with the slug, and returns
 // core.ErrNotFound when there's no such app and core.ErrNotYours when by
 // may not change it (core.Me.MayChange decides). doing names the change,
-// for other errors.
+// for other errors. The check holds until tx ends only because the pool
+// has one connection (see open).
 func mayChange(ctx context.Context, tx *sql.Tx, slug string, by core.Me, doing string) error {
 	var owner core.Person
 	err := tx.QueryRowContext(ctx, `SELECT owner_login, owner_name FROM apps WHERE slug = ?`, slug).

@@ -345,8 +345,12 @@ func (s *store) addedBy(name, title string) error {
 }
 
 // isUnchanged checks that the app titled title is still listed under that
-// name and still opens as the page it was added with.
+// name and still opens as the page it was added with. It looks from the
+// store's own laptop, so it can check after a caller the store can't tell.
 func (s *store) isUnchanged(title string) error {
+	from, host := s.from, s.host
+	s.from, s.host = "", ""
+	defer func() { s.from, s.host = from, host }()
 	a, err := s.find(title)
 	if err != nil {
 		return err

@@ -336,8 +336,8 @@ func TestSomeoneElsesAppIsAToolError(t *testing.T) {
 	cs, res, text := updateApp1(t, store)
 
 	want := "that app isn't yours; only its owner or the admin can change it; tell the user the app with slug app-1 " +
-		"belongs to someone else, so only they or Humhive's admin can update it; nothing was changed, so don't retry; " +
-		"only if the user asks, deploy it without the slug, as a new app of their own"
+		"belongs to someone else, so only its owner or Humhive's admin can update it; nothing was changed, so don't retry; " +
+		"only if the user asks, deploy it without the slug, as a separate copy of their own (the original app stays as it is)"
 	if !res.IsError || text != want {
 		t.Errorf("deploy_app = %q (error %v), want %q as a tool error", text, res.IsError, want)
 	}
@@ -345,7 +345,7 @@ func TestSomeoneElsesAppIsAToolError(t *testing.T) {
 	res, text = call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
 
 	want = "that app isn't yours; only its owner or the admin can change it; tell the user the app with slug app-1 " +
-		"belongs to someone else, so only they or Humhive's admin can remove it; nothing was removed, so don't retry"
+		"belongs to someone else, so only its owner or Humhive's admin can remove it; nothing was removed, so don't retry"
 	if !res.IsError || text != want {
 		t.Errorf("remove_app = %q (error %v), want %q as a tool error", text, res.IsError, want)
 	}
