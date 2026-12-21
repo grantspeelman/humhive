@@ -42,7 +42,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 12. Step (b), showing the family member what they'll see while signing up, is page content with no business behaviour, so it gets a Playwright test in S8, not a godog scenario (check with: owner).
 13. Until someone joins, the walkthrough says the store is waiting for them, with a way to start over for a lost or expired link (unused invite links expire after 30 days): inferred, so that scenario is `@assumed` (check with: owner).
 14. The store can't know whom the owner expects, so it always names exactly who joined, with Tailscale's link to remove them if it wasn't who the owner expected (say, a leaked link was used by someone else): inferred, so that scenario is `@assumed` (check with: owner).
-15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app": S5 chose the wording, so that scenario in `apps.feature` is `@assumed` (check with: owner).
+15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app": S5 chose the wording, and the owner confirmed it on 21 Dec 2026 (see Answered questions), so that scenario in `apps.feature` is no longer `@assumed`.
 
 ## Answered questions
 
@@ -62,6 +62,10 @@ The owner decided these in a discussion about making it easier to let family in 
 3. Should the owner paste the invite link back into Humhive? **No.** One click to make the link in Tailscale's admin console, and the owner sends it themselves. Giving Humhive Tailscale API access to remove that click is for later.
 4. How does someone get in? **One step at a time, with the owner beside them**, guided by a "Let someone in" walkthrough: the invite link first, then signing up and installing Tailscale, then, once their device joins, the store page's QR code.
 5. A QR code per app, or the store page once? **The store page once**; it lists every Family app shared with them, including ones shared later.
+
+### 21 Dec 2026
+
+1. What should someone be told when the store has given out every app address? **Keep "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app".** The scenario that uses it in `apps.feature` is no longer `@assumed`.
 
 ## Later
 
@@ -89,3 +93,4 @@ The owner decided these in a discussion about making it easier to let family in 
 - 20 Dec 2026: S3 built the eight `sharing.feature` scenarios unchanged, and its "not shared with you" page wording is in assumption 2. S3 review added a scenario for an owner with no display name (shown by their login) and an `@assumed` one for a caller the store can't identify opening an app (assumption 7).
 - 21 Dec 2026: S5 built the `@s5` scenarios in `apps.feature` with ports as the addresses (assumption 5), and the two existing scenarios there moved to them; S5 added an `@assumed` scenario for a full port range, whose wording is assumption 15.
 - 21 Dec 2026: S5 review added four scenarios for old `/apps/<slug>/` links: to an app not shared with me, to an app the store doesn't have, before the store has joined the tailnet, and on the store's laptop; and reworded assumption 15 with a next step.
+- 21 Dec 2026: the owner confirmed the full-range wording (assumption 15); its `apps.feature` scenario is no longer `@assumed`.

@@ -71,7 +71,7 @@ Feature: Apps get their own address
     Then "Todo list" has the address "https://humhive.tail-test.ts.net:8401/"
     And opening "https://humhive.tail-test.ts.net:8400/" finds nothing
 
-  @assumed @s5
+  @s5
   Scenario: The store refuses a new app once every app address is given out
     Given every app address has been given to an app that's since been removed
     When I try to add an app titled "Todo list"
