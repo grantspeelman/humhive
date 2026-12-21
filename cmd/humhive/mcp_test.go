@@ -41,7 +41,7 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 	defer db.Close()
 	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
 		fake.NewTailnet(fake.TailnetDomain))
-	store := httptest.NewServer(web.NewHandler(service))
+	store := httptest.NewServer(web.Loopback(web.NewHandler(service)))
 	defer store.Close()
 
 	cmd := exec.Command(os.Args[0], "mcp")

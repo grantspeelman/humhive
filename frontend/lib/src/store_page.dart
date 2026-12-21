@@ -12,9 +12,9 @@ import '../graphql/apps.graphql.dart';
 
 /// Where the store page gets the apps from.
 abstract interface class AppsSource {
-  /// The `Apps` query's reply: every app in the store, oldest first, and the
-  /// store's node on the tailnet (its login link while it waits for the
-  /// owner's Tailscale login).
+  /// The `Apps` query's reply: who is looking at the page, every app in the
+  /// store, oldest first, and the store's node on the tailnet (its login link
+  /// while it waits for the owner's Tailscale login).
   Future<Query$Apps> apps();
 }
 
@@ -23,9 +23,10 @@ abstract interface class AppsSource {
 /// once the owner has logged in (D39).
 const joinPollInterval = Duration(seconds: 3);
 
-/// The one page: every app in the store with its link and a QR code of the
-/// link, so a phone can open it. While the store waits for the owner's
-/// Tailscale login, a banner at the top gives the login link.
+/// The one page: who you're signed in as, and every app in the store with its
+/// link and a QR code of the link, so a phone can open it. While the store
+/// waits for the owner's Tailscale login, a banner at the top gives the login
+/// link.
 class StorePage extends StatefulWidget {
   const StorePage({
     super.key,
@@ -103,6 +104,7 @@ class _StorePageState extends State<StorePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
+          if (!_failed && store != null) _SignedInAs(me: store.me),
           Expanded(child: _body(store)),
         ],
       ),
@@ -185,6 +187,32 @@ class _LoginBanner extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Who the store says is looking at the page: their Tailscale name, or,
+/// with no login (on the store's laptop before it has joined the tailnet),
+/// that they're the laptop's owner. Nobody has signed in then, so the page
+/// doesn't say they have.
+class _SignedInAs extends StatelessWidget {
+  const _SignedInAs({required this.me});
+
+  final Query$Apps$me me;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Text(
+        me.login == null
+            ? "You're the laptop's owner"
+            : 'Signed in as ${me.name}',
+        // A very long name mustn't squeeze the apps off the page.
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodyMedium,
       ),
     );
   }

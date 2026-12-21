@@ -246,12 +246,18 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 	assert.Equal(t, html, string(v[1]), "want the new file after the first")
 }
 
-func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
-	store := &fake.StoreAPI{NotJoined: true}
+// updateApp1 adds app-1 to store, then has deploy_app update it, and
+// returns the client session, the result and its text.
+func updateApp1(t *testing.T, store *fake.StoreAPI) (*mcp.ClientSession, *mcp.CallToolResult, string) {
+	t.Helper()
 	cs := connect(t, store)
 	store.Deploy(t.Context(), []byte("one"), "")
-
 	res, text := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>"), "slug": "app-1"})
+	return cs, res, text
+}
+
+func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
+	_, res, text := updateApp1(t, &fake.StoreAPI{NotJoined: true})
 
 	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
 		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://store.test:4747 " +
@@ -303,6 +309,27 @@ func TestRemoveApp(t *testing.T) {
 
 	assert.True(t, res.IsError, "remove_app again should be a tool error")
 	assert.Equal(t, "no app with that slug; call list_apps for the slugs of the apps in Humhive, then remove_app with the right one", text)
+}
+
+func TestSomeoneElsesAppIsAToolError(t *testing.T) {
+	store := &fake.StoreAPI{Theirs: []string{"app-1"}}
+
+	cs, res, text := updateApp1(t, store)
+
+	want := "that app isn't yours; only its owner or the admin can change it; tell the user the app with slug app-1 " +
+		"belongs to someone else, so only its owner or Humhive's admin can update it; nothing was changed, so don't retry; " +
+		"only if the user asks, deploy it without the slug, as a separate copy of their own (the original app stays as it is)"
+	assert.True(t, res.IsError, "deploy_app, want a tool error")
+	assert.Equal(t, want, text, "deploy_app")
+
+	res, text = call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	want = "that app isn't yours; only its owner or the admin can change it; tell the user the app with slug app-1 " +
+		"belongs to someone else, so only its owner or Humhive's admin can remove it; nothing was removed, so don't retry"
+	assert.True(t, res.IsError, "remove_app, want a tool error")
+	assert.Equal(t, want, text, "remove_app")
+	apps, _ := store.Apps(t.Context())
+	assert.Len(t, apps, 1, "apps, want app-1 still there")
 }
 
 func TestRemoveAppBeforeJoiningTheTailnet(t *testing.T) {

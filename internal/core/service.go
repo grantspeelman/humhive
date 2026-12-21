@@ -19,16 +19,22 @@ func NewService(store Store, clock Clock, ids IDs, tailnet Tailnet) *Service {
 	return &Service{store: store, clock: clock, ids: ids, tailnet: tailnet}
 }
 
-// Deploy adds a new app from its HTML. The name is the HTML's <title>
-// (ErrNoTitle without one) and the slug comes from the name, made unique
-// with a -2, -3, ... suffix. The HTML is stored as uploaded; Page adds the
-// Home Screen tags when it's served (D4).
+// Deploy adds a new app from its HTML, owned by the caller in ctx (a
+// caller on the laptop deploys as the admin); a caller the store can't tell
+// gets ErrUnidentified. The name is the HTML's <title> (ErrNoTitle without
+// one) and the slug comes from the name, made unique with a -2, -3, ...
+// suffix. The HTML is stored as uploaded; Page adds the Home Screen tags
+// when it's served (D4).
 func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
+	owner, err := s.owner(ctx)
+	if err != nil {
+		return App{}, err
+	}
 	name := title(doc)
 	if name == "" {
 		return App{}, ErrNoTitle
 	}
-	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now()}
+	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now(), Owner: owner}
 	base := slugify(name)
 	for n := 1; ; n++ {
 		app.Slug = candidate(base, n)
@@ -43,15 +49,24 @@ func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 }
 
 // Update replaces the HTML of the app with the slug, which keeps its slug,
-// its link and its place in the list (D12). Its name becomes the new HTML's
-// <title> (ErrNoTitle without one), and the version it replaces is kept for a
-// later restore (D30). An unknown slug is ErrNoAppToUpdate.
+// its link, its owner and its place in the list (D12). Only the app's owner
+// or the admin may update it (the family plan's D5); anyone else gets
+// ErrNotYours, and a caller the store can't tell ErrUnidentified. Its name
+// becomes the new HTML's <title> (ErrNoTitle without one), and the version
+// it replaces is kept for a later restore (D30). An unknown slug is
+// ErrNoAppToUpdate. The checks go in that order: who's calling, the title,
+// then the slug, then the owner, since an app that isn't there has no owner
+// to check.
 func (s *Service) Update(ctx context.Context, slug string, doc []byte) (App, error) {
+	by, err := s.Me(ctx)
+	if err != nil {
+		return App{}, err
+	}
 	name := title(doc)
 	if name == "" {
 		return App{}, ErrNoTitle
 	}
-	app, err := s.store.Replace(ctx, App{Slug: slug, Name: name, HTML: doc}, s.clock.Now())
+	app, err := s.store.Replace(ctx, App{Slug: slug, Name: name, HTML: doc}, s.clock.Now(), by)
 	if errors.Is(err, ErrNotFound) {
 		return App{}, ErrNoAppToUpdate
 	}
@@ -60,9 +75,15 @@ func (s *Service) Update(ctx context.Context, slug string, doc []byte) (App, err
 
 // Remove removes the app with the slug, and the versions kept of it (D32),
 // so it's gone from the list and its link no longer opens. It returns the
-// removed app, without its HTML, or ErrNotFound.
+// removed app, without its HTML. As with Update, only the app's owner or the
+// admin may remove it: a caller the store can't tell gets ErrUnidentified,
+// an unknown slug ErrNotFound, and anyone else ErrNotYours.
 func (s *Service) Remove(ctx context.Context, slug string) (App, error) {
-	return s.store.Remove(ctx, slug)
+	by, err := s.Me(ctx)
+	if err != nil {
+		return App{}, err
+	}
+	return s.store.Remove(ctx, slug, by)
 }
 
 // Apps lists every app, oldest first, without their HTML.

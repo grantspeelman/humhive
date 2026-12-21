@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/grantspeelman/humhive/internal/core"
 )
 
 // syncBuffer is a bytes.Buffer safe to write from Serve's goroutine while
@@ -31,6 +35,17 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// serveInBackground runs node.Serve, serving nothing and recording no
+// one, until the returned cancel; Serve's error comes on served.
+func serveInBackground(t *testing.T, node *LocalTailnet) (cancel context.CancelFunc, served chan error) {
+	ctx, cancel := context.WithCancel(t.Context())
+	served = make(chan error, 1)
+	go func() {
+		served <- node.Serve(ctx, http.NotFoundHandler(), func(context.Context, core.Person) error { return nil })
+	}()
+	return cancel, served
 }
 
 // noEnv is an empty environment.
@@ -58,10 +73,16 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	require.Empty(t, node.Domain(), "Domain() before serving")
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
+	var joinedAs sync.Map
+	joined := func(_ context.Context, p core.Person) error {
+		joinedAs.Store("owner", p)
+		return nil
+	}
 	go func() {
 		served <- node.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, "hello from "+r.Host)
-		}))
+			c, err := core.CallerOf(r.Context())
+			io.WriteString(w, "hello from "+r.Host+" to "+c.Login+" "+fmt.Sprint(err))
+		}), joined)
 	}()
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -88,7 +109,11 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	client.CloseIdleConnections()
-	assert.Equal(t, "hello from "+domain, string(body), "GET /, want the handler's reply")
+	// Every caller on it is Owner, the login it joined as.
+	assert.Equal(t, "hello from "+domain+" to gman@example.com <nil>", string(body), "GET /, want the handler's reply to Owner")
+	owner, _ := joinedAs.Load("owner")
+	assert.Equal(t, Owner, owner, "joined as")
+	assert.Equal(t, Owner, node.Owner())
 
 	cancel()
 	assert.ErrorIs(t, <-served, context.Canceled, "Serve")
@@ -118,9 +143,7 @@ func TestLocalTailnetNeedsALoginOnlyWithLoginEnvSetTo1(t *testing.T) {
 func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 	var out syncBuffer
 	node := NewLocalTailnet(&out, env("1"))
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+	cancel, served := serveInBackground(t, node)
 
 	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
 	link := node.LoginLink()
@@ -157,9 +180,7 @@ func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 
 func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
 	node := NewLocalTailnet(io.Discard, env("1"))
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- node.Serve(ctx, http.NotFoundHandler()) }()
+	cancel, served := serveInBackground(t, node)
 	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
 
 	cancel()
@@ -167,4 +188,15 @@ func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
 	assert.ErrorIs(t, <-served, context.Canceled, "Serve")
 	assert.Empty(t, node.LoginLink(), "LoginLink() after Serve")
 	assert.Empty(t, node.Domain(), "Domain() after Serve")
+}
+
+// It records who joined before it serves; when that fails, it doesn't.
+func TestLocalTailnetFailsWhenItCantRecordWhoJoined(t *testing.T) {
+	boom := errors.New("boom")
+	node := NewLocalTailnet(io.Discard, noEnv)
+
+	err := node.Serve(t.Context(), http.NotFoundHandler(), func(context.Context, core.Person) error { return boom })
+
+	assert.EqualError(t, err, "record who joined the store: boom", "Serve")
+	assert.Empty(t, node.Domain(), "Domain(), want not joined")
 }

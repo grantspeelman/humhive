@@ -3,13 +3,18 @@ package fake_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
@@ -151,15 +156,109 @@ func TestTailnetJoins(t *testing.T) {
 func TestTailnetServeWaitsForItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	called := false
 
-	assert.Same(t, context.Canceled, fake.NewTailnet("").Serve(ctx, nil))
+	err := fake.NewTailnet("").Serve(ctx, nil, func(context.Context, core.Person) error {
+		called = true
+		return nil
+	})
+
+	assert.Same(t, context.Canceled, err)
+	assert.False(t, called, "joined called, want no join to report")
+}
+
+func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	tailnet.JoinAs(fake.TailnetDomain, gman)
+	ctx, cancel := context.WithCancel(t.Context())
+	var got core.Person
+
+	err := tailnet.Serve(ctx, nil, func(_ context.Context, p core.Person) error {
+		got = p
+		cancel()
+		return nil
+	})
+
+	assert.Same(t, context.Canceled, err)
+	assert.Equal(t, gman, got, "joined as")
+}
+
+func TestTailnetServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
+	boom := errors.New("boom")
+
+	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, func(context.Context, core.Person) error { return boom })
+
+	require.ErrorIs(t, err, boom)
+	assert.True(t, strings.HasPrefix(err.Error(), "record who joined the store: "), "got %q", err)
 }
 
 func TestTailnetServeFailsWithErr(t *testing.T) {
 	boom := errors.New("boom")
 	tailnet := &fake.Tailnet{Err: boom}
 
-	assert.Same(t, boom, tailnet.Serve(t.Context(), nil))
+	assert.Same(t, boom, tailnet.Serve(t.Context(), nil, nil))
+}
+
+var (
+	gman = core.Person{Login: "gman@example.com", Name: "Gman"}
+	sam  = core.Person{Login: "sam@example.com", Name: "Sam"}
+)
+
+func TestTailnetOwner(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	assert.Zero(t, tailnet.Owner(), "Owner() before joining")
+
+	tailnet.JoinAs(fake.TailnetDomain, gman)
+	assert.Equal(t, gman, tailnet.Owner(), "Owner() after JoinAs")
+	assert.Equal(t, fake.TailnetDomain, tailnet.Domain(), "Domain() after JoinAs")
+	tailnet.Join("other.ts.net")
+	assert.Equal(t, gman, tailnet.Owner(), "Owner() after Join")
+
+	tailnet.Tag()
+	assert.Zero(t, tailnet.Owner(), "Owner() once tagged")
+}
+
+func TestTailnetWhoIs(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	tailnet.AddPeer("100.64.0.2", sam)
+	tailnet.AddPeer("100.64.0.9", core.Person{})
+
+	tests := []struct {
+		addr string
+		want core.Person
+		ok   bool
+	}{
+		{"100.64.0.2:41234", sam, true},
+		{"100.64.0.2", sam, true},
+		{"100.64.0.9:41234", core.Person{}, false}, // a tagged device
+		{"100.64.0.3:41234", core.Person{}, false}, // no one there
+		{"127.0.0.1:41234", core.Person{}, false},  // looking local makes no one
+	}
+	for _, tt := range tests {
+		got, ok := tailnet.WhoIs(tt.addr)
+		assert.Equal(t, tt.want, got, "WhoIs(%q)", tt.addr)
+		assert.Equal(t, tt.ok, ok, "WhoIs(%q) ok", tt.addr)
+	}
+}
+
+func TestTailnetIdentifyGivesEachRequestItsCaller(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	tailnet.AddPeer("100.64.0.2", sam)
+	h := tailnet.Identify(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := core.CallerOf(r.Context())
+		fmt.Fprintf(w, "%+v %v", c, err)
+	}))
+	ask := func(remoteAddr, host string) string {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = remoteAddr
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+
+	assert.Equal(t, "{Person:{Login:sam@example.com Name:Sam} Loopback:false} <nil>", ask("100.64.0.2:41234", "localhost"), "Sam naming localhost")
+	assert.Equal(t, "{Person:{Login: Name:} Loopback:false} the store can't tell who you are", ask("127.0.0.1:41234", "localhost"), "an unknown caller from 127.0.0.1")
 }
 
 func TestCommandsRecordAndAnswer(t *testing.T) {
@@ -181,4 +280,21 @@ func TestCommandsRecordAndAnswer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, out, "Run(unscripted)")
 	assert.Equal(t, []string{"claude mcp remove humhive", "systemctl --user daemon-reload"}, commands.Ran())
+}
+
+func TestStoreAPIRefusesSomeoneElsesApp(t *testing.T) {
+	store := fake.StoreAPI{Theirs: []string{"app-1"}}
+	_, err := store.Deploy(t.Context(), []byte("one"), "")
+	require.NoError(t, err)
+
+	_, deployErr := store.Deploy(t.Context(), []byte("one again"), "app-1")
+	_, removeErr := store.Remove(t.Context(), "app-1")
+
+	assert.Same(t, mcpserver.ErrNotYours, deployErr, "Deploy of someone else's app")
+	assert.Same(t, mcpserver.ErrNotYours, removeErr, "Remove of someone else's app")
+	assert.Len(t, store.Versions("app-1"), 1, "Versions(app-1), want only the first")
+	assert.Len(t, store.Deployed, 1, "Deployed, want only the first")
+	// An unknown slug is still not found.
+	_, err = store.Remove(t.Context(), "nope")
+	assert.Same(t, mcpserver.ErrNoSuchApp, err, "Remove(nope)")
 }

@@ -17,8 +17,9 @@ import (
 // app's slug and name (the fake reads no <title>) and its earlier versions,
 // like the real store (D30). An unknown slug is mcpserver.ErrNoAppToUpdate
 // for an update and mcpserver.ErrNoSuchApp for a removal, as the Store port
-// asks. While Err is set, every call fails with it. The zero value is an
-// empty store that has joined the tailnet.
+// asks, and an app whose slug is in Theirs (someone else's) is
+// mcpserver.ErrNotYours for both. While Err is set, every call fails with
+// it. The zero value is an empty store that has joined the tailnet.
 type StoreAPI struct {
 	mu sync.Mutex
 	// Err, when set, is what every call returns.
@@ -26,6 +27,9 @@ type StoreAPI struct {
 	// NotJoined, when set, makes the store one that hasn't joined the
 	// tailnet yet, so its apps have no link.
 	NotJoined bool
+	// Theirs holds the slugs of apps that belong to someone else, which
+	// can't be updated or removed.
+	Theirs []string
 	// Deployed holds each deployed HTML file, updates included, in order.
 	Deployed [][]byte
 	apps     []storedApp
@@ -51,6 +55,9 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte, slug string) (mcpserve
 		i := s.find(slug)
 		if i < 0 {
 			return mcpserver.App{}, mcpserver.ErrNoAppToUpdate
+		}
+		if slices.Contains(s.Theirs, slug) {
+			return mcpserver.App{}, mcpserver.ErrNotYours
 		}
 		s.Deployed = append(s.Deployed, html)
 		s.apps[i].versions = append(s.apps[i].versions, html)
@@ -93,6 +100,9 @@ func (s *StoreAPI) Remove(_ context.Context, slug string) (mcpserver.App, error)
 	i := s.find(slug)
 	if i < 0 {
 		return mcpserver.App{}, mcpserver.ErrNoSuchApp
+	}
+	if slices.Contains(s.Theirs, slug) {
+		return mcpserver.App{}, mcpserver.ErrNotYours
 	}
 	app := s.apps[i].app
 	s.apps = slices.Delete(s.apps, i, i+1)

@@ -8,7 +8,9 @@ How Humhive is built and where it runs. Today is what the running skeleton does;
 
 The first build is a running skeleton, planned and tracked in [the first workflow plan](../plans/first-workflow-skeleton.md). In Claude Code on a Linux laptop, a user asks Claude to build an app and put it on their phone. Claude builds it and deploys it through Humhive's local MCP server, and the app opens on the laptop and on the iPhone over the tailnet. Claude can also update it and remove it. It is built on the full code design (see [Code design](code-design.md)), so later slices widen it rather than replace it.
 
-It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and caller identity and sharing (Tailscale WhoIs). These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see the [threat model](threat-model.md#threats-and-mitigations)). Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
+It deliberately leaves out the security layers: the CSP, the sandboxed frame and wrapper, per-app origins, the dependency allowlist and vendoring, the upload checks, and sharing. These are still the plan and come in later slices; nothing in the skeleton should make them harder to add. Until then, every app shares one origin, so apps can read each other's saved data and any app's script can call the store's API (see the [threat model](threat-model.md#threats-and-mitigations)). Caller identity has started (the [family plan's](../plans/family-security-layers.md) S1): the store knows who each caller is, through Tailscale WhoIs on the tailnet, and counts its own laptop's callers as the admin, but anyone it can tell may still change any app. Offline, drag and drop, the desktop and tray app, and other assistants and platforms also come later.
+
+The store migrates its SQLite schema with goose, through migrations built into the binary and run when it opens its database ([ADR 0026](adr/0026-schema-migrations-with-goose.md)).
 
 Where the sections below describe something the skeleton does not do yet, they say so.
 
@@ -197,4 +199,4 @@ Most of the work is the same on both platforms; Windows adds work in installatio
 
 ## Not written yet
 
-The other arc42 sections (quality goals, constraints, glossary) are not written yet. The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under the [threat model](threat-model.md), and the decisions in the [ADR index](adr/README.md).
+The other arc42 sections (constraints, glossary) are not written yet. In place of arc42's quality requirements (§10) and its quality tree, quality requirements live as godog scenarios in `quality/`, each tagged with its ISO 25010 quality ([ADR 0030](adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)); that suite is planned (see the [ROADMAP](../ROADMAP.md)). The building blocks and cross-cutting concepts are under [Code design](code-design.md), the security design under the [threat model](threat-model.md), and the decisions in the [ADR index](adr/README.md).

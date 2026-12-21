@@ -128,16 +128,17 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	node := newTailnet(tsState, stderr)
 	service := core.NewService(store, system.Clock{}, system.IDs{}, node)
 	fmt.Fprintf(stderr, "humhive: serving on http://localhost:%s (apps stored in %s)\n", port, db)
-	return run(ctx, ln, web.NewHandler(service), node, stderr)
+	return run(ctx, ln, web.NewHandler(service), node, service.Joined, stderr)
 }
 
 // tailnetNode is the store's node on the tailnet: the core's Tailnet port,
 // and what serves the store there. The real one is internal/tailnet.
 type tailnetNode interface {
 	core.Tailnet
-	// Serve serves handler on the tailnet until ctx ends. It always returns
-	// an error.
-	Serve(ctx context.Context, handler http.Handler) error
+	// Serve serves handler on the tailnet until ctx ends, setting each
+	// request's caller from WhoIs, and reports who the node joined as to
+	// joined each time it comes up. It always returns an error.
+	Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error
 }
 
 // newTailnet returns the store's node, with its Tailscale state in dir,
@@ -224,12 +225,15 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 
 // run serves handler on ln, and on the tailnet through node, until ctx is
 // cancelled or either fails, then shuts both down. The local listener serves
-// at once; joining the tailnet (which waits for the owner's Tailscale login
-// the first time) goes on in the background.
-func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailnetNode, stderr io.Writer) int {
+// at once, with every caller there counted as whoever is on the laptop
+// (web.Loopback); joining the tailnet (which waits for the owner's
+// Tailscale login the first time) goes on in the background, and the node
+// reports who it joined as to joined.
+func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailnetNode,
+	joined func(context.Context, core.Person) error, stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(stderr, "humhive serve: ", 0)}
+	srv := &http.Server{Handler: web.Loopback(handler), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(stderr, "humhive serve: ", 0)}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	// failed gets the node's error only when it stopped on its own, not
@@ -238,7 +242,7 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailne
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if err := node.Serve(ctx, handler); ctx.Err() == nil {
+		if err := node.Serve(ctx, handler, joined); ctx.Err() == nil {
 			failed <- err
 		}
 	}()
@@ -264,9 +268,9 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailne
 
 // loopbackOnly refuses a listen address other than localhost, 127.0.0.1 or
 // ::1: this machine's loopback, at the addresses the Host check accepts. The
-// store trusts every caller as its owner, so it mustn't be reachable from
-// the network; the tailnet has its own listener (internal/tailnet), and only
-// the owner's tailnet reaches it.
+// store counts every caller on this listener as the admin (ADR 0024), so it
+// mustn't be reachable from the network; the tailnet has its own listener
+// (internal/tailnet), where WhoIs says who each caller is.
 func loopbackOnly(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -277,7 +281,7 @@ func loopbackOnly(addr string) error {
 		return nil
 	}
 	return fmt.Errorf("--listen %q: the store only listens on this machine (localhost, 127.0.0.1 or [::1]), "+
-		"as it lets every caller deploy apps", addr)
+		"as everyone who reaches it counts as the store's admin", addr)
 }
 
 // xdgDir is the store's directory of a kind (data or state), per the XDG

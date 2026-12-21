@@ -24,13 +24,24 @@ resolver:
   package: gql
   filename_template: "{name}.resolvers.go"
 
-# The domain's own App type, so there's no copy to keep in step. Its link
-# depends on the store's name on the tailnet, so a resolver asks the core.
+# The domain's own App, Me and Person types, so there's no copy to keep in
+# step. An app's link depends on the store's name on the tailnet, so a
+# resolver asks the core; its owner is null until it has one.
 models:
   App:
     model: github.com/grantspeelman/humhive/internal/core.App
     fields:
       link:
         resolver: true
+      owner:
+        resolver: true
+  # Me's login is null rather than "" when there's none.
+  Me:
+    model: github.com/grantspeelman/humhive/internal/core.Me
+    fields:
+      login:
+        resolver: true
+  Person:
+    model: github.com/grantspeelman/humhive/internal/core.Person
   Upload:
     model: github.com/99designs/gqlgen/graphql.Upload

@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,22 +119,20 @@ func TestClosedStoreErrors(t *testing.T) {
 	assert.Error(t, store.Add(t.Context(), todo("id-1", "todo")), "Add() on a closed store")
 	_, err := store.List(t.Context())
 	assert.Error(t, err, "List() on a closed store")
-	_, err = store.Replace(t.Context(), todo("id-1", "todo"), when)
+	_, err = store.Replace(t.Context(), todo("id-1", "todo"), when, admin)
 	assert.Error(t, err, "Replace() on a closed store")
+	assert.NotErrorIs(t, err, core.ErrNotFound)
+	_, err = store.Remove(t.Context(), "todo", admin)
+	assert.Error(t, err, "Remove() on a closed store")
 	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
-	store, err := Open(t.Context(), path)
-	require.NoError(t, err)
+	store := opened(t, path)
 	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
-	require.NoError(t, store.Close())
 
-	again, err := Open(t.Context(), path)
-	require.NoError(t, err)
-	defer again.Close()
-	_, err = again.Get(t.Context(), "todo")
+	_, err := reopened(t, store, path).Get(t.Context(), "todo")
 	assert.NoError(t, err, "Get() after reopening")
 }
 
@@ -185,9 +182,9 @@ func TestReplaceKeepsTheOldVersion(t *testing.T) {
 	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
 	first, second := when.Add(time.Hour), when.Add(2*time.Hour)
 
-	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first)
+	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first, admin)
 	require.NoError(t, err)
-	_, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second)
+	_, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Chores", HTML: []byte("<title>Chores</title>")}, second, admin)
 	require.NoError(t, err)
 
 	// The app keeps its ID, slug and creation time.
@@ -210,7 +207,7 @@ func TestReplaceKeepsTheOldVersion(t *testing.T) {
 func TestReplaceUnknownSlugIsNotFound(t *testing.T) {
 	store := memory(t)
 
-	_, err := store.Replace(t.Context(), todo("", "nope"), when)
+	_, err := store.Replace(t.Context(), todo("", "nope"), when, admin)
 
 	assert.ErrorIs(t, err, core.ErrNotFound)
 	apps, _ := store.List(t.Context())
@@ -229,12 +226,9 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := memory(t)
-			require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
-			_, err := store.db.ExecContext(t.Context(), tt.sql)
-			require.NoError(t, err)
+			store := withTodoAnd(t, tt.sql)
 
-			_, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+			_, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin)
 
 			assert.Error(t, err)
 			assert.NotErrorIs(t, err, core.ErrNotFound)
@@ -250,13 +244,8 @@ func TestReplaceChangesNothingWhenItFails(t *testing.T) {
 
 // A database made before S7 has only the apps table; opening it adds the
 // versions table and its trigger, so updates and removals work on its apps.
-// There's no schema version (user_version) or migration step yet: a later
-// change to an existing table will need one (D30).
 func TestOpenUpgradesADatabaseFromBeforeVersions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "humhive.db")
-	old, err := sql.Open("sqlite", path)
-	require.NoError(t, err)
-	_, err = old.ExecContext(t.Context(), `
+	store, err := Open(t.Context(), oldDatabase(t, `
 CREATE TABLE apps (
 	id         TEXT PRIMARY KEY,
 	slug       TEXT NOT NULL UNIQUE,
@@ -264,20 +253,17 @@ CREATE TABLE apps (
 	html       BLOB NOT NULL,
 	created_at INTEGER NOT NULL -- Unix nanoseconds
 );
-INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`)
-	require.NoError(t, err)
-	require.NoError(t, old.Close())
-	store, err := Open(t.Context(), path)
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Todo', '<title>Todo</title>', 0)`))
 	require.NoError(t, err)
 	defer store.Close()
 
-	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when)
+	updated, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin)
 	require.NoError(t, err)
 	require.Equal(t, "id-1", updated.ID)
 	require.Equal(t, "Tasks", updated.Name)
 	assert.Equal(t, []string{"Todo <title>Todo</title> 2026-12-13T09:00:00Z"}, versions(t, store, "id-1"),
 		"versions after Replace()")
-	_, err = store.Remove(t.Context(), "todo")
+	_, err = store.Remove(t.Context(), "todo", admin)
 	require.NoError(t, err)
 	assert.Empty(t, versions(t, store, "id-1"), "versions after Remove()")
 }
@@ -286,11 +272,11 @@ func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), todo("id-2", "other")} {
 		require.NoError(t, store.Add(t.Context(), app))
-		_, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when)
+		_, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when, admin)
 		require.NoError(t, err)
 	}
 
-	got, err := store.Remove(t.Context(), "todo")
+	got, err := store.Remove(t.Context(), "todo", admin)
 
 	assert.NoError(t, err)
 	assert.Equal(t, "id-1", got.ID)
@@ -310,20 +296,195 @@ func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 }
 
 func TestRemoveUnknownSlugIsNotFound(t *testing.T) {
-	_, err := memory(t).Remove(t.Context(), "nope")
+	_, err := memory(t).Remove(t.Context(), "nope", admin)
 
 	assert.ErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestRemoveReportsOtherErrors(t *testing.T) {
-	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
-	_, err := store.db.ExecContext(t.Context(),
-		`CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`)
-	require.NoError(t, err)
+	store := withTodoAnd(t, `CREATE TRIGGER no_deletes BEFORE DELETE ON apps BEGIN SELECT RAISE(ABORT, 'no deletes'); END`)
 
-	_, err = store.Remove(t.Context(), "todo")
+	_, err := store.Remove(t.Context(), "todo", admin)
 
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, core.ErrNotFound)
+}
+
+var (
+	gman = core.Person{Login: "gman@example.com", Name: "Gman"}
+	sam  = core.Person{Login: "sam@example.com", Name: "Sam"}
+	// admin may change any app; asSam and asGman only their own.
+	admin  = core.Me{Person: gman, Admin: true}
+	asSam  = core.Me{Person: sam}
+	asGman = core.Me{Person: gman}
+)
+
+func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+	store := memory(t)
+	for _, app := range []core.App{owned("id-1", "todo", sam), todo("id-2", "nobodys")} {
+		require.NoError(t, store.Add(t.Context(), app))
+	}
+	tasks := core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}
+
+	// Someone else changes nothing, and nor does a caller without a login
+	// on an app without an owner: an empty login matches no one.
+	for _, tt := range []struct {
+		slug string
+		by   core.Me
+	}{{"todo", asGman}, {"nobodys", core.Me{Person: core.Person{Name: "Tagged"}}}} {
+		_, err := store.Replace(t.Context(), core.App{Slug: tt.slug, Name: "Tasks", HTML: tasks.HTML}, when, tt.by)
+		assert.ErrorIs(t, err, core.ErrNotYours, "Replace(%s) by %+v", tt.slug, tt.by)
+		_, err = store.Remove(t.Context(), tt.slug, tt.by)
+		assert.ErrorIs(t, err, core.ErrNotYours, "Remove(%s) by %+v", tt.slug, tt.by)
+	}
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	if assert.Len(t, apps, 2, "List(), want both apps unchanged") {
+		assert.Equal(t, "Todo", apps[0].Name)
+		assert.Equal(t, "Todo", apps[1].Name)
+	}
+	assert.Empty(t, versions(t, store, "id-1"), "versions, want none kept")
+	// An unknown slug is ErrNotFound for anyone: there's no owner to check.
+	_, err = store.Remove(t.Context(), "nope", asGman)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Remove(nope) by Gman")
+
+	// The owner changes their own app, which stays theirs.
+	got, err := store.Replace(t.Context(), tasks, when, asSam)
+	require.NoError(t, err, "Replace() by Sam")
+	assert.Equal(t, "Tasks", got.Name, "Replace() by Sam")
+	assert.Equal(t, sam, got.Owner, "Replace() by Sam, want it still Sam's")
+	got, err = store.Remove(t.Context(), "todo", asSam)
+	require.NoError(t, err, "Remove() by Sam")
+	assert.Equal(t, sam, got.Owner, "Remove() by Sam")
+	// The admin changes an app without an owner.
+	got, err = store.Remove(t.Context(), "nobodys", admin)
+	require.NoError(t, err, "Remove(nobodys) by the admin")
+	assert.Equal(t, "nobodys", got.Slug, "Remove(nobodys) by the admin")
+}
+
+func TestReplaceAndRemoveReportAnOwnerTheyCantRead(t *testing.T) {
+	store := withTodoAnd(t, `ALTER TABLE apps DROP COLUMN owner_name`)
+
+	_, err := store.Replace(t.Context(), todo("", "todo"), when, admin)
+	assert.Error(t, err, "Replace()")
+	assert.NotErrorIs(t, err, core.ErrNotFound, "Replace()")
+	_, err = store.Remove(t.Context(), "todo", admin)
+	assert.Error(t, err, "Remove()")
+	assert.NotErrorIs(t, err, core.ErrNotFound, "Remove()")
+	var n int
+	require.NoError(t, store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM apps`).Scan(&n))
+	assert.Equal(t, 1, n, "apps, want the app still there")
+}
+
+// owned is todo owned by p.
+func owned(id, slug string, p core.Person) core.App {
+	app := todo(id, slug)
+	app.Owner = p
+	return app
+}
+
+func TestAppsKeepTheirOwner(t *testing.T) {
+	store := memory(t)
+	require.NoError(t, store.Add(t.Context(), owned("id-1", "todo", sam)))
+
+	got, err := store.Get(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Equal(t, sam, got.Owner, "Get()")
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	if assert.Len(t, apps, 1) {
+		assert.Equal(t, sam, apps[0].Owner, "List()")
+	}
+	// An update keeps the owner, whoever's name is on the new version.
+	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when, admin)
+	require.NoError(t, err)
+	assert.Equal(t, sam, updated.Owner, "Replace()")
+	removed, err := store.Remove(t.Context(), "todo", admin)
+	require.NoError(t, err)
+	assert.Equal(t, sam, removed.Owner, "Remove()")
+}
+
+func TestNoAdminUntilOneIsRecorded(t *testing.T) {
+	store := memory(t)
+
+	got, err := store.Admin(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, got, "Admin()")
+	// No one to record: a tagged node joined.
+	got, err = store.RecordAdmin(t.Context(), core.Person{})
+	require.NoError(t, err)
+	assert.Zero(t, got, "RecordAdmin(no one)")
+	got, err = store.Admin(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, got, "Admin() after RecordAdmin(no one)")
+}
+
+func TestTheFirstAdminStays(t *testing.T) {
+	store := memory(t)
+
+	got, err := store.RecordAdmin(t.Context(), gman)
+	require.NoError(t, err)
+	assert.Equal(t, gman, got, "RecordAdmin(Gman)")
+	for _, p := range []core.Person{sam, {}} {
+		got, err := store.RecordAdmin(t.Context(), p)
+		require.NoError(t, err)
+		assert.Equal(t, gman, got, "RecordAdmin(%+v), want Gman still", p)
+	}
+	got, err = store.Admin(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, gman, got, "Admin()")
+}
+
+func TestRecordAdminGivesAppsWithoutAnOwnerToTheAdmin(t *testing.T) {
+	store := memory(t)
+	for _, app := range []core.App{todo("id-1", "todo"), owned("id-2", "notes", sam)} {
+		require.NoError(t, store.Add(t.Context(), app))
+	}
+	// No admin yet: the app without an owner stays so.
+	_, err := store.RecordAdmin(t.Context(), core.Person{})
+	require.NoError(t, err)
+	app, _ := store.Get(t.Context(), "todo")
+	assert.Zero(t, app.Owner, "todo's owner before there's an admin")
+
+	_, err = store.RecordAdmin(t.Context(), gman)
+	require.NoError(t, err)
+
+	owners := map[string]core.Person{}
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	for _, app := range apps {
+		owners[app.Slug] = app.Owner
+	}
+	assert.Equal(t, map[string]core.Person{"todo": gman, "notes": sam}, owners,
+		"owners, want todo to go to Gman and notes to stay Sam's")
+}
+
+func TestAdminReportsErrors(t *testing.T) {
+	store := memory(t)
+	_, err := store.db.ExecContext(t.Context(), `DROP TABLE admin`)
+	require.NoError(t, err)
+
+	_, err = store.Admin(t.Context())
+	assert.Error(t, err, "Admin() without its table")
+	_, err = store.RecordAdmin(t.Context(), gman)
+	assert.Error(t, err, "RecordAdmin() without the admin table")
+}
+
+func TestRecordAdminReportsAFailedHandOver(t *testing.T) {
+	store := withTodoAnd(t, `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`)
+
+	_, err := store.RecordAdmin(t.Context(), gman)
+
+	assert.Error(t, err, "RecordAdmin() that can't give apps to the admin")
+}
+
+// withTodoAnd is a store in memory with a todo app, then the SQL run on it
+// (to make a later write fail, say).
+func withTodoAnd(t *testing.T, statements string) *Store {
+	t.Helper()
+	store := memory(t)
+	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	_, err := store.db.ExecContext(t.Context(), statements)
+	require.NoError(t, err)
+	return store
 }

@@ -42,10 +42,17 @@ type response struct {
 	} `json:"errors"`
 }
 
+// do sends r as someone on the store's laptop, who is the admin.
 func do(t *testing.T, h http.Handler, r *http.Request) response {
 	t.Helper()
+	return doAs(t, h, r, core.Caller{Loopback: true})
+}
+
+// doAs sends r as the caller.
+func doAs(t *testing.T, h http.Handler, r *http.Request, c core.Caller) response {
+	t.Helper()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	h.ServeHTTP(w, r.WithContext(core.WithCaller(r.Context(), c)))
 	var resp response
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), "response %d %q isn't JSON", w.Code, w.Body)
 	return resp
@@ -217,3 +224,76 @@ func TestDeployAppReportsAnUnreadableUpload(t *testing.T) {
 }
 
 var _ io.ReadSeeker = failingReader{}
+
+func TestMe(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	ask := func(c core.Caller) string {
+		t.Helper()
+		resp := doAs(t, h, query(`{ me { login name admin } }`), c)
+		require.Empty(t, resp.Errors)
+		return string(resp.Data)
+	}
+	gman := core.Person{Login: "gman@example.com", Name: "Gman"}
+
+	// Before the store has joined, the laptop's caller has no login.
+	assert.Equal(t, `{"me":{"login":null,"name":"the laptop's owner","admin":true}}`, ask(core.Caller{Loopback: true}),
+		"on the laptop before the join")
+	require.NoError(t, service.Joined(t.Context(), gman))
+	assert.Equal(t, `{"me":{"login":"gman@example.com","name":"Gman","admin":true}}`, ask(core.Caller{Loopback: true}),
+		"on the laptop")
+	assert.Equal(t, `{"me":{"login":"sam@example.com","name":"Sam","admin":false}}`,
+		ask(core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}), "Sam")
+}
+
+func TestMeTellsACallerItCantTellNothing(t *testing.T) {
+	h := NewHandler(newService(t))
+
+	resp := doAs(t, h, query(`{ me { name admin } }`), core.Caller{})
+
+	assert.Equal(t, "null", string(resp.Data), "me, want only the error")
+	require.Len(t, resp.Errors, 1)
+	assert.Equal(t, "the store can't tell who you are", resp.Errors[0].Message)
+}
+
+func TestAppsShowTheirOwner(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	// Added on the laptop before the store joined: no owner yet.
+	do(t, h, upload(t, "<title>Todo list</title>"))
+	resp := do(t, h, query(`{ apps { owner { name } } }`))
+	assert.Equal(t, `{"apps":[{"owner":null}]}`, string(resp.Data), "apps before the join, want no owner: errors %+v", resp.Errors)
+
+	require.NoError(t, service.Joined(t.Context(), core.Person{Login: "gman@example.com", Name: "Gman"}))
+	doAs(t, h, upload(t, "<title>Chores</title>"), core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}})
+
+	resp = do(t, h, query(`{ apps { name owner { login name } } }`))
+	want := `{"apps":[{"name":"Todo list","owner":{"login":"gman@example.com","name":"Gman"}},` +
+		`{"name":"Chores","owner":{"login":"sam@example.com","name":"Sam"}}]}`
+	assert.Equal(t, want, string(resp.Data), "apps: errors %+v", resp.Errors)
+}
+
+func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	require.NoError(t, service.Joined(t.Context(), core.Person{Login: "gman@example.com", Name: "Gman"}))
+	sam := core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	kim := core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+	doAs(t, h, upload(t, "<title>Todo list</title>"), sam)
+	slug := "todo-list"
+
+	updated := doAs(t, h, uploadTo(t, "<title>Chores</title>", &slug), kim)
+	removed := doAs(t, h, query(`mutation { removeApp(slug: "todo-list") { slug } }`), kim)
+
+	want := "that app isn't yours; only its owner or the admin can change it"
+	for name, resp := range map[string]response{"deployApp": updated, "removeApp": removed} {
+		assert.Equal(t, "null", string(resp.Data), "%s by Kim, want only the error", name)
+		if assert.Len(t, resp.Errors, 1, "%s by Kim", name) {
+			assert.Equal(t, want, resp.Errors[0].Message, "%s by Kim", name)
+		}
+	}
+	// The admin updates it, and it stays Sam's.
+	do(t, h, uploadTo(t, "<title>Chores</title>", &slug))
+	resp := do(t, h, query(`{ apps { name owner { name } } }`))
+	assert.Equal(t, `{"apps":[{"name":"Chores","owner":{"name":"Sam"}}]}`, string(resp.Data), "apps, want Chores, Sam's: errors %+v", resp.Errors)
+}

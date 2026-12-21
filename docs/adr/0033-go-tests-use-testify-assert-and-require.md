@@ -1,4 +1,4 @@
-# 30. Go tests use testify's assert and require
+# 33. Go tests use testify's assert and require
 
 Date: 20 Dec 2026
 

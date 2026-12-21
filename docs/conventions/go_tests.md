@@ -4,7 +4,7 @@ paths: ["**/*_test.go"]
 
 # Write Go test checks with testify's assert and require
 
-Go tests use [testify](https://github.com/stretchr/testify) ([ADR 0030](../adr/0030-go-tests-use-testify-assert-and-require.md)). Write each check as one `assert` or `require` call, not a hand-written `if` with `t.Errorf`.
+Go tests use [testify](https://github.com/stretchr/testify) ([ADR 0033](../adr/0033-go-tests-use-testify-assert-and-require.md)). Write each check as one `assert` or `require` call, not a hand-written `if` with `t.Errorf`.
 
 **Why:** a one-line check says what the test expects, and testify prints both values and a diff when it fails, so the test needs no message of its own.
 
@@ -16,7 +16,7 @@ Go tests use [testify](https://github.com/stretchr/testify) ([ADR 0030](../adr/0
 - Add a short failure message when the values alone wouldn't say which check failed: in a loop without a subtest, or among several similar checks in one test.
 - For a service on an in-memory SQLite store with fakes, use `storetest.NewService` from `internal/storetest` rather than wiring one up again.
 
-godog step functions in `features/` return errors, because godog needs that, and are outside this convention.
+godog step functions, in `features/` and in the planned `quality/` suite ([ADR 0030](../adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)), return errors, because godog needs that, and are outside this convention.
 
 `internal/core/name_test.go` is a worked example; `internal/sqlite/store_test.go` shows `require.NoError` for setup and error assertions such as `assert.ErrorIs`.
 

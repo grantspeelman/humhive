@@ -30,7 +30,7 @@ func realStore(t *testing.T) *Client {
 func realStoreOn(t *testing.T, tailnet *fake.Tailnet) *Client {
 	t.Helper()
 	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), tailnet)
-	srv := httptest.NewServer(web.NewHandler(service))
+	srv := httptest.NewServer(web.Loopback(web.NewHandler(service)))
 	t.Cleanup(srv.Close)
 	// The trailing slash is dropped.
 	c, err := New(srv.URL + "/")
@@ -96,12 +96,14 @@ func TestUnknownSlugsPassOnTheStoresError(t *testing.T) {
 	assert.EqualError(t, removeErr, "the Humhive store said: "+core.ErrNotFound.Error())
 }
 
-// The client knows the store's not-found messages by heart (schema.graphql
-// documents them); they must stay the core's, and the mcpserver errors'.
+// The client knows the store's not-found and not-yours messages by heart
+// (schema.graphql documents them); they must stay the core's, and the
+// mcpserver errors'.
 func TestNotFoundMessagesAreTheStores(t *testing.T) {
 	for _, tt := range []struct{ client, core, mcp string }{
 		{noAppToUpdate, core.ErrNoAppToUpdate.Error(), mcpserver.ErrNoAppToUpdate.Error()},
 		{noSuchApp, core.ErrNotFound.Error(), mcpserver.ErrNoSuchApp.Error()},
+		{notYours, core.ErrNotYours.Error(), mcpserver.ErrNotYours.Error()},
 	} {
 		assert.Equal(t, tt.core, tt.client, "the client's message and the core's")
 		assert.Equal(t, tt.mcp, tt.client, "the client's message and mcpserver's")
@@ -326,4 +328,25 @@ func TestCancelledCall(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotContains(t, err.Error(), "isn't running")
+}
+
+// The store's laptop is the admin, who may change any app, so the store
+// itself never answers the client that an app isn't theirs yet; a stub does.
+// TestNotFoundMessagesAreTheStores checks the message is the core's.
+func TestSomeoneElsesAppPassesOnTheStoresError(t *testing.T) {
+	answer := func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"that app isn't yours; only its owner or the admin can change it"}],"data":null}`))
+	}
+	// A stub per call: each takes one request.
+	deployTo, _ := stub(t, answer)
+	removeFrom, _ := stub(t, answer)
+
+	_, deployErr := deployTo.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
+	_, removeErr := removeFrom.Remove(t.Context(), "todo-list")
+
+	want := "the Humhive store said: " + core.ErrNotYours.Error()
+	for name, err := range map[string]error{"Deploy": deployErr, "Remove": removeErr} {
+		assert.ErrorIs(t, err, mcpserver.ErrNotYours, "%s of someone else's app", name)
+		assert.EqualError(t, err, want, "%s of someone else's app", name)
+	}
 }

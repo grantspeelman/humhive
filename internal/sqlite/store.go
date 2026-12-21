@@ -1,6 +1,8 @@
 // Package sqlite is the store's real adapter for core.Store: SQLite through
-// modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs. Memory
-// gives tests the same store without a file.
+// modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs, each
+// app's owner, and the store's admin. Opening a database brings its schema
+// up to date with goose (see migrate.go). Memory gives tests the same store
+// without a file.
 package sqlite
 
 import (
@@ -10,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -17,29 +20,6 @@ import (
 	// The "sqlite" database/sql driver.
 	_ "modernc.org/sqlite"
 )
-
-// The apps table holds each app's current version. versions holds the
-// versions updates replaced, for a later restore (D30); removing an app
-// removes them too (D32), which the trigger does, so no removal can leave
-// them behind.
-const schema = `
-CREATE TABLE IF NOT EXISTS apps (
-	id         TEXT PRIMARY KEY,
-	slug       TEXT NOT NULL UNIQUE,
-	name       TEXT NOT NULL,
-	html       BLOB NOT NULL,
-	created_at INTEGER NOT NULL -- Unix nanoseconds
-);
-CREATE TABLE IF NOT EXISTS versions (
-	app_id      TEXT NOT NULL,
-	name        TEXT NOT NULL,
-	html        BLOB NOT NULL,
-	replaced_at INTEGER NOT NULL -- Unix nanoseconds
-);
-CREATE INDEX IF NOT EXISTS versions_app_id ON versions (app_id);
-CREATE TRIGGER IF NOT EXISTS apps_remove_versions AFTER DELETE ON apps BEGIN
-	DELETE FROM versions WHERE app_id = OLD.id;
-END`
 
 // Store is a core.Store kept in SQLite.
 type Store struct {
@@ -74,11 +54,15 @@ func open(ctx context.Context, dsn string) (*Store, error) {
 	// driver is imported above, so it can't fail.
 	db, _ := sql.Open("sqlite", dsn)
 	// One connection: an in-memory database lives only as long as its
-	// connection, and SQLite takes one writer at a time anyway.
+	// connection, and SQLite takes one writer at a time anyway. Replace and
+	// Remove rely on it too: their owner check and change are race-free
+	// only because no other transaction can run between them. Don't raise
+	// this cap without making those transactions take the write lock first
+	// (BEGIN IMMEDIATE).
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if err := migrate(ctx, db, migrations); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("set up the database: %w", err)
+		return nil, err
 	}
 	return &Store{db: db}, nil
 }
@@ -91,9 +75,9 @@ func (s *Store) Close() error {
 // Add saves a new app, or returns core.ErrSlugTaken when the slug is used.
 func (s *Store) Add(ctx context.Context, app core.App) error {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps (id, slug, name, html, created_at) VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO apps (id, slug, name, html, created_at, owner_login, owner_name) VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (slug) DO NOTHING`,
-		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano())
+		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano(), app.Owner.Login, app.Owner.Name)
 	if err != nil {
 		return fmt.Errorf("add app %q: %w", app.Slug, err)
 	}
@@ -107,7 +91,7 @@ func (s *Store) Add(ctx context.Context, app core.App) error {
 // List returns every app, oldest first, without their HTML.
 func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, slug, name, created_at FROM apps ORDER BY created_at, rowid`)
+		`SELECT id, slug, name, created_at, owner_login, owner_name FROM apps ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
 	}
@@ -116,7 +100,7 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	for rows.Next() {
 		var app core.App
 		var created int64
-		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created); err != nil {
+		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name); err != nil {
 			return nil, fmt.Errorf("list apps: %w", err)
 		}
 		app.CreatedAt = time.Unix(0, created).UTC()
@@ -129,46 +113,59 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 
 // Get returns the app with the slug, HTML included, or core.ErrNotFound.
 func (s *Store) Get(ctx context.Context, slug string) (core.App, error) {
+	return oneApp(s.db.QueryRowContext(ctx,
+		`SELECT id, slug, name, created_at, owner_login, owner_name, html FROM apps WHERE slug = ?`, slug),
+		true, "get app "+strconv.Quote(slug))
+}
+
+// oneApp reads the app row holds: its id, slug, name, created_at,
+// owner_login and owner_name, then its html when withHTML is set. It
+// returns core.ErrNotFound when there's no row, and otherwise says it
+// couldn't do what doing names.
+func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 	var app core.App
 	var created int64
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, html, created_at FROM apps WHERE slug = ?`, slug).
-		Scan(&app.ID, &app.Slug, &app.Name, &app.HTML, &created)
+	into := []any{&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name}
+	if withHTML {
+		into = append(into, &app.HTML)
+	}
+	err := row.Scan(into...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.App{}, core.ErrNotFound
 	}
 	if err != nil {
-		return core.App{}, fmt.Errorf("get app %q: %w", slug, err)
+		return core.App{}, fmt.Errorf("%s: %w", doing, err)
 	}
 	app.CreatedAt = time.Unix(0, created).UTC()
 	return app, nil
 }
 
 // Replace gives the app with app.Slug app's name and HTML, keeping the
-// version it replaces in versions, or returns core.ErrNotFound. Both happen
-// in one transaction, so a failure changes nothing.
-func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.App, error) {
+// version it replaces in versions and its owner, if by may change it. It
+// returns core.ErrNotFound or core.ErrNotYours otherwise. The owner check,
+// the copy and the update happen in one transaction, so a failure changes
+// nothing and no other request can remove the app and add another with its
+// slug between the check and the change.
+func (s *Store) Replace(ctx context.Context, app core.App, at time.Time, by core.Me) (core.App, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
 	}
 	// Rolling back after a commit does nothing.
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx,
+	if err := mayChange(ctx, tx, app.Slug, by, "update app"); err != nil {
+		return core.App{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO versions (app_id, name, html, replaced_at)
 		 SELECT id, name, html, ? FROM apps WHERE slug = ?`,
-		at.UnixNano(), app.Slug)
-	if err != nil {
+		at.UnixNano(), app.Slug); err != nil {
 		return core.App{}, fmt.Errorf("keep app %q's old version: %w", app.Slug, err)
-	}
-	// SQLite always reports the rows affected, so this can't fail.
-	if n, _ := res.RowsAffected(); n == 0 {
-		return core.App{}, core.ErrNotFound
 	}
 	var created int64
 	err = tx.QueryRowContext(ctx,
-		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at`,
-		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created)
+		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at, owner_login, owner_name`,
+		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created, &app.Owner.Login, &app.Owner.Name)
 	if err != nil {
 		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
 	}
@@ -178,20 +175,79 @@ func (s *Store) Replace(ctx context.Context, app core.App, at time.Time) (core.A
 	return app, tx.Commit()
 }
 
-// Remove deletes the app with the slug, and its kept versions (the trigger
-// in schema), and returns it without its HTML, or core.ErrNotFound.
-func (s *Store) Remove(ctx context.Context, slug string) (core.App, error) {
-	var app core.App
-	var created int64
-	err := s.db.QueryRowContext(ctx,
-		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at`, slug).
-		Scan(&app.ID, &app.Slug, &app.Name, &created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return core.App{}, core.ErrNotFound
-	}
+// Remove deletes the app with the slug, if by may change it, and its kept
+// versions (the trigger in migrations/00001_apps.sql), and returns it
+// without its HTML. It returns core.ErrNotFound or core.ErrNotYours
+// otherwise. The owner check and the delete happen in one transaction, as
+// in Replace.
+func (s *Store) Remove(ctx context.Context, slug string, by core.Me) (core.App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return core.App{}, fmt.Errorf("remove app %q: %w", slug, err)
 	}
-	app.CreatedAt = time.Unix(0, created).UTC()
-	return app, nil
+	defer tx.Rollback()
+	if err := mayChange(ctx, tx, slug, by, "remove app"); err != nil {
+		return core.App{}, err
+	}
+	app, err := oneApp(tx.QueryRowContext(ctx,
+		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name`, slug),
+		false, "remove app "+strconv.Quote(slug))
+	if err != nil {
+		return core.App{}, err
+	}
+	// As in Replace, a failed commit comes with the app; callers drop it.
+	return app, tx.Commit()
+}
+
+// mayChange reads, in tx, the owner of the app with the slug, and returns
+// core.ErrNotFound when there's no such app and core.ErrNotYours when by
+// may not change it (core.Me.MayChange decides). doing names the change,
+// for other errors. The check holds until tx ends only because the pool
+// has one connection (see open).
+func mayChange(ctx context.Context, tx *sql.Tx, slug string, by core.Me, doing string) error {
+	var owner core.Person
+	err := tx.QueryRowContext(ctx, `SELECT owner_login, owner_name FROM apps WHERE slug = ?`, slug).
+		Scan(&owner.Login, &owner.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%s %q: read its owner: %w", doing, slug, err)
+	}
+	if !by.MayChange(owner) {
+		return core.ErrNotYours
+	}
+	return nil
+}
+
+// Admin returns the admin recorded by RecordAdmin, or an empty Person
+// before there is one.
+func (s *Store) Admin(ctx context.Context) (core.Person, error) {
+	var admin core.Person
+	err := s.db.QueryRowContext(ctx, `SELECT login, name FROM admin`).Scan(&admin.Login, &admin.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.Person{}, nil
+	}
+	if err != nil {
+		return core.Person{}, fmt.Errorf("read the admin: %w", err)
+	}
+	return admin, nil
+}
+
+// RecordAdmin records p as the admin unless one is recorded already (an
+// empty p records no one), gives every app without an owner to the admin,
+// and returns the admin. The two writes needn't share a transaction: each
+// is whole, and the next RecordAdmin (at the next start) gives away any app
+// left without an owner between them.
+func (s *Store) RecordAdmin(ctx context.Context, p core.Person) (core.Person, error) {
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO admin (id, login, name) SELECT 1, ?, ? WHERE ? <> '' ON CONFLICT (id) DO NOTHING`,
+		p.Login, p.Name, p.Login); err != nil {
+		return core.Person{}, fmt.Errorf("record the admin: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE apps SET owner_login = admin.login, owner_name = admin.name FROM admin WHERE apps.owner_login = ''`); err != nil {
+		return core.Person{}, fmt.Errorf("give apps without an owner to the admin: %w", err)
+	}
+	return s.Admin(ctx)
 }

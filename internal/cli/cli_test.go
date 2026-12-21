@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
 	"github.com/grantspeelman/humhive/internal/tailnet"
@@ -219,7 +221,9 @@ func (b syncBuffer) Write(p []byte) (int, error) {
 func TestServeServesUntilCancelled(t *testing.T) {
 	keepStandardLog(t)
 	data, state := t.TempDir(), t.TempDir()
-	stateDir := useTailnet(t, fake.NewTailnet(fake.TailnetDomain))
+	node := fake.NewTailnet("")
+	node.JoinAs(fake.TailnetDomain, core.Person{Login: "gman@example.com", Name: "Gman"})
+	stateDir := useTailnet(t, node)
 	ctx, cancel := context.WithCancel(t.Context())
 	stderr := syncBuffer{make(chan string, 10)}
 	done := make(chan int)
@@ -248,6 +252,15 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	require.NoError(t, err)
 	resp.Body.Close()
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "GET an unknown app")
+	// The node reported who it joined as, so the store has its admin, and a
+	// caller on the loopback listener is that admin.
+	want := `{"data":{"me":{"login":"gman@example.com","admin":true}}}`
+	var me string
+	deadline := time.Now().Add(10 * time.Second)
+	for me != want && time.Now().Before(deadline) {
+		me = askMe(t, m[1])
+	}
+	assert.Equal(t, want, me, "me on the loopback listener")
 
 	cancel()
 	select {
@@ -264,7 +277,7 @@ func TestRunReportsAServeFailure(t *testing.T) {
 	ln.Close()
 	var stderr bytes.Buffer
 
-	code := run(t.Context(), ln, http.NotFoundHandler(), fake.NewTailnet(""), &stderr)
+	code := run(t.Context(), ln, http.NotFoundHandler(), fake.NewTailnet(""), nil, &stderr)
 
 	assert.Equal(t, 1, code, "run on a closed listener's exit code")
 	assert.Contains(t, stderr.String(), "closed")
@@ -280,4 +293,17 @@ func TestServeStopsWhenTheTailnetFails(t *testing.T) {
 
 	assert.Equal(t, 1, code, "serve with a failing tailnet's exit code")
 	assert.Contains(t, stderr.String(), "humhive serve: on the tailnet: "+tailnet.ErrNoCertificates.Error())
+}
+
+// askMe asks the store at url who is calling.
+func askMe(t *testing.T, url string) string {
+	t.Helper()
+	r, _ := http.NewRequest(http.MethodPost, url+"/graphql", strings.NewReader(`{"query":"{ me { login admin } }"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Humhive", "1")
+	resp, err := http.DefaultClient.Do(r)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return string(body)
 }

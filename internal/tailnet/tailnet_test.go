@@ -35,6 +35,8 @@ import (
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
 	"tailscale.com/types/logid"
+
+	"github.com/grantspeelman/humhive/internal/core"
 )
 
 // domain is the node's ts.net name on the test control server.
@@ -155,6 +157,8 @@ func (c *testCerts) fetched() []string {
 type started struct {
 	node *Node
 	out  *syncBuffer
+	// owners gets who the node reported it joined as.
+	owners chan core.Person
 	// done gets Serve's error.
 	done   chan error
 	cancel context.CancelFunc
@@ -167,8 +171,12 @@ func start(t *testing.T, node *Node, handler http.Handler) *started {
 	out := &syncBuffer{}
 	node.out = out
 	ctx, cancel := context.WithCancel(t.Context())
-	s := &started{node: node, out: out, done: make(chan error, 1), cancel: cancel}
-	go func() { s.done <- node.Serve(ctx, handler) }()
+	s := &started{node: node, out: out, owners: make(chan core.Person, 1), done: make(chan error, 1), cancel: cancel}
+	joined := func(_ context.Context, p core.Person) error {
+		s.owners <- p
+		return nil
+	}
+	go func() { s.done <- node.Serve(ctx, handler, joined) }()
 	t.Cleanup(func() {
 		cancel()
 		s.wait(t)
@@ -338,7 +346,7 @@ func TestServeFailsWhenTailscaleCantStart(t *testing.T) {
 	// Tailscale's state directory is a file.
 	node := New(file, io.Discard)
 
-	err := node.Serve(t.Context(), echoHost)
+	err := node.Serve(t.Context(), echoHost, nil)
 
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "start Tailscale: "), "Serve = %v, want the start error", err)
@@ -350,7 +358,7 @@ func TestServeFailsWhenItCantJoin(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := node.Serve(ctx, echoHost)
+	err := node.Serve(ctx, echoHost, nil)
 
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "join the tailnet: "), "Serve = %v, want the join error", err)

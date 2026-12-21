@@ -1,5 +1,8 @@
-// Package core is Humhive's domain: apps, how they are named and added. It
-// talks to the outside world only through the ports in ports.go.
+// Package core is Humhive's domain: apps, how they are named and added, and
+// who is calling (caller.go): the adapters that take requests put the
+// Caller in the request's context, and the core decides who that is and
+// whether they're the admin. It talks to the outside world only through the
+// ports in ports.go.
 package core
 
 import (
@@ -20,6 +23,11 @@ type App struct {
 	HTML []byte
 	// CreatedAt is when the app was first added. Updates keep it.
 	CreatedAt time.Time
+	// Owner is who deployed the app, with the name they had then. Apps
+	// from before apps had owners, and apps deployed on the laptop before
+	// the store joined the tailnet, have none until the admin is known,
+	// then go to the admin. Updates keep it.
+	Owner Person
 }
 
 // ErrNoTitle is returned for HTML without a <title>, or with an empty one.
@@ -34,6 +42,11 @@ var ErrNotFound = errors.New("no app with that slug")
 // ErrNotFound, with a message that tells the caller how to add the app
 // instead.
 var ErrNoAppToUpdate = fmt.Errorf("%w; omit slug to create one", ErrNotFound)
+
+// ErrNotYours is returned when someone other than an app's owner or the
+// admin tries to update or remove it (the family plan's D5). Nothing
+// changes. Its wording is the owner's.
+var ErrNotYours = errors.New("that app isn't yours; only its owner or the admin can change it")
 
 // ErrSlugTaken is returned by Store.Add when another app has the slug.
 var ErrSlugTaken = errors.New("slug already taken")

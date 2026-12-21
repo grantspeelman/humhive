@@ -17,12 +17,24 @@ type Store interface {
 	Get(ctx context.Context, slug string) (App, error)
 	// Replace gives the app with app.Slug app's name and HTML, keeping the
 	// version it replaces, with the time it was replaced (at), for a later
-	// restore (D30). It returns the app as now stored, or ErrNotFound and
-	// changes nothing.
-	Replace(ctx context.Context, app App, at time.Time) (App, error)
+	// restore (D30), and its owner. It does so only if by.MayChange the
+	// app's owner, checked in the same step as the change, so nothing can
+	// change hands in between. It returns the app as now stored, or
+	// ErrNotFound for an unknown slug, or ErrNotYours, and changes nothing.
+	Replace(ctx context.Context, app App, at time.Time, by Me) (App, error)
 	// Remove deletes the app with the slug and every version kept of it
-	// (D32), and returns it without its HTML, or ErrNotFound.
-	Remove(ctx context.Context, slug string) (App, error)
+	// (D32), if by.MayChange its owner (checked in the same step), and
+	// returns it without its HTML. It returns ErrNotFound for an unknown
+	// slug, or ErrNotYours, and changes nothing.
+	Remove(ctx context.Context, slug string, by Me) (App, error)
+	// Admin returns the store's admin: the login that first joined the
+	// store to the tailnet, or an empty Person until one has (D9).
+	Admin(ctx context.Context) (Person, error)
+	// RecordAdmin records p as the admin unless there already is one (the
+	// admin never changes), then gives every app without an owner to the
+	// admin, in one step. An empty p records no one. It returns the admin
+	// as recorded.
+	RecordAdmin(ctx context.Context, p Person) (Person, error)
 }
 
 // Clock tells the time. The real one is internal/system; the fake is
@@ -51,3 +63,11 @@ type Tailnet interface {
 	// joined, or is still starting).
 	LoginLink() string
 }
+
+// Who is calling (the identity port) comes with each request instead of
+// through a method: the adapter that takes the request puts the Caller in
+// its context with WithCaller. The loopback listener's is internal/web's
+// Loopback; on the tailnet it's the node, through Tailscale's WhoIs
+// (internal/tailnet), and the fakes' (internal/fake) in tests. The node also
+// reports who it joined the tailnet as, each time it comes up, through
+// Service.Joined.
