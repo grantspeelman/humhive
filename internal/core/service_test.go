@@ -71,7 +71,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := service.Page(onLaptop(t), "todo-list")
+	page, err := service.Page(onLaptop(t), 8400)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	if err != nil || string(app.HTML) != string(doc) {
 		t.Errorf("App(todo-list).HTML = %q, %v; want the HTML as uploaded", app.HTML, err)
 	}
-	if again, err := service.Page(onLaptop(t), "todo-list"); err != nil || string(again) != want {
+	if again, err := service.Page(onLaptop(t), 8400); err != nil || string(again) != want {
 		t.Errorf("Page(todo-list) again = %q, %v; want %q", again, err, want)
 	}
 }
@@ -182,7 +182,7 @@ func TestManifest(t *testing.T) {
 	service, _ := newService(t)
 	deploy(t, service, "<title>Monthly Budget Tracker</title>")
 
-	b, err := service.Manifest(onLaptop(t), "monthly-budget-tracker")
+	b, err := service.Manifest(onLaptop(t), 8400)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,23 +196,24 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("Manifest() = %s: %v", b, err)
 	}
-	if m.ID != "/apps/monthly-budget-tracker/" || m.StartURL != m.ID ||
+	// The app is the whole of its own origin.
+	if m.ID != "/" || m.StartURL != m.ID ||
 		m.Name != "Monthly Budget Tracker" || m.ShortName != "Monthly Budg" {
 		t.Errorf("Manifest() = %s", b)
 	}
 }
 
-func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
+func TestPageManifestAndIconAreNotFoundOnAPortWithNoApp(t *testing.T) {
 	service, _ := newService(t)
 
-	if _, err := service.Page(onLaptop(t), "nope"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Page(nope) error = %v, want ErrNotFound", err)
+	if _, err := service.Page(onLaptop(t), 8400); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Page(8400) error = %v, want ErrNotFound", err)
 	}
-	if _, err := service.Manifest(onLaptop(t), "nope"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Manifest(nope) error = %v, want ErrNotFound", err)
+	if _, err := service.Manifest(onLaptop(t), 8400); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Manifest(8400) error = %v, want ErrNotFound", err)
 	}
-	if _, err := service.Icon(onLaptop(t), "nope", 192); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Icon(nope, 192) error = %v, want ErrNotFound", err)
+	if _, err := service.Icon(onLaptop(t), 8400, 192); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Icon(8400, 192) error = %v, want ErrNotFound", err)
 	}
 }
 
@@ -221,7 +222,7 @@ func TestIcon(t *testing.T) {
 	deploy(t, service, "<title>Todo</title>")
 
 	for _, size := range []int{192, 512} {
-		b, err := service.Icon(onLaptop(t), "todo", size)
+		b, err := service.Icon(onLaptop(t), 8400, size)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +232,7 @@ func TestIcon(t *testing.T) {
 		}
 	}
 	for _, size := range []int{0, 180, 1024} {
-		if _, err := service.Icon(onLaptop(t), "todo", size); !errors.Is(err, core.ErrNoIconSize) {
+		if _, err := service.Icon(onLaptop(t), 8400, size); !errors.Is(err, core.ErrNoIconSize) {
 			t.Errorf("Icon(todo, %d) error = %v, want ErrNoIconSize", size, err)
 		}
 	}
@@ -243,8 +244,9 @@ func TestLinksAreOnTheTailnet(t *testing.T) {
 	if got := service.Domain(); got != fake.TailnetDomain {
 		t.Errorf("Domain() = %q, want %q", got, fake.TailnetDomain)
 	}
-	if got, want := service.Link("todo-list"), "https://humhive.tail-test.ts.net/apps/todo-list/"; got != want {
-		t.Errorf("Link(todo-list) = %q, want %q", got, want)
+	// An app opens at the root of its own port.
+	if got, want := service.Link(core.App{Slug: "todo-list", Port: 8400}), "https://humhive.tail-test.ts.net:8400/"; got != want {
+		t.Errorf("Link(port 8400) = %q, want %q", got, want)
 	}
 }
 
@@ -257,8 +259,8 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 	tailnet := fake.NewTailnet("")
 	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
 
-	if domain, link, login := service.Domain(), service.Link("todo"), service.LoginLink(); domain != "" || link != "" || login != "" {
-		t.Errorf("before joining: Domain() = %q, Link(todo) = %q, LoginLink() = %q; want none", domain, link, login)
+	if domain, link, login := service.Domain(), service.Link(core.App{Port: 8400}), service.LoginLink(); domain != "" || link != "" || login != "" {
+		t.Errorf("before joining: Domain() = %q, Link(port 8400) = %q, LoginLink() = %q; want none", domain, link, login)
 	}
 	// The store waits for the owner's Tailscale login.
 	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
@@ -266,8 +268,8 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 		t.Errorf("waiting for the login: LoginLink() = %q, want the link", got)
 	}
 	tailnet.Join("humhive.example.ts.net")
-	if got, want := service.Link("todo"), "https://humhive.example.ts.net/apps/todo/"; got != want {
-		t.Errorf("after joining: Link(todo) = %q, want %q", got, want)
+	if got, want := service.Link(core.App{Port: 8400}), "https://humhive.example.ts.net:8400/"; got != want {
+		t.Errorf("after joining: Link(port 8400) = %q, want %q", got, want)
 	}
 	if got := service.LoginLink(); got != "" {
 		t.Errorf("after joining: LoginLink() = %q, want none", got)
@@ -289,8 +291,12 @@ func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 		!app.CreatedAt.Equal(now) {
 		t.Errorf("Update() = %+v, want id-1 todo, named Shopping list, created %v", app, now)
 	}
-	if page, err := service.Page(onLaptop(t), "todo"); err != nil || !strings.Contains(string(page), "<p>new") {
-		t.Errorf("Page(todo) = %q, %v; want the new HTML", page, err)
+	// It keeps its port, and so its link.
+	if app.Port != 8400 {
+		t.Errorf("Update() = %+v, want port 8400 kept", app)
+	}
+	if page, err := service.Page(onLaptop(t), 8400); err != nil || !strings.Contains(string(page), "<p>new") {
+		t.Errorf("Page(8400) = %q, %v; want the new HTML", page, err)
 	}
 	if apps, err := service.Apps(onLaptop(t)); err != nil || len(apps) != 1 || apps[0].Name != "Shopping list" {
 		t.Errorf("Apps() = %+v, %v; want only the updated app", apps, err)
@@ -352,8 +358,8 @@ func TestRemoveTakesTheAppAway(t *testing.T) {
 	if apps, err := service.Apps(onLaptop(t)); err != nil || len(apps) != 1 || apps[0].Slug != "notes" {
 		t.Errorf("Apps() = %+v, %v; want only notes", apps, err)
 	}
-	if _, err := service.Page(onLaptop(t), "todo"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Page(todo) after Remove() error = %v, want ErrNotFound", err)
+	if _, err := service.Page(onLaptop(t), 8400); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Page(8400) after Remove() error = %v, want ErrNotFound", err)
 	}
 	if _, err := service.Remove(onLaptop(t), "todo"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove(todo) again: error = %v, want ErrNotFound", err)
@@ -628,21 +634,23 @@ func TestAppsReportsAStoreFailure(t *testing.T) {
 	}
 }
 
-// opening opens every part of the app with the slug as the caller in ctx:
-// its page, manifest, icon and stored app, and returns the errors.
-func opening(service *core.Service, ctx context.Context, slug string) []error {
+// opening opens every part of the app with the slug, on the port, as the
+// caller in ctx: its stored app, by slug and by port, its page, manifest
+// and icon, and returns the errors.
+func opening(service *core.Service, ctx context.Context, slug string, port int) []error {
 	_, app := service.App(ctx, slug)
-	_, page := service.Page(ctx, slug)
-	_, manifest := service.Manifest(ctx, slug)
-	_, icon := service.Icon(ctx, slug, 192)
-	return []error{app, page, manifest, icon}
+	_, on := service.AppOn(ctx, port)
+	_, page := service.Page(ctx, port)
+	_, manifest := service.Manifest(ctx, port)
+	_, icon := service.Icon(ctx, port, 192)
+	return []error{app, on, page, manifest, icon}
 }
 
 func TestOnlyWhoMayOpenAnAppOpensIt(t *testing.T) {
 	service := joinedWithSamsTodo(t)
 	check := func(who string, ctx context.Context, want error) {
 		t.Helper()
-		for _, err := range opening(service, ctx, "todo") {
+		for _, err := range opening(service, ctx, "todo", 8400) {
 			if !errors.Is(err, want) {
 				t.Errorf("opening todo as %s: error = %v, want %v", who, err, want)
 			}
@@ -665,7 +673,7 @@ func TestOnlyWhoMayOpenAnAppOpensIt(t *testing.T) {
 	}
 	check("Kim, once taken back", onTailnet(t, kim), core.ErrNotShared)
 	// An app that isn't there is not found, whoever asks.
-	for _, err := range opening(service, onTailnet(t, kim), "nope") {
+	for _, err := range opening(service, onTailnet(t, kim), "nope", 8999) {
 		if !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("opening nope as Kim: error = %v, want ErrNotFound", err)
 		}
@@ -712,5 +720,84 @@ func TestShareRefusals(t *testing.T) {
 	// Nothing changed: Kim still can't open it.
 	if _, err := service.App(onTailnet(t, kim), "todo"); !errors.Is(err, core.ErrNotShared) {
 		t.Errorf("App(todo) as Kim = %v, want ErrNotShared: still Just me", err)
+	}
+}
+
+// newServiceOn returns a Service over an empty in-memory store, on the
+// tailnet.
+func newServiceOn(t *testing.T, tailnet core.Tailnet) *core.Service {
+	t.Helper()
+	store, err := sqlite.Memory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
+}
+
+// Each app gets a port of its own, which the node opens; removing it closes
+// the port, which no later app gets, even one with its slug.
+func TestEachAppIsServedOnAPortOfItsOwn(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service := newServiceOn(t, tailnet)
+
+	todo, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+	if err != nil || todo.Port != 8400 {
+		t.Fatalf("Deploy(Todo) = %+v, %v; want port 8400", todo, err)
+	}
+	notes, err := service.Deploy(onLaptop(t), []byte("<title>Notes</title>"))
+	if err != nil || notes.Port != 8401 {
+		t.Fatalf("Deploy(Notes) = %+v, %v; want port 8401", notes, err)
+	}
+	if !tailnet.Serves(8400) || !tailnet.Serves(8401) {
+		t.Error("the node doesn't serve ports 8400 and 8401, want both")
+	}
+	if got, err := service.AppOn(onLaptop(t), 8401); err != nil || got.Slug != "notes" {
+		t.Errorf("AppOn(8401) = %+v, %v; want notes", got, err)
+	}
+
+	if _, err := service.Remove(onLaptop(t), "todo"); err != nil {
+		t.Fatal(err)
+	}
+	if tailnet.Serves(8400) || !tailnet.Serves(8401) {
+		t.Error("after removing todo: want port 8400 closed and 8401 still open")
+	}
+	again, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+	if err != nil || again.Slug != "todo" || again.Port != 8402 {
+		t.Errorf("Deploy(Todo) again = %+v, %v; want todo on port 8402", again, err)
+	}
+	// The old port finds nothing, though the slug is back.
+	if _, err := service.AppOn(onLaptop(t), 8400); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("AppOn(8400) error = %v, want ErrNotFound", err)
+	}
+	if tailnet.Serves(8400) {
+		t.Error("port 8400 is served again, want it closed for good")
+	}
+}
+
+// fullStore is a store that has given every port.
+type fullStore struct{ core.Store }
+
+func (fullStore) Add(context.Context, core.App, core.PortRange) (core.App, error) {
+	return core.App{}, core.ErrNoPortsLeft
+}
+
+func TestDeployIsRefusedOnceEveryPortIsGiven(t *testing.T) {
+	_, store := newService(t)
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service := core.NewService(fullStore{store}, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
+
+	_, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+
+	if !errors.Is(err, core.ErrNoPortsLeft) {
+		t.Errorf("Deploy() error = %v, want ErrNoPortsLeft", err)
+	}
+	want := "the store has given out every app address it has (ports 8400 to 8999), " +
+		"and an app's address is never given out twice, so it can't add a new app; you can still update an app it has"
+	if got := core.ErrNoPortsLeft.Error(); got != want {
+		t.Errorf("ErrNoPortsLeft = %q, want %q", got, want)
+	}
+	if tailnet.Serves(8400) {
+		t.Error("the node serves port 8400, want nothing opened")
 	}
 }

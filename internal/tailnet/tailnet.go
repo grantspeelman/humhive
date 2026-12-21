@@ -1,8 +1,10 @@
 // Package tailnet is the real adapter for core.Tailnet: the store joins the
-// owner's tailnet as one node, named humhive, through tsnet (ADR 0013), and
-// serves the store's handler there over HTTPS on port 443 with the node's
-// ts.net certificate. Its tests run it against Tailscale's test control
-// server.
+// owner's tailnet as one node, named humhive, through tsnet, and serves the
+// store's handler there over HTTPS on port 443 with the node's ts.net
+// certificate, and each app on a port of its own (ADRs 0025 and 0028),
+// opened and closed while it runs (ServeApp, StopApp), with that app's
+// handler. Which handler answers is decided by the listener, never by the
+// Host header. Its tests run it against Tailscale's test control server.
 //
 // Certificates come from an injected source rather than tsnet's ListenTLS,
 // so tests can serve with their own certificate and never reach Let's
@@ -10,9 +12,9 @@
 //
 // Each request on the tailnet gets its caller from Tailscale's WhoIs on the
 // connection's tailnet address (ADR 0024): the login signed in on the
-// device it came from. A request WhoIs can't tell (it fails, or the device
-// is tagged and belongs to no login) gets no caller, and the store turns it
-// away. The Host header plays no part, so a peer naming localhost is still
+// device it came from, on 443 and the app ports alike. A request WhoIs
+// can't tell (it fails, or the device is tagged and belongs to no login)
+// gets no caller, and the store turns it away. The Host header plays no part, so a peer naming localhost is still
 // only who WhoIs says. Each time the node comes up, Serve reports the login
 // it joined as (none once it's tagged), so the store records its admin at
 // the first join (D9).
@@ -29,6 +31,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -44,7 +47,7 @@ import (
 )
 
 // Hostname is the store's machine name on the tailnet, the first label of
-// its ts.net name (ADR 0013).
+// its ts.net name.
 const Hostname = "humhive"
 
 // ErrNoCertificates is returned by Serve when the tailnet can't give the
@@ -89,6 +92,12 @@ type Node struct {
 	// loginLink is the latest Tailscale login link while Serve waits for
 	// the owner's login.
 	loginLink string
+	// apps are the app ports the store asked for, each with its server once
+	// open (nil until then).
+	apps map[int]*http.Server
+	// openApp opens an app port, while Serve serves; nil otherwise, when
+	// ServeApp only records the port.
+	openApp func(port int) *http.Server
 }
 
 var _ core.Tailnet = (*Node)(nil)
@@ -154,16 +163,77 @@ func (n *Node) setDomain(domain string) {
 	n.loginLink = ""
 }
 
+// AppHost returns <domain>:<port>, where the app on the port opens, once
+// Serve has joined the tailnet and serves there, or "" until then.
+func (n *Node) AppHost(port int) string {
+	domain := n.Domain()
+	if domain == "" {
+		return ""
+	}
+	return domain + ":" + strconv.Itoa(port)
+}
+
+// ServeApp opens a listener on the port, if it has none, while Serve serves,
+// where the app's handler answers; otherwise it records the port, for
+// Serve to open once it serves. A listener that can't be opened is told on
+// out.
+func (n *Node) ServeApp(port int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.apps == nil {
+		n.apps = map[int]*http.Server{}
+	}
+	srv := n.apps[port]
+	if srv == nil && n.openApp != nil {
+		srv = n.openApp(port)
+	}
+	n.apps[port] = srv
+}
+
+// StopApp closes the port's listener, if it's open, and forgets the port.
+func (n *Node) StopApp(port int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if srv := n.apps[port]; srv != nil {
+		srv.Close()
+	}
+	delete(n.apps, port)
+}
+
+// serveApps opens every app port asked for with open, or, with nil,
+// closes them all, keeping the ports for the next time Serve serves.
+func (n *Node) serveApps(open func(port int) *http.Server) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.openApp = open
+	for port, srv := range n.apps {
+		if open != nil {
+			// None is open while Serve doesn't serve.
+			n.apps[port] = open(port)
+			continue
+		}
+		// A port that couldn't be opened has no server.
+		if srv != nil {
+			srv.Close()
+		}
+		n.apps[port] = nil
+	}
+}
+
 // Serve joins the tailnet and serves handler there, over HTTPS on port 443,
-// until ctx ends, with each request's caller set from WhoIs. It says on out
+// and apps(port) on each app port the store asks for (ServeApp), until ctx
+// ends, with each request's caller set from WhoIs. It says on out
 // that it's joining, and where the store page is once it has. Until the
 // owner has logged in to Tailscale it waits, and shows them the login link
 // on out and through LoginLink. Once joined, and before it listens, it
 // reports the login the node joined as to joined (an empty Person for a
-// tagged node), and stops if that fails. It always returns an error: ctx's
+// tagged node), and stops if that fails; joined is called without the
+// node's lock, so it can call ServeApp. An app port that can't be opened is
+// told on out, and the rest serve on. It always returns an error: ctx's
 // once ctx ends, or why it couldn't join or stopped serving. It closes the
 // node when it returns.
-func (n *Node) Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error {
+func (n *Node) Serve(ctx context.Context, handler http.Handler, apps func(port int) http.Handler,
+	joined func(context.Context, core.Person) error) error {
 	defer n.server.Close()
 	fmt.Fprintf(n.out, "humhive: joining your tailnet as %s (Tailscale state in %s)\n", n.server.Hostname, n.server.Dir)
 	// LocalClient starts the node, so a failure to start shows up here (and
@@ -211,13 +281,21 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler, joined func(cont
 	if err != nil {
 		return fmt.Errorf("listen on the tailnet: %w", err)
 	}
-	srv := &http.Server{
-		Handler:           identify(who, handler),
-		ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog:          log.New(n.out, "humhive: on the tailnet: ", 0),
-	}
+	tlsConfig := &tls.Config{GetCertificate: certs.GetCertificate}
+	srv := n.httpServer(who, handler)
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(tls.NewListener(ln, &tls.Config{GetCertificate: certs.GetCertificate})) }()
+	go func() { served <- srv.Serve(tls.NewListener(ln, tlsConfig)) }()
+	n.serveApps(func(port int) *http.Server {
+		ln, err := n.server.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			fmt.Fprintf(n.out, "humhive: couldn't open the app port %d on the tailnet (%v); it's tried again at the next start\n", port, err)
+			return nil
+		}
+		srv := n.httpServer(who, apps(port))
+		go srv.Serve(tls.NewListener(ln, tlsConfig))
+		return srv
+	})
+	defer n.serveApps(nil)
 	// Joined before saying so, so whoever reads the line finds the links
 	// working.
 	n.setDomain(domain)
@@ -245,6 +323,16 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler, joined func(cont
 	srv.Close()
 	<-fetched
 	return err
+}
+
+// httpServer returns a server of handler on the tailnet, with each
+// request's caller set from who.
+func (n *Node) httpServer(who whoIs, handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           identify(who, handler),
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          log.New(n.out, "humhive: on the tailnet: ", 0),
+	}
 }
 
 // showLoginLink shows the owner each new Tailscale login link, from the

@@ -6,14 +6,17 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/mcpserver"
 )
 
 // StoreAPI is the fake mcpserver.Store, the store as `humhive mcp` sees it.
-// Each new app is named "App <n>" with the slug app-<n>, at
-// https://humhive.tail-test.ts.net/apps/<slug>/ (TailnetDomain), where n is
-// the lowest number no app in the store has: 1, 2, ... and, as in the real
-// store, a removed app's slug is free again (D32). An update keeps the
+// Each new app is named "App <n>" with the slug app-<n>, where n is the
+// lowest number no app in the store has: 1, 2, ... and, as in the real
+// store, a removed app's slug is free again (D32). Each new app is at
+// https://humhive.tail-test.ts.net:<port>/ (TailnetDomain), on the next port
+// from 8400 (core.AppPorts) no app has had: as in the real store, a removed
+// app's port is never given again. An update keeps the
 // app's slug and name (the fake reads no <title>) and its earlier versions,
 // like the real store (D30). An unknown slug is mcpserver.ErrNoAppToUpdate
 // for an update and mcpserver.ErrNoSuchApp for a removal, as the Store port
@@ -33,11 +36,15 @@ type StoreAPI struct {
 	// Deployed holds each deployed HTML file, updates included, in order.
 	Deployed [][]byte
 	apps     []storedApp
+	// given is how many ports have been given.
+	given int
 }
 
-// storedApp is an app in the fake, with every version of its HTML.
+// storedApp is an app in the fake, with its port and every version of its
+// HTML.
 type storedApp struct {
 	app      mcpserver.App
+	port     int
 	versions [][]byte
 }
 
@@ -61,7 +68,7 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte, slug string) (mcpserve
 		}
 		s.Deployed = append(s.Deployed, html)
 		s.apps[i].versions = append(s.apps[i].versions, html)
-		return s.linked(s.apps[i].app), nil
+		return s.linked(s.apps[i]), nil
 	}
 	s.Deployed = append(s.Deployed, html)
 	n := 1
@@ -72,8 +79,10 @@ func (s *StoreAPI) Deploy(_ context.Context, html []byte, slug string) (mcpserve
 		Slug: fmt.Sprintf("app-%d", n),
 		Name: fmt.Sprintf("App %d", n),
 	}
-	s.apps = append(s.apps, storedApp{app: app, versions: [][]byte{html}})
-	return s.linked(app), nil
+	stored := storedApp{app: app, port: core.AppPorts.First + s.given, versions: [][]byte{html}}
+	s.given++
+	s.apps = append(s.apps, stored)
+	return s.linked(stored), nil
 }
 
 // Apps lists the apps, oldest first, or returns Err.
@@ -85,7 +94,7 @@ func (s *StoreAPI) Apps(context.Context) ([]mcpserver.App, error) {
 	}
 	apps := make([]mcpserver.App, len(s.apps))
 	for i, stored := range s.apps {
-		apps[i] = s.linked(stored.app)
+		apps[i] = s.linked(stored)
 	}
 	return apps, nil
 }
@@ -104,9 +113,9 @@ func (s *StoreAPI) Remove(_ context.Context, slug string) (mcpserver.App, error)
 	if slices.Contains(s.Theirs, slug) {
 		return mcpserver.App{}, mcpserver.ErrNotYours
 	}
-	app := s.apps[i].app
+	stored := s.apps[i]
 	s.apps = slices.Delete(s.apps, i, i+1)
-	return s.linked(app), nil
+	return s.linked(stored), nil
 }
 
 // Versions returns every HTML file deployed as the app with the slug,
@@ -127,11 +136,12 @@ func (s *StoreAPI) find(slug string) int {
 	return slices.IndexFunc(s.apps, func(stored storedApp) bool { return stored.app.Slug == slug })
 }
 
-// linked returns app with its link, or without one while the store hasn't
-// joined the tailnet.
-func (s *StoreAPI) linked(app mcpserver.App) mcpserver.App {
+// linked returns the stored app with its link, or without one while the
+// store hasn't joined the tailnet.
+func (s *StoreAPI) linked(stored storedApp) mcpserver.App {
+	app := stored.app
 	if !s.NotJoined {
-		app.Link = "https://" + TailnetDomain + "/apps/" + app.Slug + "/"
+		app.Link = fmt.Sprintf("https://%s:%d/", TailnetDomain, stored.port)
 	}
 	return app
 }

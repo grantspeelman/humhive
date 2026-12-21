@@ -51,7 +51,7 @@ list_apps lists the apps already in Humhive, with their slugs and links.`
 
 const deployDescription = `Deploys an app to Humhive from the HTML file at path. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
-	`which names the app and its address. Without a slug, each call adds a new app with a new link. ` +
+	`which names the app and its slug. Without a slug, each call adds a new app with a new link. ` +
 	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
 	`its name follows the new <title>. The reply starts with a note for you, with the app's slug. ` +
 	`When the app has a link, a message for the user follows, in Markdown: the link, a QR code of it in a code block, ` +

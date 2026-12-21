@@ -35,10 +35,10 @@ func TestDeployReplyLeavesOutTheQRCodeForATooLongLink(t *testing.T) {
 // A <title> can have quotes and Markdown characters: the message for the
 // user escapes them, so the name shows as it is in the assistant's answer.
 func TestDeployReplyEscapesMarkdownInTheAppsName(t *testing.T) {
-	result := deployReply(App{Slug: "say-hi", Name: `Say "hi" *now* [x]_y_ ` + "`z` <b> a|b ~c~ \\", Link: "https://h.ts.net/apps/say-hi/"}, true, "")
+	result := deployReply(App{Slug: "say-hi", Name: `Say "hi" *now* [x]_y_ ` + "`z` <b> a|b ~c~ \\", Link: "https://h.ts.net:8400/"}, true, "")
 
 	msg := result.Content[1].(*mcp.TextContent).Text
-	want := `**Say "hi" \*now\* \[x\]\_y\_ ` + "\\`z\\` \\<b\\> a\\|b \\~c\\~ \\\\** is updated, at the same link: https://h.ts.net/apps/say-hi/\n"
+	want := `**Say "hi" \*now\* \[x\]\_y\_ ` + "\\`z\\` \\<b\\> a\\|b \\~c\\~ \\\\** is updated, at the same link: https://h.ts.net:8400/\n"
 	if !strings.HasPrefix(msg, want) {
 		t.Errorf("deployReply's message = %q, want it to start %q", msg, want)
 	}

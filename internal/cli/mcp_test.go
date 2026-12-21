@@ -108,7 +108,7 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 		t.Errorf("instructions = %q, want how to deploy", got)
 	}
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
-	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
+	link := "https://" + fake.TailnetDomain + ":8400/"
 	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) || !strings.Contains(text, link) {
 		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
 	}
@@ -147,8 +147,10 @@ func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
 	}
 }
 
-// The S4 done check: deploy_app's reply has the app's ts.net link and a QR
-// code of it, and the store answers at that name, with or without the port.
+// The S4 done check: deploy_app's reply has the app's ts.net link, on the
+// app's own port, and a QR code of it, and the store page's address; the
+// store answers at its name, with or without the port, and sends an old
+// link on to the app's own.
 func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 	store := startStore(t)
 	cs, _, _ := startMCP(t, []string{"--store", store}, nil)
@@ -160,7 +162,7 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link := "https://humhive.tail-test.ts.net/apps/todo-list/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	if err != nil {
 		t.Fatal(err)
@@ -181,17 +183,19 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 	if !strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n") {
 		t.Errorf("deploy_app's message for the user = %q, want it to end with the store page", msg)
 	}
+	noRedirects := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
 		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)
 		req.Host = host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := noRedirects.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "<title>Todo list</title>") {
-			t.Errorf("GET the app with Host %s = %d %q, want the app", host, resp.StatusCode, body)
+		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != link {
+			t.Errorf("GET the app's old link with Host %s = %d %q to %q, want 302 to %s", host, resp.StatusCode, body,
+				resp.Header.Get("Location"), link)
 		}
 	}
 }

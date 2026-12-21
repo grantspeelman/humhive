@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
 	"github.com/grantspeelman/humhive/internal/tailnet"
+	"github.com/grantspeelman/humhive/internal/web"
 )
 
 // realTailnet is the build's own newTailnet (after any init has swapped
@@ -229,7 +231,7 @@ func (b syncBuffer) Write(p []byte) (int, error) {
 func TestServeServesUntilCancelled(t *testing.T) {
 	keepStandardLog(t)
 	data, state := t.TempDir(), t.TempDir()
-	node := fake.NewTailnet("")
+	node := appsTailnet{fake.NewTailnet(""), make(chan func(int) http.Handler, 1)}
 	node.JoinAs(fake.TailnetDomain, core.Person{Login: "gman@example.com", Name: "Gman"})
 	stateDir := useTailnet(t, node)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -269,6 +271,17 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET an unknown app = %d, want 404", resp.StatusCode)
 	}
+	// The node gets each app port's handler: an app's, where the API isn't
+	// found.
+	apps := <-node.apps
+	r := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ me { login } }"}`))
+	r.Host = fake.TailnetDomain + ":8400"
+	r.Header.Set("X-Humhive", "1")
+	w := httptest.NewRecorder()
+	web.Loopback(apps(8400)).ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("POST /graphql on an app port = %d %q, want 404", w.Code, w.Body)
+	}
 	// The node reported who it joined as, so the store has its admin, and a
 	// caller on the loopback listener is that admin.
 	var me string
@@ -299,7 +312,7 @@ func TestRunReportsAServeFailure(t *testing.T) {
 	ln.Close()
 	var stderr bytes.Buffer
 
-	code := run(t.Context(), ln, http.NotFoundHandler(), fake.NewTailnet(""), nil, &stderr)
+	code := run(t.Context(), ln, http.NotFoundHandler(), nil, fake.NewTailnet(""), nil, &stderr)
 
 	if code != 1 || !strings.Contains(stderr.String(), "closed") {
 		t.Errorf("run on a closed listener: exit %d, stderr %q; want 1 and the error", code, &stderr)
@@ -332,4 +345,17 @@ func askMe(t *testing.T, url string) string {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	return string(body)
+}
+
+// appsTailnet is a fake tailnet that hands over the app ports' handlers it's
+// given to serve, on apps.
+type appsTailnet struct {
+	*fake.Tailnet
+	apps chan func(int) http.Handler
+}
+
+func (a appsTailnet) Serve(ctx context.Context, handler http.Handler, apps func(int) http.Handler,
+	joined func(context.Context, core.Person) error) error {
+	a.apps <- apps
+	return a.Tailnet.Serve(ctx, handler, apps, joined)
 }

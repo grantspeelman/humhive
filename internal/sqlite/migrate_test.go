@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,8 +88,8 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 3 {
-		t.Errorf("version = %d, want 3", v)
+	if v := dbVersion(t, store.db); v != 4 {
+		t.Errorf("version = %d, want 4", v)
 	}
 	if !hasColumn(t, store.db, "owner_login") || !hasColumn(t, store.db, "owner_name") {
 		t.Error("apps has no owner columns")
@@ -96,8 +97,11 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 	if !hasColumn(t, store.db, "sharing") {
 		t.Error("apps has no sharing column")
 	}
-	if v := dbVersion(t, reopened(t, store, path).db); v != 3 {
-		t.Errorf("version after reopening = %d, want 3", v)
+	if !hasColumn(t, store.db, "port") {
+		t.Error("apps has no port column")
+	}
+	if v := dbVersion(t, reopened(t, store, path).db); v != 4 {
+		t.Errorf("version after reopening = %d, want 4", v)
 	}
 }
 
@@ -107,8 +111,8 @@ func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
 	path := oldDatabase(t, beforeOwners)
 
 	store := opened(t, path)
-	if v := dbVersion(t, store.db); v != 3 {
-		t.Errorf("version = %d, want 3", v)
+	if v := dbVersion(t, store.db); v != 4 {
+		t.Errorf("version = %d, want 4", v)
 	}
 	// It's Just me, as every app is until its owner shares it.
 	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) || app.Sharing != core.JustMe {
@@ -144,8 +148,8 @@ PRAGMA user_version = 1`)
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 3 {
-		t.Errorf("version = %d, want 3", v)
+	if v := dbVersion(t, store.db); v != 4 {
+		t.Errorf("version = %d, want 4", v)
 	}
 	if admin, err := store.Admin(t.Context()); err != nil || admin != gman {
 		t.Errorf("Admin() = %+v, %v; want Gman kept", admin, err)
@@ -231,5 +235,56 @@ func TestAddOwnersReportsAFailedLook(t *testing.T) {
 
 	if err == nil || !strings.HasPrefix(err.Error(), "look for apps.owner_login: ") {
 		t.Errorf("addOwners() = %v, want the error looking for the column", err)
+	}
+}
+
+// A database from before apps had ports (version 3) gives its apps ports
+// from 8400 in the order they were added, oldest first, and the next app
+// the port after.
+func TestOpenGivesAppsFromBeforePortsTheirPorts(t *testing.T) {
+	path := oldDatabase(t, beforeOwners+`;
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-3', 'newest', 'Newest', '<title>Newest</title>', 2);
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-2', 'middle', 'Middle', '<title>Middle</title>', 1);
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-4', 'twin', 'Twin', '<title>Twin</title>', 2)`)
+	store := opened(t, path)
+
+	apps, err := store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports := map[string]int{}
+	for _, app := range apps {
+		ports[app.Slug] = app.Port
+	}
+	// Two added at the same time go in the order they were written.
+	if want := map[string]int{"todo": 8400, "middle": 8401, "newest": 8402, "twin": 8403}; !maps.Equal(ports, want) {
+		t.Errorf("ports = %v, want %v", ports, want)
+	}
+	added, err := store.Add(t.Context(), todo("id-5", "later"), core.AppPorts)
+	if err != nil || added.Port != 8404 {
+		t.Errorf("Add() = %+v, %v; want the next port, 8404", added, err)
+	}
+}
+
+// A database with no apps gives the first app the range's first port.
+func TestOpenWithNoAppsStartsPortsAtTheRangesStart(t *testing.T) {
+	store := opened(t, oldDatabase(t, beforeOwners+`;
+DELETE FROM apps`))
+
+	added, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
+
+	if err != nil || added.Port != 8400 {
+		t.Errorf("Add() = %+v, %v; want port 8400", added, err)
+	}
+}
+
+// Two apps can't have the same port.
+func TestPortsAreUnique(t *testing.T) {
+	store := withTodoAnd(t, `UPDATE app_ports SET last_given = 0`)
+
+	_, err := store.Add(t.Context(), todo("id-2", "other"), core.AppPorts)
+
+	if err == nil {
+		t.Error("Add() with a port another app has: no error")
 	}
 }

@@ -50,8 +50,8 @@ func TestStoreAPIDeploysAndLists(t *testing.T) {
 
 	apps, err := store.Apps(t.Context())
 	want := []mcpserver.App{
-		{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"},
-		{Slug: "app-2", Name: "App 2", Link: "https://humhive.tail-test.ts.net/apps/app-2/"},
+		{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"},
+		{Slug: "app-2", Name: "App 2", Link: "https://humhive.tail-test.ts.net:8401/"},
 	}
 	if err != nil || len(apps) != 2 || apps[0] != want[0] || apps[1] != want[1] {
 		t.Errorf("Apps = %+v, %v; want %+v", apps, err, want)
@@ -101,7 +101,7 @@ func TestStoreAPIUpdatesAnAppAndKeepsItsVersions(t *testing.T) {
 
 	app, err := store.Deploy(t.Context(), []byte("one again"), "app-1")
 
-	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"}
 	if err != nil || app != want {
 		t.Errorf("Deploy with a slug = %+v, %v; want %+v", app, err, want)
 	}
@@ -139,7 +139,7 @@ func TestStoreAPIRemovesAnApp(t *testing.T) {
 
 	app, err := store.Remove(t.Context(), "app-1")
 
-	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"}
 	if err != nil || app != want {
 		t.Errorf("Remove = %+v, %v; want %+v", app, err, want)
 	}
@@ -152,9 +152,11 @@ func TestStoreAPIRemovesAnApp(t *testing.T) {
 	if _, err := store.Remove(t.Context(), "app-1"); err != mcpserver.ErrNoSuchApp {
 		t.Errorf("Remove again = %v, want ErrNoSuchApp", err)
 	}
-	// As in the real store, a removed app's slug is free again.
-	if next, _ := store.Deploy(t.Context(), []byte("three"), ""); next.Slug != "app-1" || next.Name != "App 1" {
-		t.Errorf("the next app = %+v, want app-1 again", next)
+	// As in the real store, a removed app's slug is free again, but not its
+	// port.
+	if next, _ := store.Deploy(t.Context(), []byte("three"), ""); next.Slug != "app-1" || next.Name != "App 1" ||
+		next.Link != "https://humhive.tail-test.ts.net:8402/" {
+		t.Errorf("the next app = %+v, want app-1 again, on port 8402", next)
 	}
 	if next, _ := store.Deploy(t.Context(), []byte("four"), ""); next.Slug != "app-3" {
 		t.Errorf("the app after that = %+v, want app-3", next)
@@ -193,7 +195,7 @@ func TestTailnetServeWaitsForItsContext(t *testing.T) {
 	cancel()
 	called := false
 
-	err := fake.NewTailnet("").Serve(ctx, nil, func(context.Context, core.Person) error {
+	err := fake.NewTailnet("").Serve(ctx, nil, nil, func(context.Context, core.Person) error {
 		called = true
 		return nil
 	})
@@ -209,7 +211,7 @@ func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var got core.Person
 
-	err := tailnet.Serve(ctx, nil, func(_ context.Context, p core.Person) error {
+	err := tailnet.Serve(ctx, nil, nil, func(_ context.Context, p core.Person) error {
 		got = p
 		cancel()
 		return nil
@@ -223,7 +225,7 @@ func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
 func TestTailnetServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
 	boom := errors.New("boom")
 
-	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, func(context.Context, core.Person) error { return boom })
+	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, nil, func(context.Context, core.Person) error { return boom })
 
 	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "record who joined the store: ") {
 		t.Errorf("Serve() = %v, want the joined error", err)
@@ -234,7 +236,7 @@ func TestTailnetServeFailsWithErr(t *testing.T) {
 	boom := errors.New("boom")
 	tailnet := &fake.Tailnet{Err: boom}
 
-	if err := tailnet.Serve(t.Context(), nil, nil); err != boom {
+	if err := tailnet.Serve(t.Context(), nil, nil, nil); err != boom {
 		t.Errorf("Serve() = %v, want Err", err)
 	}
 }
@@ -354,5 +356,30 @@ func TestStoreAPIRefusesSomeoneElsesApp(t *testing.T) {
 	// An unknown slug is still not found.
 	if _, err := store.Remove(t.Context(), "nope"); err != mcpserver.ErrNoSuchApp {
 		t.Errorf("Remove(nope) = %v, want ErrNoSuchApp", err)
+	}
+}
+
+func TestTailnetServesTheAppPortsAskedFor(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	tailnet.ServeApp(8400)
+	tailnet.ServeApp(8401)
+
+	// Before the join, nothing listens, and apps have no host.
+	if tailnet.Serves(8400) || tailnet.AppHost(8400) != "" {
+		t.Errorf("before joining: Serves(8400) = %v, AppHost(8400) = %q; want neither", tailnet.Serves(8400), tailnet.AppHost(8400))
+	}
+	tailnet.Join(fake.TailnetDomain)
+	if !tailnet.Serves(8400) || !tailnet.Serves(8401) || tailnet.Serves(8402) {
+		t.Error("after joining: want 8400 and 8401 served, and not 8402")
+	}
+	if got, want := tailnet.AppHost(8401), "humhive.tail-test.ts.net:8401"; got != want {
+		t.Errorf("AppHost(8401) = %q, want %q", got, want)
+	}
+
+	tailnet.StopApp(8400)
+	tailnet.StopApp(8402)
+
+	if tailnet.Serves(8400) || !tailnet.Serves(8401) {
+		t.Error("after StopApp(8400): want 8400 closed and 8401 still served")
 	}
 }

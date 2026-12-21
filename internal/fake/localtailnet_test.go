@@ -36,15 +36,25 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// serveInBackground runs node.Serve, serving nothing and recording no
-// one, until the returned cancel; Serve's error comes on served.
+// serveInBackground runs node.Serve, serving nothing on the store's
+// addresses and echoing who calls on the apps', and recording no one, until
+// the returned cancel; Serve's error comes on served.
 func serveInBackground(t *testing.T, node *LocalTailnet) (cancel context.CancelFunc, served chan error) {
 	ctx, cancel := context.WithCancel(t.Context())
 	served = make(chan error, 1)
 	go func() {
-		served <- node.Serve(ctx, http.NotFoundHandler(), func(context.Context, core.Person) error { return nil })
+		served <- node.Serve(ctx, http.NotFoundHandler(), echoApp, func(context.Context, core.Person) error { return nil })
 	}()
 	return cancel, served
+}
+
+// echoApp is the handler of the app on the port: it answers with the port
+// and who is calling.
+func echoApp(port int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _ := core.CallerOf(r.Context())
+		fmt.Fprintf(w, "app %d to %s", port, c.Login)
+	})
 }
 
 // noEnv is an empty environment.
@@ -89,7 +99,7 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 		served <- node.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := core.CallerOf(r.Context())
 			io.WriteString(w, "hello from "+r.Host+" to "+c.Login+" "+fmt.Sprint(err))
-		}), joined)
+		}), echoApp, joined)
 	}()
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -260,9 +270,104 @@ func TestLocalTailnetFailsWhenItCantRecordWhoJoined(t *testing.T) {
 	boom := errors.New("boom")
 	node := NewLocalTailnet(io.Discard, noEnv)
 
-	err := node.Serve(t.Context(), http.NotFoundHandler(), func(context.Context, core.Person) error { return boom })
+	err := node.Serve(t.Context(), http.NotFoundHandler(), echoApp, func(context.Context, core.Person) error { return boom })
 
 	if want := "record who joined the store: boom"; err == nil || err.Error() != want || node.Domain() != "" {
 		t.Errorf("Serve = %v with Domain() %q, want %q and not joined", err, node.Domain(), want)
+	}
+}
+
+// appAddresses waits for the line that says where the app port is, and
+// returns the owner's address of it and the family member's.
+func appAddresses(t *testing.T, out *syncBuffer, port int) (owner, family string) {
+	t.Helper()
+	line := regexp.MustCompile(fmt.Sprintf(`(?m)^humhive: on the local test tailnet; app port %d is at https://(127\.0\.0\.1:\d+)/, `+
+		`and a family member, Sam, has it at https://(127\.0\.0\.1:\d+)/$`, port))
+	waitFor(t, fmt.Sprintf("app port %d's line", port), func() bool { return line.MatchString(out.String()) })
+	m := line.FindStringSubmatch(out.String())
+	return m[1], m[2]
+}
+
+// getApp fetches / at the address, or says why it couldn't.
+func getApp(t *testing.T, address string) string {
+	t.Helper()
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	defer client.CloseIdleConnections()
+	res, err := client.Get("https://" + address + "/")
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return string(body)
+}
+
+// Each app port asked for gets a loopback port for the owner and one for
+// the family member, opened once it serves, closed when stopped.
+func TestLocalTailnetServesEachAppPortForTheOwnerAndTheFamily(t *testing.T) {
+	var out syncBuffer
+	node := NewLocalTailnet(&out, noEnv)
+	node.ServeApp(8400)
+	node.StopApp(8402)
+	if got := node.AppHost(8400); got != "" {
+		t.Errorf("AppHost(8400) before serving = %q, want none", got)
+	}
+	cancel, served := serveInBackground(t, node)
+
+	owner, family := appAddresses(t, &out, 8400)
+	if owner == family || node.AppHost(8400) != owner {
+		t.Fatalf("app port 8400 is at %s and %s, AppHost(8400) = %q; want two addresses, the owner's its host",
+			owner, family, node.AppHost(8400))
+	}
+	if got := getApp(t, owner); got != "app 8400 to gman@example.com" {
+		t.Errorf("app port 8400 for the owner = %q, want the app, to Gman", got)
+	}
+	if got := getApp(t, family); got != "app 8400 to sam@example.com" {
+		t.Errorf("app port 8400 for the family = %q, want the app, to Sam", got)
+	}
+
+	// A port asked for while it serves opens at once, once.
+	node.ServeApp(8401)
+	node.ServeApp(8401)
+	owner1, _ := appAddresses(t, &out, 8401)
+	if got := getApp(t, owner1); got != "app 8401 to gman@example.com" {
+		t.Errorf("app port 8401 = %q, want the app", got)
+	}
+	if n := strings.Count(out.String(), "app port 8401 is at"); n != 1 {
+		t.Errorf("app port 8401 was opened %d times, want once", n)
+	}
+
+	node.StopApp(8400)
+	if got := node.AppHost(8400); got != "" {
+		t.Errorf("AppHost(8400) once stopped = %q, want none", got)
+	}
+	for _, address := range []string{owner, family} {
+		if got := getApp(t, address); !strings.HasPrefix(got, "error: ") {
+			t.Errorf("app port 8400 at %s once stopped = %q, want nothing listening", address, got)
+		}
+	}
+
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve = %v, want context.Canceled", err)
+	}
+	if got := node.AppHost(8401); got != "" {
+		t.Errorf("AppHost(8401) after Serve = %q, want none", got)
+	}
+	if got := getApp(t, owner1); !strings.HasPrefix(got, "error: ") {
+		t.Errorf("app port 8401 after Serve = %q, want nothing listening", got)
+	}
+
+	// Served again, it opens the ports it still has, and not the stopped one.
+	out = syncBuffer{}
+	cancel, served = serveInBackground(t, node)
+	again, _ := appAddresses(t, &out, 8401)
+	if got := getApp(t, again); got != "app 8401 to gman@example.com" {
+		t.Errorf("app port 8401 served again = %q, want the app", got)
+	}
+	cancel()
+	<-served
+	if strings.Contains(out.String(), "app port 8400") {
+		t.Errorf("served again, it said %q, want app port 8400 left closed", out.String())
 	}
 }

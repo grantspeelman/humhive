@@ -362,12 +362,16 @@ type Mutation {
   store, updates that app. The app's name is the file's <title>; HTML without
   a <title> is rejected.
 
-  A new app's slug (the last part of its address) comes from its name, with
-  -2, -3 and so on added when another app already has it. An update replaces
+  A new app's slug comes from its name, with -2, -3 and so on added when
+  another app already has it, and it gets an address of its own (its link). An update replaces
   the app's HTML and name but keeps its slug, so its link stays the same even
   when the <title> changes; the version it replaces is kept for a later
   restore, and its owner stays the same. A slug no app has is an error with the
-  message: "no app with that slug; omit slug to create one".
+  message: "no app with that slug; omit slug to create one". Once the store
+  has given out every app address it has, adding a new app is an error with
+  the message: "the store has given out every app address it has (ports 8400
+  to 8999), and an app's address is never given out twice, so it can't add a
+  new app; you can still update an app it has". Updates still work.
 
   A new app belongs to whoever adds it (on the store's laptop, the admin). Only
   an app's owner or the admin can update it; anyone else gets an error with the
@@ -403,14 +407,19 @@ type Mutation {
 
 "An app in the store."
 type App {
-  "The app's short name in its address, unique in the store."
+  """
+  The app's short name, unique in the store, which deployApp, removeApp and
+  shareApp take. A removed app's slug can be given to a later app.
+  """
   slug: String!
   "The app's name, from its <title>."
   name: String!
   """
-  Where the app opens, on the owner's tailnet:
-  https://humhive.<tailnet>.ts.net/apps/<slug>/. Null until the store has
-  joined the tailnet (its owner hasn't logged in to Tailscale yet).
+  Where the app opens, on the owner's tailnet: the root of a port of the
+  store's own, like https://humhive.<tailnet>.ts.net:8400/. Each app has its
+  own port, which an update keeps and which is never given to another app,
+  even once this one is removed. Null until the store has joined the tailnet
+  (its owner hasn't logged in to Tailscale yet).
   """
   link: String
   """

@@ -10,6 +10,15 @@
 // device the caller is signed in on. Until a step signs someone in, requests
 // come in on the loopback listener, so the caller is whoever is on the
 // store's laptop: the admin. That default lives only here.
+//
+// Which handler answers is decided by the address's port, as the listener
+// decides on the real node (ADR 0028): the store's on the default port, and
+// on an app's port that app's handler (web.NewAppHandler), but only while
+// the fake tailnet serves the port; otherwise nothing is listening there.
+// Apps are never on the loopback listener, so on the store's laptop an
+// app's address is opened over the tailnet, from the laptop's own address,
+// where its Tailscale is signed in as whoever joined the store: Gman, the
+// admin, until a step says otherwise.
 package features
 
 import (
@@ -28,6 +37,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +156,10 @@ func initializeScenario(sc *godog.ScenarioContext) {
 			return ctx, err
 		}
 		s.db = db
-		s.tailnet = fake.NewTailnet(fake.TailnetDomain)
+		s.tailnet = fake.NewTailnet("")
+		admin := s.person("Gman")
+		s.tailnet.JoinAs(fake.TailnetDomain, admin)
+		s.tailnet.AddPeer(laptopAddress, admin)
 		return ctx, s.start(ctx)
 	})
 	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
@@ -203,6 +216,14 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.When(`^I deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.updateApp)
 	sc.When(`^I try to deploy an app titled "([^"]*)" with the slug "([^"]*)"$`, s.tryToUpdateApp)
 	sc.When(`^I remove the app with the slug "([^"]*)"$`, s.removeApp)
+	sc.Given(`^I have removed the app with the slug "([^"]*)"$`, s.removeApp)
+	sc.When(`^I try to add an app titled "([^"]*)"$`, func(title string) { s.err = s.addApp(title) })
+	sc.Given(`^every app address has been given to an app that's since been removed$`, s.useUpAddresses)
+	sc.Then(`^"([^"]*)" has an address apart from the store's and from "([^"]*)"'s$`, s.hasAddressApart)
+	sc.Then(`^opening "([^"]*)" at its own address shows "([^"]*)"$`, s.opensAtItsAddress)
+	sc.Then(`^I'm sent on to "([^"]*)" at its own address$`, s.sentOn)
+	sc.When(`^I try to manage the store from "([^"]*)"'s own address$`, s.tryToManageFrom)
+	sc.Then(`^the store isn't found there$`, s.storeNotFound)
 	sc.When(`^I try to remove the app with the slug "([^"]*)"$`, s.tryToRemoveApp)
 	sc.Given(`^"([^"]*)" has added an app titled "([^"]*)"$`, s.addedBy)
 	sc.Then(`^"([^"]*)" is unchanged$`, s.isUnchanged)
@@ -215,7 +236,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^opening "([^"]*)" shows "([^"]*)"$`, s.opens)
 	sc.Then(`^"([^"]*)" can be added to the Home Screen as "([^"]*)"$`, s.addsToHomeScreen)
 	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
-	sc.When(`^I open "([^"]*)"$`, s.openApp)
+	sc.When(`^I open "([^"]*)"$`, s.openAppOrAddress)
 	sc.Then(`^I see "([^"]*)"$`, s.see)
 	sc.Then(`^I can open "([^"]*)"$`, s.canOpen)
 	sc.Then(`^"([^"]*)" can open "([^"]*)"$`, func(name, title string) error {
@@ -392,13 +413,138 @@ func (s *store) as(name string, step func() error) error {
 // openApp opens the app titled title at its address, as a browser does,
 // whether or not I can see it in my apps. A refusal is what I'm told.
 func (s *store) openApp(title string) error {
-	w, err := s.open(s.service.Link(slugOf(title)))
+	link, err := s.linkOf(title)
+	if err != nil {
+		return err
+	}
+	return s.openAddress(link)
+}
+
+// openAppOrAddress opens what the step names: an address (an old link,
+// say), or else the app titled that.
+func (s *store) openAppOrAddress(what string) error {
+	if strings.Contains(what, "://") {
+		return s.openAddress(what)
+	}
+	return s.openApp(what)
+}
+
+// openAddress opens the address, as a browser does, without following a
+// redirect. Anything but the page is what I'm told.
+func (s *store) openAddress(address string) error {
+	w, err := s.open(address)
 	if err != nil {
 		return err
 	}
 	s.opened, s.err = w, nil
 	if w.Code != http.StatusOK {
 		s.err = pageError{code: w.Code, text: w.Body.String()}
+	}
+	return nil
+}
+
+// linkOf is the address of the app titled title, looked up from the store's
+// own laptop, as the admin, who sees every app.
+func (s *store) linkOf(title string) (string, error) {
+	var link string
+	err := s.onLaptop(func() error {
+		a, err := s.find(title)
+		link = a.Link
+		return err
+	})
+	return link, err
+}
+
+// sentOn checks that the address I last opened sent me on to the app titled
+// title at its own address, and that the app is there.
+func (s *store) sentOn(title string) error {
+	link, err := s.linkOf(title)
+	if err != nil {
+		return err
+	}
+	if s.opened == nil || s.opened.Code != http.StatusFound || s.opened.Header().Get("Location") != link {
+		return fmt.Errorf("I was answered %v, want sent on to %s", s.opened, link)
+	}
+	return s.opens(link, title)
+}
+
+// hasAddressApart checks that the app titled title has an address of its
+// own: another origin than the store's and the other app's.
+func (s *store) hasAddressApart(title, other string) error {
+	link, err := s.linkOf(title)
+	if err != nil {
+		return err
+	}
+	otherLink, err := s.linkOf(other)
+	if err != nil {
+		return err
+	}
+	origin := func(address string) string {
+		u, _ := url.Parse(address)
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		return u.Scheme + "://" + u.Hostname() + ":" + port
+	}
+	store := "https://" + s.tailnet.Domain() + "/"
+	if link == "" || origin(link) == origin(store) || origin(link) == origin(otherLink) {
+		return fmt.Errorf("%q is at %q, the store at %q and %q at %q; want an origin of its own", title, link, store, other, otherLink)
+	}
+	return nil
+}
+
+// opensAtItsAddress opens the app titled title at its own address.
+func (s *store) opensAtItsAddress(title, shows string) error {
+	link, err := s.linkOf(title)
+	if err != nil {
+		return err
+	}
+	return s.opens(link, shows)
+}
+
+// tryToManageFrom asks the API at the app titled title's own address what
+// apps the store has, as a page there might, keeping the answer.
+func (s *store) tryToManageFrom(title string) error {
+	link, err := s.linkOf(title)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		return err
+	}
+	h, app, err := s.listener(u)
+	if err != nil {
+		return err
+	}
+	r := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ apps { slug } }"}`))
+	r.Host = u.Host
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(web.Header, "1")
+	s.opened = s.send(r, h, app)
+	return nil
+}
+
+// storeNotFound checks that the last try at managing the store found
+// nothing there.
+func (s *store) storeNotFound() error {
+	if s.opened == nil || s.opened.Code != http.StatusNotFound {
+		return fmt.Errorf("the store answered %v, want 404 Not Found", s.opened)
+	}
+	return nil
+}
+
+// useUpAddresses adds apps until every app address has been given out,
+// removing each before the next, so the store never holds more than one.
+func (s *store) useUpAddresses() error {
+	for range core.AppPorts.Last - core.AppPorts.First + 1 {
+		if err := s.addApp("Stopgap"); err != nil {
+			return err
+		}
+		if err := s.removeApp("stopgap"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -637,15 +783,39 @@ func (s *store) hasAddress(name, address string) error {
 	return nil
 }
 
-// open opens an address on the store, as a browser does.
+// errNothingListening is opening an address on a port nothing listens on.
+var errNothingListening = errors.New("nothing is listening there")
+
+// listener returns the handler of the listener at the address's port, as
+// the node routes by listener: the store's on the default port (or 443),
+// or the app's on its port while the tailnet serves it, and whether it's an
+// app's. Anything else is errNothingListening.
+func (s *store) listener(u *url.URL) (http.Handler, bool, error) {
+	port := u.Port()
+	if port == "" || port == "443" {
+		return s.handler, false, nil
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || !s.tailnet.Serves(n) {
+		return nil, false, fmt.Errorf("opening %s: %w", u, errNothingListening)
+	}
+	return web.NewAppHandler(s.service, n), true, nil
+}
+
+// open opens an address on the store, as a browser does, at the listener
+// its port names.
 func (s *store) open(address string) (*httptest.ResponseRecorder, error) {
 	u, err := url.Parse(address)
 	if err != nil {
 		return nil, err
 	}
-	r := httptest.NewRequest(http.MethodGet, u.Path, nil)
+	h, app, err := s.listener(u)
+	if err != nil {
+		return nil, err
+	}
+	r := httptest.NewRequest(http.MethodGet, u.RequestURI(), nil)
 	r.Host = u.Host
-	return s.send(r), nil
+	return s.send(r, h, app), nil
 }
 
 func (s *store) opens(address, title string) error {
@@ -659,8 +829,13 @@ func (s *store) opens(address, title string) error {
 	return nil
 }
 
+// findsNothing checks that opening the address finds no page: nothing
+// listens there, or it's not found.
 func (s *store) findsNothing(address string) error {
 	w, err := s.open(address)
+	if errors.Is(err, errNothingListening) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -686,9 +861,10 @@ type manifest struct {
 // get fetches an address from the store, failing unless it's 200 with that
 // Content-Type.
 func (s *store) get(address *url.URL, contentType string) ([]byte, error) {
-	r := httptest.NewRequest(http.MethodGet, address.Path, nil)
-	r.Host = address.Host
-	w := s.send(r)
+	w, err := s.open(address.String())
+	if err != nil {
+		return nil, err
+	}
 	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != contentType {
 		return nil, fmt.Errorf("GET %s gave %d %s, want 200 %s", address, w.Code, got, contentType)
 	}
@@ -791,15 +967,22 @@ func (s *store) hasIcons(name string, small, large int) error {
 	return nil
 }
 
-// send sends r to the store the way I reach it: on the loopback listener
-// (web.Loopback, as humhive serve wires it) when I'm on the store's laptop,
-// or else on the tailnet from my device's address, where the fake tailnet's
-// WhoIs says who I am.
-func (s *store) send(r *http.Request) *httptest.ResponseRecorder {
-	h := web.Loopback(s.handler)
-	if s.from != "" {
-		r.RemoteAddr = s.from + ":41234"
-		h = s.tailnet.Identify(s.handler)
+// send sends r to h, a listener's handler, the way I reach it: on the
+// tailnet from my device's address, where the fake tailnet's WhoIs says who
+// I am; or, when I'm on the store's laptop, on the loopback listener
+// (web.Loopback, as humhive serve wires it), but for an app's listener (app
+// set), which is only on the tailnet, so the laptop reaches it from its own
+// tailnet address.
+func (s *store) send(r *http.Request, h http.Handler, app bool) *httptest.ResponseRecorder {
+	from := s.from
+	if from == "" && app {
+		from = laptopAddress
+	}
+	if from != "" {
+		r.RemoteAddr = from + ":41234"
+		h = s.tailnet.Identify(h)
+	} else {
+		h = web.Loopback(h)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -820,7 +1003,7 @@ func (s *store) graphql(body io.Reader, contentType string, out any) error {
 	}
 	r.Header.Set("Content-Type", contentType)
 	r.Header.Set(web.Header, "1")
-	w := s.send(r)
+	w := s.send(r, s.handler, false)
 	var resp struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {

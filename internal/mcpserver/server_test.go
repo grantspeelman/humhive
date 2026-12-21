@@ -204,7 +204,7 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 
 	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html)})
 
-	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 
 	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html), "slug": "app-1"})
 
-	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	if err != nil {
 		t.Fatal(err)
@@ -452,8 +452,8 @@ func TestListApps(t *testing.T) {
 	res, text = call(t, cs, "list_apps", map[string]any{})
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
-		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
-		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
+		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net:8400/` + "\n" +
+		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net:8401/` + "\n" +
 		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/"
 	if res.IsError || text != want {
 		t.Errorf("list_apps = %q (error %v), want %q", text, res.IsError, want)

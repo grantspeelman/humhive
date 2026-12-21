@@ -75,12 +75,12 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 		// for the user, which starts with the link and ends with the store
 		// page.
 		{"deploy_app", map[string]any{"path": path}, `Deployed "Todo list" (slug todo-list). ` + note +
-			`**Todo list** is on Humhive. Open it on your laptop or phone: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			`**Todo list** is on Humhive. Open it on your laptop or phone: https://humhive.tail-test.ts.net:8400/` + "\n\n" +
 			"Scan this QR code with your phone to open it there:\n\n```\n", false},
-		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net/apps/todo-list/` +
+		{"list_apps", nil, `- "Todo list" (slug todo-list): https://humhive.tail-test.ts.net:8400/` +
 			"\nThe store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/", false},
 		{"deploy_app", map[string]any{"path": changed, "slug": "todo-list"}, `Updated "Chores" (slug todo-list). ` + note +
-			`**Chores** is updated, at the same link: https://humhive.tail-test.ts.net/apps/todo-list/` + "\n\n" +
+			`**Chores** is updated, at the same link: https://humhive.tail-test.ts.net:8400/` + "\n\n" +
 			"Scan this QR code with your phone to open it there:\n\n```\n", false},
 		{"remove_app", map[string]any{"slug": "todo-list"},
 			`Removed "Chores" (slug todo-list). It's gone from Humhive and its link no longer opens. ` +

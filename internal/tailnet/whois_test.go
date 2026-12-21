@@ -134,7 +134,7 @@ func TestServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
 	node := &Node{server: testServer(t, url, Hostname), out: io.Discard}
 	boom := errors.New("boom")
 
-	err := node.Serve(t.Context(), echoCaller, func(context.Context, core.Person) error { return boom })
+	err := node.Serve(t.Context(), echoCaller, echoApp, func(context.Context, core.Person) error { return boom })
 
 	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "record who joined the store: ") {
 		t.Errorf("Serve = %v, want the joined error", err)

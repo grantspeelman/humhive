@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func todo(id, slug string) core.App {
 func TestAddThenGet(t *testing.T) {
 	store := memory(t)
 
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(t.Context(), "todo")
@@ -48,11 +49,11 @@ func TestAddThenGet(t *testing.T) {
 
 func TestAddRefusesATakenSlug(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 
-	err := store.Add(t.Context(), todo("id-2", "todo"))
+	_, err := store.Add(t.Context(), todo("id-2", "todo"), core.AppPorts)
 
 	if !errors.Is(err, core.ErrSlugTaken) {
 		t.Errorf("Add() with a taken slug: error = %v, want ErrSlugTaken", err)
@@ -64,12 +65,12 @@ func TestAddRefusesATakenSlug(t *testing.T) {
 
 func TestAddReportsOtherErrors(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 
 	// The same ID with another slug isn't a slug clash.
-	err := store.Add(t.Context(), todo("id-1", "other"))
+	_, err := store.Add(t.Context(), todo("id-1", "other"), core.AppPorts)
 
 	if err == nil || errors.Is(err, core.ErrSlugTaken) {
 		t.Errorf("Add() with a used ID: error = %v, want a database error", err)
@@ -81,7 +82,7 @@ func TestListIsOldestFirstWithoutHTML(t *testing.T) {
 	later := todo("id-1", "later")
 	later.CreatedAt = when.Add(time.Hour)
 	for _, app := range []core.App{later, todo("id-2", "first"), todo("id-3", "second")} {
-		if err := store.Add(t.Context(), app); err != nil {
+		if _, err := store.Add(t.Context(), app, core.AppPorts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +143,7 @@ func TestClosedStoreErrors(t *testing.T) {
 	store := memory(t)
 	store.Close()
 
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err == nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err == nil {
 		t.Error("Add() on a closed store: no error")
 	}
 	if _, err := store.List(t.Context()); err == nil {
@@ -162,7 +163,7 @@ func TestClosedStoreErrors(t *testing.T) {
 func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	store := opened(t, path)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 
@@ -229,7 +230,7 @@ func versions(t *testing.T, store *Store, id string) []string {
 
 func TestReplaceKeepsTheOldVersion(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 	first, second := when.Add(time.Hour), when.Add(2*time.Hour)
@@ -339,7 +340,7 @@ INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Tod
 func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), todo("id-2", "other")} {
-		if err := store.Add(t.Context(), app); err != nil {
+		if _, err := store.Add(t.Context(), app, core.AppPorts); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when, admin); err != nil {
@@ -397,7 +398,7 @@ var (
 func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{owned("id-1", "todo", sam), todo("id-2", "nobodys")} {
-		if err := store.Add(t.Context(), app); err != nil {
+		if _, err := store.Add(t.Context(), app, core.AppPorts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -469,7 +470,7 @@ func TestAppsKeepTheirOwnerAndSharing(t *testing.T) {
 	store := memory(t)
 	samsFamilyTodo := owned("id-1", "todo", sam)
 	samsFamilyTodo.Sharing = core.Family
-	if err := store.Add(t.Context(), samsFamilyTodo); err != nil {
+	if _, err := store.Add(t.Context(), samsFamilyTodo, core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 
@@ -525,7 +526,7 @@ func TestTheFirstAdminStays(t *testing.T) {
 func TestRecordAdminGivesAppsWithoutAnOwnerToTheAdmin(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), owned("id-2", "notes", sam)} {
-		if err := store.Add(t.Context(), app); err != nil {
+		if _, err := store.Add(t.Context(), app, core.AppPorts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -583,7 +584,7 @@ func TestRecordAdminReportsAFailedHandOver(t *testing.T) {
 func withTodoAnd(t *testing.T, statements string) *Store {
 	t.Helper()
 	store := memory(t)
-	if err := store.Add(t.Context(), todo("id-1", "todo")); err != nil {
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(t.Context(), statements); err != nil {
@@ -600,7 +601,7 @@ func TestAddRefusesAnUnknownSharing(t *testing.T) {
 		app := todo("id-1", "todo")
 		app.Sharing = sharing
 
-		if err := store.Add(t.Context(), app); err == nil || errors.Is(err, core.ErrSlugTaken) {
+		if _, err := store.Add(t.Context(), app, core.AppPorts); err == nil || errors.Is(err, core.ErrSlugTaken) {
 			t.Errorf("Add() shared with %q: error = %v, want the database's", sharing, err)
 		}
 	}
@@ -611,7 +612,7 @@ func TestAddRefusesAnUnknownSharing(t *testing.T) {
 
 func TestOnlyTheOwnerOrTheAdminSharesAnApp(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), owned("id-1", "todo", sam)); err != nil {
+	if _, err := store.Add(t.Context(), owned("id-1", "todo", sam), core.AppPorts); err != nil {
 		t.Fatal(err)
 	}
 	sharing := func() core.Sharing {
@@ -658,5 +659,129 @@ func TestShareReportsAFailedUpdate(t *testing.T) {
 
 	if err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Share() error = %v, want a database error", err)
+	}
+}
+
+// ports is a range of two ports, for the tests that use them all up.
+var ports = core.PortRange{First: 8400, Last: 8401}
+
+func TestAddGivesEachAppTheNextPort(t *testing.T) {
+	store := memory(t)
+
+	first, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
+	if err != nil || first.Port != 8400 || first.Slug != "todo" || first.ID != "id-1" {
+		t.Fatalf("Add() = %+v, %v; want todo on port 8400", first, err)
+	}
+	second, err := store.Add(t.Context(), todo("id-2", "notes"), core.AppPorts)
+	if err != nil || second.Port != 8401 {
+		t.Fatalf("Add() = %+v, %v; want port 8401", second, err)
+	}
+
+	// Every way of reading an app gives its port.
+	if got, err := store.GetByPort(t.Context(), 8401); err != nil || got.Slug != "notes" || string(got.HTML) != "<title>Todo</title>" || got.Port != 8401 {
+		t.Errorf("GetByPort(8401) = %+v, %v; want notes, with its HTML", got, err)
+	}
+	if got, err := store.Get(t.Context(), "todo"); err != nil || got.Port != 8400 {
+		t.Errorf("Get(todo) = %+v, %v; want port 8400", got, err)
+	}
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 2 || apps[0].Port != 8400 || apps[1].Port != 8401 {
+		t.Errorf("List() = %+v, %v; want ports 8400 and 8401", apps, err)
+	}
+	// An update and a share keep it.
+	if got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin); err != nil || got.Port != 8400 {
+		t.Errorf("Replace() = %+v, %v; want port 8400 kept", got, err)
+	}
+	if got, err := store.Share(t.Context(), "todo", core.Family, admin); err != nil || got.Port != 8400 {
+		t.Errorf("Share() = %+v, %v; want port 8400 kept", got, err)
+	}
+	if got, err := store.Remove(t.Context(), "todo", admin); err != nil || got.Port != 8400 {
+		t.Errorf("Remove() = %+v, %v; want port 8400", got, err)
+	}
+}
+
+func TestGetByPortOfNoAppIsNotFound(t *testing.T) {
+	store := withTodoAnd(t, ``)
+
+	_, err := store.GetByPort(t.Context(), 8401)
+
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("GetByPort(8401) error = %v, want ErrNotFound", err)
+	}
+}
+
+// A removed app's port is never given again, even to an app with its slug,
+// and even after the store is opened again.
+func TestARemovedAppsPortIsNeverGivenAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "humhive.db")
+	store := opened(t, path)
+	if _, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Remove(t.Context(), "todo", admin); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := reopened(t, store, path).Add(t.Context(), todo("id-2", "todo"), core.AppPorts)
+
+	if err != nil || again.Port != 8401 {
+		t.Errorf("Add() of the same slug again = %+v, %v; want port 8401", again, err)
+	}
+}
+
+// A slug that's taken gives away no port.
+func TestATakenSlugGivesNoPort(t *testing.T) {
+	store := withTodoAnd(t, ``)
+	if _, err := store.Add(t.Context(), todo("id-2", "todo"), core.AppPorts); !errors.Is(err, core.ErrSlugTaken) {
+		t.Fatalf("Add() error = %v, want ErrSlugTaken", err)
+	}
+
+	got, err := store.Add(t.Context(), todo("id-2", "todo-2"), core.AppPorts)
+
+	if err != nil || got.Port != 8401 {
+		t.Errorf("Add() = %+v, %v; want port 8401", got, err)
+	}
+}
+
+func TestAddRefusesOnceEveryPortIsGiven(t *testing.T) {
+	store := memory(t)
+	for i, slug := range []string{"todo", "notes"} {
+		if _, err := store.Add(t.Context(), todo(fmt.Sprint("id-", i), slug), ports); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Removing an app gives no port back.
+	if _, err := store.Remove(t.Context(), "todo", admin); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.Add(t.Context(), todo("id-3", "chores"), ports)
+
+	if !errors.Is(err, core.ErrNoPortsLeft) {
+		t.Errorf("Add() error = %v, want ErrNoPortsLeft", err)
+	}
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 1 || apps[0].Slug != "notes" {
+		t.Errorf("List() = %+v, %v; want only notes", apps, err)
+	}
+}
+
+func TestAddChangesNothingWhenItCantKeepThePort(t *testing.T) {
+	tests := []struct{ name, sql, want string }{
+		{"can't read the last port", `DROP TABLE app_ports`, `add app "other": read the last port given: `},
+		{"can't record the port", `CREATE TRIGGER no_ports BEFORE UPDATE ON app_ports BEGIN SELECT RAISE(ABORT, 'no'); END`,
+			`add app "other": record its port: `},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := withTodoAnd(t, tt.sql)
+
+			_, err := store.Add(t.Context(), todo("id-2", "other"), core.AppPorts)
+
+			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("Add() error = %v, want %q...", err, tt.want)
+			}
+			if apps, err := store.List(t.Context()); err != nil || len(apps) != 1 {
+				t.Errorf("List() = %+v, %v; want only the first app", apps, err)
+			}
+		})
 	}
 }

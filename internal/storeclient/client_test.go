@@ -51,7 +51,7 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 		t.Fatalf("Apps on an empty store = %v, %v; want none", apps, err)
 	}
 	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"), "")
-	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
+	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net:8400/"}
 	if err != nil || app != want {
 		t.Fatalf("Deploy = %+v, %v; want %+v", app, err, want)
 	}
@@ -81,7 +81,7 @@ func TestUpdateAndRemoveAgainstTheRealStore(t *testing.T) {
 	}
 
 	updated, err := c.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
-	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
+	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net:8400/"}
 	if err != nil || updated != want {
 		t.Fatalf("Deploy with a slug = %+v, %v; want %+v", updated, err, want)
 	}

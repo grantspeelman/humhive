@@ -15,7 +15,8 @@ import (
 type App struct {
 	// ID identifies the app inside the store; it never changes.
 	ID string
-	// Slug is the last part of the app's address, unique in the store.
+	// Slug names the app in the API, unique in the store. A removed app's
+	// slug can be given to a later app.
 	Slug string
 	// Name is the app's <title>.
 	Name string
@@ -33,7 +34,28 @@ type App struct {
 	// Its owner and the admin may always open it (Me.MayOpen). Updates keep
 	// it.
 	Sharing Sharing
+	// Port is the port of the store's node the app is served on, its own
+	// origin (ADRs 0025 and 0028), from AppPorts. It's given when the app is
+	// added and never changes; once the app is removed no other app gets it.
+	Port int
 }
+
+// PortRange is a range of ports, First to Last, both included.
+type PortRange struct {
+	First, Last int
+}
+
+// AppPorts are the ports apps are given, 8400 to 8999 (ADR 0025 and
+// docs/spike-findings.md, "Per-app ports"). The range is fixed: a family
+// grant would name it.
+var AppPorts = PortRange{First: 8400, Last: 8999}
+
+// ErrNoPortsLeft is returned by Deploy once every port in AppPorts has been
+// given to an app. Ports are never given twice, so removing apps frees
+// none. Its message is written for the owner and the assistant.
+var ErrNoPortsLeft = fmt.Errorf("the store has given out every app address it has (ports %d to %d), "+
+	"and an app's address is never given out twice, so it can't add a new app; "+
+	"you can still update an app it has", AppPorts.First, AppPorts.Last)
 
 // Sharing is who an app is shared with.
 type Sharing string
@@ -53,7 +75,7 @@ var ErrNoSuchSharing = errors.New("an app is shared with Just me or Family")
 // ErrNoTitle is returned for HTML without a <title>, or with an empty one.
 // Its message is written for the assistant that built the app.
 var ErrNoTitle = errors.New("the HTML has no <title>: add one inside <head>, " +
-	"for example <title>Todo list</title>; Humhive names the app and its address after it")
+	"for example <title>Todo list</title>; Humhive names the app after it")
 
 // ErrNotFound is returned when no app has the slug asked for.
 var ErrNotFound = errors.New("no app with that slug")

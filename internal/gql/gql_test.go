@@ -97,10 +97,10 @@ func TestDeployThenList(t *testing.T) {
 	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
-	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(deployed.Data) != want {
+	if want := `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net:8400/"}}`; string(deployed.Data) != want {
 		t.Errorf("deployApp = %s %v, want %s", deployed.Data, deployed.Errors, want)
 	}
-	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
+	if want := `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net:8400/"}]}`; string(listed.Data) != want {
 		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
 	}
 }
@@ -191,10 +191,10 @@ func TestDeployWithASlugUpdatesThatApp(t *testing.T) {
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
 	// The name follows the new <title>; the slug and link stay.
-	if want := `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`; string(updated.Data) != want {
+	if want := `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net:8400/"}}`; string(updated.Data) != want {
 		t.Errorf("deployApp = %s %v, want %s", updated.Data, updated.Errors, want)
 	}
-	if want := `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`; string(listed.Data) != want {
+	if want := `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net:8400/"}]}`; string(listed.Data) != want {
 		t.Errorf("apps = %s %v, want %s", listed.Data, listed.Errors, want)
 	}
 }
