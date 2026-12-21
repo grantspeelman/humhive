@@ -3,8 +3,9 @@ package web
 import "net/http"
 
 // appHeaderChecklist is the checklist of strict headers on every response
-// under /apps/: the app's page, its manifest and icons, the redirect to the
-// page and every 404 and error there (S6 of plans/family-security-layers.md;
+// on an app's port (NewAppHandler): the app's page, its inline scripts'
+// files, its manifest and icons, and every refusal, 404, 405 and error
+// there (S6 of plans/family-security-layers.md;
 // docs/spike-findings.md, "App document headers"). withAppHeaders sets them
 // all; the app's page then swaps in its own Content-Security-Policy
 // (appDocumentCSP). Each rule, and why:
@@ -16,8 +17,8 @@ import "net/http"
 //     shown as a page.
 //   - Origin-Agent-Cluster: ?1: the app gets an agent cluster of its own,
 //     so it can't share memory with another page through document.domain.
-//     (Until S5 apps share the store page's origin, and a browser keeps the
-//     choice the origin's first page made.)
+//     (Each app is on its own port, so its origin's first page, whose
+//     choice the browser keeps, is always one of the app's own.)
 //   - Referrer-Policy: no-referrer: the app's address doesn't go to anyone
 //     its page links to or loads from.
 //   - X-Frame-Options: DENY: frame-ancestors 'none' for browsers too old to
@@ -36,8 +37,8 @@ var appHeaderChecklist = []struct{ name, value string }{
 	{"Cross-Origin-Opener-Policy", "same-origin"},
 }
 
-// appLockedCSP is the Content-Security-Policy of every response under /apps/
-// but the app's page: it may load nothing and nothing may frame it.
+// appLockedCSP is the Content-Security-Policy of every response on an app's
+// port but its page: it may load nothing and nothing may frame it.
 const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 
 // appDocumentCSP is the Content-Security-Policy of every app's page
@@ -57,8 +58,9 @@ const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 // Home Screen tags' manifest link (core's injectHomeScreenTags); their
 // apple-touch-icon is an image of the app's own. frame-ancestors is 'none',
 // with no report-uri, until the wrapper and a report endpoint arrive (D16).
-// Until each app has its own port (S5), 'self' is the store's origin, so
-// it still reaches /graphql (ADR 0013).
+// 'self' is the app's own port origin (S5, ADR 0028), so connect-src 'self'
+// doesn't reach the store's API, which answers only on the store's own
+// origin.
 const appDocumentCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
 	"worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; " +

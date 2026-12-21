@@ -4,7 +4,7 @@
 
 The UX decides whether anyone uses the store, because the security work is invisible. Each principle below is shown in the mockups.
 
-- **Looks like a phone home screen.** A grid of app icons with names, plus one large drop area. No settings, logs or dashboards on the front page. Today's store page is a plain list of the apps, each with its link and QR code, and has no drop area yet.
+- **Looks like a phone home screen.** A grid of app icons with names, plus one large drop area. No settings, logs or dashboards on the front page. Today's store page is a plain list of the apps, each with its link and QR code, and has no drop area yet. An app's link is `https://<store>:<port>/`, the store's address on the app's own port; an old `/apps/<slug>/` link redirects there.
 - **Adding an app is one step.** Ask the assistant to put it on the phone (or, later, drop the file); the name comes from its `<title>` and the icon is generated. Editing them comes later.
 - **Feels like a real app.** The store injects a web manifest, so "Add to Home Screen" installs each app with its own icon, full screen.
 - **Mistakes are easy to undo.** Replacing an app keeps its link and keeps the old version for 30 days. Today an update keeps the link and the replaced version; restoring it, and undoing a removal, come later.

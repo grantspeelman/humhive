@@ -2,6 +2,8 @@
 // from `humhive serve` (see playwright.config.ts), and the GraphQL calls
 // `humhive mcp` makes. Every call here goes to the owner's address, so the
 // store takes it as the owner, Gman, the admin.
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 // The store page's address on the local tailnet, like https://127.0.0.1:41234/
@@ -19,6 +21,42 @@ export function familyStorePage(): string {
   const url = process.env.HUMHIVE_FAMILY_STORE;
   if (!url) throw new Error('HUMHIVE_FAMILY_STORE is not set: did humhive serve start?');
   return url;
+}
+
+// The store's loopback listener, like http://localhost:4747, where
+// `humhive mcp` calls it (see playwright.config.ts).
+export function loopback(): string {
+  const url = process.env.HUMHIVE_LOOPBACK;
+  if (!url) throw new Error('HUMHIVE_LOOPBACK is not set: did humhive serve start?');
+  return url;
+}
+
+// Escapes every RegExp metacharacter in s, backslash included, so s matches
+// only itself inside a RegExp.
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The address where the family member, Sam, opens the app whose link is
+// link. Each app is at the root of a port of its own, and the link the store
+// gives is the owner's address of it; the local tailnet opens a second
+// listener for each app port, where every caller is Sam, and prints both
+// addresses once it opens them (fake.LocalTailnet), which `humhive serve`'s
+// output, copied to serve.log, has (see playwright.config.ts). A listener's
+// port can be reused once a removed app's is closed, so the last line for
+// the link counts.
+export async function samsAddress(link: string): Promise<string> {
+  const home = process.env.HUMHIVE_E2E_HOME;
+  if (!home) throw new Error('HUMHIVE_E2E_HOME is not set: run these tests with `rake e2e`');
+  const owner = escapeRegExp(link.replace(/\/$/, ''));
+  const line = new RegExp(`app port \\d+ is at ${owner}/, and a family member, Sam, has it at (https://127\\.0\\.0\\.1:\\d+/)`, 'g');
+  let found = '';
+  await expect
+    .poll(async () => {
+      const log = await readFile(join(home, 'serve.log'), 'utf8');
+      found = [...log.matchAll(line)].at(-1)?.[1] ?? '';
+      return found;
+    }, { message: `the line with Sam's address of ${link}` })
+    .not.toBe('');
+  return found;
 }
 
 export type App = { slug: string; name: string; link: string };

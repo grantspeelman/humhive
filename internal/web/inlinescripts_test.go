@@ -215,13 +215,14 @@ func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 	samples, err := filepath.Glob("../../testdata/sample-apps/*.html")
 	require.NoError(t, err)
 	require.Len(t, samples, 15, "the sample apps")
-	h, service := newHandler(t)
+	service, _ := newStore(t)
 	for _, sample := range samples {
 		doc, err := os.ReadFile(sample)
 		require.NoError(t, err)
 		app, err := service.Deploy(onLaptop(t), doc)
 		require.NoError(t, err, "Deploy(%s)", sample)
-		page, err := service.Page(onLaptop(t), app.Slug)
+		h := Loopback(NewAppHandler(service, app.Port))
+		page, err := service.Page(onLaptop(t), app.Port)
 		require.NoError(t, err, "Page(%s)", sample)
 		texts := map[string]string{}
 		want := scriptTag.ReplaceAllStringFunc(string(page), func(tag string) string {
@@ -236,12 +237,12 @@ func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 		assert.NotEmpty(t, texts, "%s: inline scripts", sample)
 		assert.Contains(t, string(doc), "\r\n", "%s: CRLF line endings", sample)
 
-		w := get(h, "/apps/"+app.Slug+"/", "localhost")
+		w := get(h, "/", "localhost")
 
 		assert.Equal(t, want, w.Body.String(), "%s: the page served, with its scripts externalised", sample)
 		assert.Equal(t, documentCSP, w.Header().Get("Content-Security-Policy"), "%s: CSP", sample)
 		for hash, text := range texts {
-			path := "/apps/" + app.Slug + "/__inline/" + hash + ".js"
+			path := "/__inline/" + hash + ".js"
 			w := get(h, path, "localhost")
 			assert.Equal(t, http.StatusOK, w.Code, "%s: GET %s", sample, path)
 			assert.Equal(t, text, w.Body.String(), "%s: GET %s, the script's text", sample, path)
@@ -252,9 +253,9 @@ func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 // An externalised script is served as JavaScript, never kept by a cache,
 // with the app headers; any other name under __inline/ is 404.
 func TestServesAnExternalisedScript(t *testing.T) {
-	h, service := newHandler(t)
+	h, service := newAppHandler(t)
 	deploy(t, service, "<title>Todo</title><script>go()</script><script type=application/json>{}</script>")
-	path := "/apps/todo/__inline/" + hexSHA("go()") + ".js"
+	path := "/__inline/" + hexSHA("go()") + ".js"
 
 	w := get(h, path, "localhost")
 
@@ -277,19 +278,19 @@ func TestServesAnExternalisedScript(t *testing.T) {
 		hexSHA("go()")[:63] + ".js",             // too short
 		"go.js",
 	} {
-		assert.Equal(t, http.StatusNotFound, get(h, "/apps/todo/__inline/"+bad, "localhost").Code, "GET /apps/todo/__inline/%s", bad)
+		assert.Equal(t, http.StatusNotFound, get(h, "/__inline/"+bad, "localhost").Code, "GET /__inline/%s", bad)
 	}
-	assert.Equal(t, http.StatusNotFound, get(h, "/apps/nope/__inline/"+hexSHA("go()")+".js", "localhost").Code,
-		"an unknown app's script")
+	assert.Equal(t, http.StatusNotFound, get(Loopback(NewAppHandler(service, 8401)), "/__inline/"+hexSHA("go()")+".js", "localhost").Code,
+		"a script on a port with no app")
 }
 
 // A browser fetching a service worker's script sends Service-Worker:
 // script; __inline/ answers 404, with the app headers, so no app's file can
 // become a worker. Any value is refused.
 func TestRefusesToServeAnExternalisedScriptAsAWorker(t *testing.T) {
-	h, service := newHandler(t)
+	h, service := newAppHandler(t)
 	deploy(t, service, "<title>Todo</title><script>go()</script>")
-	path := "/apps/todo/__inline/" + hexSHA("go()") + ".js"
+	path := "/__inline/" + hexSHA("go()") + ".js"
 	for _, value := range []string{"script", "1"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
@@ -306,17 +307,17 @@ func TestRefusesToServeAnExternalisedScriptAsAWorker(t *testing.T) {
 // The page and its scripts follow the app's updates, and the CSP stays the
 // same.
 func TestAnAppsScriptsFollowItsUpdates(t *testing.T) {
-	h, service := newHandler(t)
+	h, service := newAppHandler(t)
 	deploy(t, service, "<title>Todo</title><script>one()</script>")
 	_, err := service.Update(onLaptop(t), "todo", []byte("<title>Todo</title><script>two()</script><script>\r\n</script>"))
 	require.NoError(t, err)
 
-	w := get(h, "/apps/todo/", "localhost")
+	w := get(h, "/", "localhost")
 
 	assert.Equal(t, documentCSP, w.Header().Get("Content-Security-Policy"), "CSP after the update")
 	assert.Contains(t, w.Body.String(), ext("two()", "")+ext("\n", ""), "the page after the update, its two scripts externalised")
 	assert.Contains(t, w.Body.String(), `<link rel="manifest"`, "the page's Home Screen tags")
 	for text, code := range map[string]int{"one()": http.StatusNotFound, "two()": http.StatusOK, "\n": http.StatusOK} {
-		assert.Equal(t, code, get(h, "/apps/todo/__inline/"+hexSHA(text)+".js", "localhost").Code, "GET the file of %q after the update", text)
+		assert.Equal(t, code, get(h, "/__inline/"+hexSHA(text)+".js", "localhost").Code, "GET the file of %q after the update", text)
 	}
 }

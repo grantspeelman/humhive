@@ -188,7 +188,7 @@ func TestDeployAppUploadsTheFile(t *testing.T) {
 
 	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html)})
 
-	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	require.NoError(t, err)
 	checkDeployReply(t, res, `Deployed "App 1" (slug app-1).`, `**App 1** is on Humhive. Open it on your laptop or phone: `+link, code)
@@ -237,7 +237,7 @@ func TestDeployAppWithASlugUpdatesThatApp(t *testing.T) {
 
 	res, _ := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, html), "slug": "app-1"})
 
-	link := "https://humhive.tail-test.ts.net/apps/app-1/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	require.NoError(t, err)
 	checkDeployReply(t, res, `Updated "App 1" (slug app-1).`, `**App 1** is updated, at the same link: `+link, code)
@@ -414,8 +414,8 @@ func TestListApps(t *testing.T) {
 	res, text = call(t, cs, "list_apps", map[string]any{})
 
 	want := "Humhive has 2 app(s), oldest first:\n" +
-		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net/apps/app-1/` + "\n" +
-		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net/apps/app-2/` + "\n" +
+		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net:8400/` + "\n" +
+		`- "App 2" (slug app-2): https://humhive.tail-test.ts.net:8401/` + "\n" +
 		"The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/"
 	assert.False(t, res.IsError, text)
 	assert.Equal(t, want, text)
@@ -479,4 +479,28 @@ func TestServeStopsWhenCancelled(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		require.Fail(t, "Serve didn't stop when cancelled")
 	}
+}
+
+// noDomain is the fake store, but it can't say its name on the tailnet.
+type noDomain struct{ *fake.StoreAPI }
+
+func (noDomain) Domain(context.Context) (string, error) { return "", errors.New("the store stopped") }
+
+// The store page's address comes from the store's API, not from an app's
+// link. A deploy, list or removal that worked still replies when the store
+// can't give that address, without it.
+func TestRepliesLeaveOutAStorePageTheStoreCantGive(t *testing.T) {
+	cs := connect(t, noDomain{&fake.StoreAPI{}})
+
+	_, deployed := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>")})
+	listRes, listed := call(t, cs, "list_apps", nil)
+	removeRes, removed := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	assert.Contains(t, deployed, "https://humhive.tail-test.ts.net:8400/")
+	assert.NotContains(t, deployed, "store page")
+	assert.False(t, listRes.IsError, "list_apps = %q, want no tool error", listed)
+	assert.Equal(t, "Humhive has 1 app(s), oldest first:\n"+
+		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net:8400/`, listed)
+	assert.False(t, removeRes.IsError, "remove_app = %q, want no tool error", removed)
+	assert.Equal(t, `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`, removed)
 }

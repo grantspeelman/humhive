@@ -77,11 +77,12 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 
 	store := opened(t, path)
 
-	assert.Equal(t, 3, dbVersion(t, store.db), "version")
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
 	assert.True(t, hasColumn(t, store.db, "owner_login"), "apps has no owner_login column")
 	assert.True(t, hasColumn(t, store.db, "owner_name"), "apps has no owner_name column")
 	assert.True(t, hasColumn(t, store.db, "sharing"), "apps has no sharing column")
-	assert.Equal(t, 3, dbVersion(t, reopened(t, store, path).db), "version after reopening")
+	assert.True(t, hasColumn(t, store.db, "port"), "apps has no port column")
+	assert.Equal(t, 4, dbVersion(t, reopened(t, store, path).db), "version after reopening")
 }
 
 // A database made before apps had owners gets the owner columns and the
@@ -90,7 +91,7 @@ func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
 	path := oldDatabase(t, beforeOwners)
 
 	store := opened(t, path)
-	assert.Equal(t, 3, dbVersion(t, store.db), "version")
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
 	// It's Just me, as every app is until its owner shares it.
 	app, err := store.Get(t.Context(), "todo")
 	require.NoError(t, err)
@@ -124,7 +125,7 @@ PRAGMA user_version = 1`)
 
 	store := opened(t, path)
 
-	assert.Equal(t, 3, dbVersion(t, store.db), "version")
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
 	admin, err := store.Admin(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, gman, admin, "Admin(), want Gman kept")
@@ -193,4 +194,58 @@ func TestAddOwnersReportsAFailedLook(t *testing.T) {
 
 	require.Error(t, err, "addOwners(), want the error looking for the column")
 	assert.True(t, strings.HasPrefix(err.Error(), "look for apps.owner_login: "), "got %q", err)
+}
+
+// A database from before apps had ports (version 3) gives its apps ports
+// from 8400 in the order they were added, oldest first, and the next app
+// the port after.
+func TestOpenGivesAppsFromBeforePortsTheirPorts(t *testing.T) {
+	path := oldDatabase(t, beforeOwners+`;
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-3', 'newest', 'Newest', '<title>Newest</title>', 2);
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-2', 'middle', 'Middle', '<title>Middle</title>', 1);
+INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-4', 'twin', 'Twin', '<title>Twin</title>', 2)`)
+	store := opened(t, path)
+
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	ports := map[string]int{}
+	for _, app := range apps {
+		ports[app.Slug] = app.Port
+	}
+	// Two added at the same time go in the order they were written.
+	assert.Equal(t, map[string]int{"todo": 8400, "middle": 8401, "newest": 8402, "twin": 8403}, ports)
+	added, err := store.Add(t.Context(), todo("id-5", "later"), core.AppPorts)
+	require.NoError(t, err)
+	assert.Equal(t, 8404, added.Port, "Add(), want the next port")
+}
+
+// A database with no apps gives the first app the range's first port.
+func TestOpenWithNoAppsStartsPortsAtTheRangesStart(t *testing.T) {
+	store := opened(t, oldDatabase(t, beforeOwners+`;
+DELETE FROM apps`))
+
+	added, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
+
+	require.NoError(t, err)
+	assert.Equal(t, 8400, added.Port)
+}
+
+// Two apps can't have the same port.
+func TestPortsAreUnique(t *testing.T) {
+	store := withTodoAnd(t, `UPDATE app_ports SET last_given = 0`)
+
+	_, err := store.Add(t.Context(), todo("id-2", "other"), core.AppPorts)
+
+	assert.Error(t, err, "Add() with a port another app has")
+}
+
+// The migration's first port, written into 00004_app_ports.sql, is
+// core.AppPorts.First, so the two can't drift apart.
+func TestMigratedPortsStartAtTheAppRange(t *testing.T) {
+	store := opened(t, oldDatabase(t, beforeOwners))
+
+	app, err := store.Get(t.Context(), "todo")
+
+	require.NoError(t, err)
+	assert.Equal(t, core.AppPorts.First, app.Port, "want core.AppPorts.First")
 }

@@ -93,7 +93,7 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 
 	assert.Contains(t, cs.InitializeResult().Instructions, "deploy_app", "the instructions should say how to deploy")
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
-	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
+	link := "https://" + fake.TailnetDomain + ":8400/"
 	assert.False(t, isErr, "deploy_app = %q, want no tool error", text)
 	assert.True(t, strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `),
 		"deploy_app = %q, want it to start with the app's slug and name", text)
@@ -130,8 +130,10 @@ func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
 	assert.Contains(t, text, want)
 }
 
-// The S4 done check: deploy_app's reply has the app's ts.net link and a QR
-// code of it, and the store answers at that name, with or without the port.
+// The S4 done check: deploy_app's reply has the app's ts.net link, on the
+// app's own port, and a QR code of it, and the store page's address; the
+// store answers at its name, with or without the port, and sends an old
+// link on to the app's own.
 func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 	store := startStore(t)
 	cs, _, _ := startMCP(t, []string{"--store", store}, nil)
@@ -141,7 +143,7 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 		Arguments: map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")}})
 	require.NoError(t, err)
 
-	link := "https://humhive.tail-test.ts.net/apps/todo-list/"
+	link := "https://humhive.tail-test.ts.net:8400/"
 	code, err := qrcode.Terminal(link)
 	require.NoError(t, err)
 	require.False(t, res.IsError, "deploy_app = %+v, want no tool error", res.Content)
@@ -155,15 +157,15 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 	assert.Contains(t, msg, "\n```\n"+code+"```\n", "want the link's QR code in a code block")
 	assert.True(t, strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n"),
 		"deploy_app's message for the user = %q, want it to end with the store page", msg)
+	noRedirects := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
 		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)
 		req.Host = host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := noRedirects.Do(req)
 		require.NoError(t, err)
-		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode, "GET the app with Host %s", host)
-		assert.Contains(t, string(body), "<title>Todo list</title>", "GET the app with Host %s", host)
+		assert.Equal(t, http.StatusFound, resp.StatusCode, "GET the app's old link with Host %s", host)
+		assert.Equal(t, link, resp.Header.Get("Location"), "GET the app's old link with Host %s", host)
 	}
 }
 

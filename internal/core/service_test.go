@@ -63,7 +63,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	_, err := service.Deploy(onLaptop(t), doc)
 	require.NoError(t, err)
 
-	page, err := service.Page(onLaptop(t), "todo-list")
+	page, err := service.Page(onLaptop(t), 8400)
 	require.NoError(t, err)
 
 	// The page links to the app's manifest and icon, for the Home Screen.
@@ -74,7 +74,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	app, err := service.App(onLaptop(t), "todo-list")
 	require.NoError(t, err)
 	assert.Equal(t, string(doc), string(app.HTML), "App(todo-list).HTML, want the HTML as uploaded")
-	again, err := service.Page(onLaptop(t), "todo-list")
+	again, err := service.Page(onLaptop(t), 8400)
 	require.NoError(t, err)
 	assert.Equal(t, want, string(again), "Page(todo-list) again")
 }
@@ -153,7 +153,7 @@ func TestManifest(t *testing.T) {
 	service, _ := newService(t)
 	deploy(t, service, "<title>Monthly Budget Tracker</title>")
 
-	b, err := service.Manifest(onLaptop(t), "monthly-budget-tracker")
+	b, err := service.Manifest(onLaptop(t), 8400)
 	require.NoError(t, err)
 
 	var m struct {
@@ -163,21 +163,22 @@ func TestManifest(t *testing.T) {
 		StartURL  string `json:"start_url"`
 	}
 	require.NoError(t, json.Unmarshal(b, &m), "Manifest() = %s", b)
-	assert.Equal(t, "/apps/monthly-budget-tracker/", m.ID)
+	// The app is the whole of its own origin.
+	assert.Equal(t, "/", m.ID)
 	assert.Equal(t, m.ID, m.StartURL)
 	assert.Equal(t, "Monthly Budget Tracker", m.Name)
 	assert.Equal(t, "Monthly Budg", m.ShortName)
 }
 
-func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
+func TestPageManifestAndIconAreNotFoundOnAPortWithNoApp(t *testing.T) {
 	service, _ := newService(t)
 
-	_, err := service.Page(onLaptop(t), "nope")
-	assert.ErrorIs(t, err, core.ErrNotFound, "Page(nope)")
-	_, err = service.Manifest(onLaptop(t), "nope")
-	assert.ErrorIs(t, err, core.ErrNotFound, "Manifest(nope)")
-	_, err = service.Icon(onLaptop(t), "nope", 192)
-	assert.ErrorIs(t, err, core.ErrNotFound, "Icon(nope, 192)")
+	_, err := service.Page(onLaptop(t), 8400)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Page(8400)")
+	_, err = service.Manifest(onLaptop(t), 8400)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Manifest(8400)")
+	_, err = service.Icon(onLaptop(t), 8400, 192)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Icon(8400, 192)")
 }
 
 func TestIcon(t *testing.T) {
@@ -185,7 +186,7 @@ func TestIcon(t *testing.T) {
 	deploy(t, service, "<title>Todo</title>")
 
 	for _, size := range []int{192, 512} {
-		b, err := service.Icon(onLaptop(t), "todo", size)
+		b, err := service.Icon(onLaptop(t), 8400, size)
 		require.NoError(t, err)
 		cfg, err := png.DecodeConfig(bytes.NewReader(b))
 		require.NoError(t, err, "Icon(todo, %d) isn't a PNG", size)
@@ -193,7 +194,7 @@ func TestIcon(t *testing.T) {
 		assert.Equal(t, size, cfg.Height, "Icon(todo, %d) height", size)
 	}
 	for _, size := range []int{0, 180, 1024} {
-		_, err := service.Icon(onLaptop(t), "todo", size)
+		_, err := service.Icon(onLaptop(t), 8400, size)
 		assert.ErrorIs(t, err, core.ErrNoIconSize, "Icon(todo, %d)", size)
 	}
 }
@@ -202,7 +203,8 @@ func TestLinksAreOnTheTailnet(t *testing.T) {
 	service, _ := newService(t)
 
 	assert.Equal(t, fake.TailnetDomain, service.Domain())
-	assert.Equal(t, "https://humhive.tail-test.ts.net/apps/todo-list/", service.Link("todo-list"))
+	// An app opens at the root of its own port.
+	assert.Equal(t, "https://humhive.tail-test.ts.net:8400/", service.Link(core.App{Slug: "todo-list", Port: 8400}))
 }
 
 func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
@@ -213,13 +215,13 @@ func TestNoLinkBeforeJoiningTheTailnet(t *testing.T) {
 	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
 
 	assert.Empty(t, service.Domain(), "before joining: Domain()")
-	assert.Empty(t, service.Link("todo"), "before joining: Link(todo)")
+	assert.Empty(t, service.Link(core.App{Port: 8400}), "before joining: Link(port 8400)")
 	assert.Empty(t, service.LoginLink(), "before joining: LoginLink()")
 	// The store waits for the owner's Tailscale login.
 	tailnet.ShowLoginLink("https://login.tailscale.com/a/abc123")
 	assert.Equal(t, "https://login.tailscale.com/a/abc123", service.LoginLink(), "waiting for the login")
 	tailnet.Join("humhive.example.ts.net")
-	assert.Equal(t, "https://humhive.example.ts.net/apps/todo/", service.Link("todo"), "after joining")
+	assert.Equal(t, "https://humhive.example.ts.net:8400/", service.Link(core.App{Port: 8400}), "after joining")
 	assert.Empty(t, service.LoginLink(), "after joining: LoginLink()")
 }
 
@@ -237,9 +239,11 @@ func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 	assert.Equal(t, "Shopping list", app.Name)
 	assert.Equal(t, string(doc), string(app.HTML))
 	assert.WithinDuration(t, now, app.CreatedAt, 0)
-	page, err := service.Page(onLaptop(t), "todo")
+	// It keeps its port, and so its link.
+	assert.Equal(t, 8400, app.Port, "Update() should keep the port")
+	page, err := service.Page(onLaptop(t), 8400)
 	require.NoError(t, err)
-	assert.Contains(t, string(page), "<p>new", "Page(todo), want the new HTML")
+	assert.Contains(t, string(page), "<p>new", "Page(8400), want the new HTML")
 	apps, err := service.Apps(onLaptop(t))
 	require.NoError(t, err)
 	require.Len(t, apps, 1, "Apps(), want only the updated app")
@@ -295,8 +299,8 @@ func TestRemoveTakesTheAppAway(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, apps, 1, "Apps(), want only notes")
 	assert.Equal(t, "notes", apps[0].Slug)
-	_, err = service.Page(onLaptop(t), "todo")
-	assert.ErrorIs(t, err, core.ErrNotFound, "Page(todo) after Remove()")
+	_, err = service.Page(onLaptop(t), 8400)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Page(8400) after Remove()")
 	_, err = service.Remove(onLaptop(t), "todo")
 	assert.ErrorIs(t, err, core.ErrNotFound, "Remove(todo) again")
 }
@@ -541,21 +545,23 @@ func TestAppsReportsAStoreFailure(t *testing.T) {
 	assert.ErrorIs(t, err, errList, "Apps(), want the store's error")
 }
 
-// opening opens every part of the app with the slug as the caller in ctx:
-// its page, manifest, icon and stored app, and returns the errors.
-func opening(service *core.Service, ctx context.Context, slug string) []error {
+// opening opens every part of the app with the slug, on the port, as the
+// caller in ctx: its stored app, by slug and by port, its page, manifest
+// and icon, and returns the errors.
+func opening(service *core.Service, ctx context.Context, slug string, port int) []error {
 	_, app := service.App(ctx, slug)
-	_, page := service.Page(ctx, slug)
-	_, manifest := service.Manifest(ctx, slug)
-	_, icon := service.Icon(ctx, slug, 192)
-	return []error{app, page, manifest, icon}
+	_, on := service.AppOn(ctx, port)
+	_, page := service.Page(ctx, port)
+	_, manifest := service.Manifest(ctx, port)
+	_, icon := service.Icon(ctx, port, 192)
+	return []error{app, on, page, manifest, icon}
 }
 
 func TestOnlyWhoMayOpenAnAppOpensIt(t *testing.T) {
 	service := joinedWithSamsTodo(t)
 	check := func(who string, ctx context.Context, want error) {
 		t.Helper()
-		for _, err := range opening(service, ctx, "todo") {
+		for _, err := range opening(service, ctx, "todo", 8400) {
 			assert.ErrorIs(t, err, want, "opening todo as %s", who)
 		}
 	}
@@ -574,7 +580,7 @@ func TestOnlyWhoMayOpenAnAppOpensIt(t *testing.T) {
 	require.NoError(t, err)
 	check("Kim, once taken back", onTailnet(t, kim), core.ErrNotShared)
 	// An app that isn't there is not found, whoever asks.
-	for _, err := range opening(service, onTailnet(t, kim), "nope") {
+	for _, err := range opening(service, onTailnet(t, kim), "nope", 8999) {
 		assert.ErrorIs(t, err, core.ErrNotFound, "opening nope as Kim")
 	}
 	assert.EqualError(t, core.ErrNotShared, "that app is not shared with you")
@@ -617,4 +623,56 @@ func TestShareRefusals(t *testing.T) {
 	// Nothing changed: Kim still can't open it.
 	_, err := service.App(onTailnet(t, kim), "todo")
 	assert.ErrorIs(t, err, core.ErrNotShared, "App(todo) as Kim: still Just me")
+}
+
+// Each app gets a port of its own, which the node opens; removing it closes
+// the port, which no later app gets, even one with its slug.
+func TestEachAppIsServedOnAPortOfItsOwn(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service, _ := storetest.NewService(t, now, tailnet)
+
+	todo, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
+	require.Equal(t, 8400, todo.Port, "Deploy(Todo)'s port")
+	notes, err := service.Deploy(onLaptop(t), []byte("<title>Notes</title>"))
+	require.NoError(t, err)
+	require.Equal(t, 8401, notes.Port, "Deploy(Notes)'s port")
+	assert.True(t, tailnet.Serves(8400), "the node should serve port 8400")
+	assert.True(t, tailnet.Serves(8401), "the node should serve port 8401")
+	got, err := service.AppOn(onLaptop(t), 8401)
+	require.NoError(t, err)
+	assert.Equal(t, "notes", got.Slug, "AppOn(8401)")
+
+	_, err = service.Remove(onLaptop(t), "todo")
+	require.NoError(t, err)
+	assert.False(t, tailnet.Serves(8400), "after removing todo, port 8400 should be closed")
+	assert.True(t, tailnet.Serves(8401), "after removing todo, port 8401 should still be open")
+	again, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
+	assert.Equal(t, "todo", again.Slug, "Deploy(Todo) again")
+	assert.Equal(t, 8402, again.Port, "Deploy(Todo) again")
+	// The old port finds nothing, though the slug is back.
+	_, err = service.AppOn(onLaptop(t), 8400)
+	assert.ErrorIs(t, err, core.ErrNotFound, "AppOn(8400)")
+	assert.False(t, tailnet.Serves(8400), "port 8400 should stay closed for good")
+}
+
+// fullStore is a store that has given every port.
+type fullStore struct{ core.Store }
+
+func (fullStore) Add(context.Context, core.App, core.PortRange) (core.App, error) {
+	return core.App{}, core.ErrNoPortsLeft
+}
+
+func TestDeployIsRefusedOnceEveryPortIsGiven(t *testing.T) {
+	_, store := newService(t)
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service := core.NewService(fullStore{store}, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
+
+	_, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
+
+	assert.ErrorIs(t, err, core.ErrNoPortsLeft)
+	assert.EqualError(t, core.ErrNoPortsLeft, "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, "+
+		"so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app")
+	assert.False(t, tailnet.Serves(8400), "the node should open no port")
 }

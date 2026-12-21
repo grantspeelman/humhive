@@ -52,14 +52,15 @@ test('before the login the store page shows the Tailscale login link, and loggin
   await expect(loginPage.getByRole('heading', { name: 'Logged in to the local test tailnet' })).toBeVisible();
 
   // The page asks the store again by itself: the banner goes, and the app
-  // gets its link on the local tailnet, without a reload.
+  // gets its link on the local tailnet, the root of a port of its own,
+  // without a reload.
   await expect(login).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByText('Put Humhive on your tailnet')).toHaveCount(0);
   // The store joined as the local tailnet's owner, Gman, its admin now.
   await expect(page.getByText('Signed in as Gman', { exact: true })).toBeVisible();
   const appLink = page.getByRole('link', { name: `Open ${app.name}`, exact: true });
   await expect(appLink).toBeVisible();
-  await expect(appLink).toHaveAttribute('href', new RegExp(`^https://127\\.0\\.0\\.1:\\d+/apps/${app.slug}/$`));
+  await expect(appLink).toHaveAttribute('href', /^https:\/\/127\.0\.0\.1:\d+\/$/);
   expect(await page.evaluate(() => (window as unknown as { humhiveLoad?: string }).humhiveLoad)).toBe('before the login');
   expect(page.url()).toBe(`${store}/`);
 });

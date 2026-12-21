@@ -127,13 +127,25 @@ func (s *Service) Me(ctx context.Context) (Me, error) {
 // comes up (at its first join and at every start): the first login it
 // joins as is the admin, for good (D9), and every app without an owner yet
 // goes to the admin. owner is empty for a tagged node, which belongs to no
-// login; the admin recorded earlier stays.
+// login; the admin recorded earlier stays. Then it asks the node to open
+// every app's port (Tailnet.ServeApp), which it does once it serves. The
+// node calls it without holding any lock of its own, as ServeApp takes
+// them.
 func (s *Service) Joined(ctx context.Context, owner Person) error {
 	if owner.Login != "" {
 		owner = owner.shown()
 	}
-	_, err := s.store.RecordAdmin(ctx, owner)
-	return err
+	if _, err := s.store.RecordAdmin(ctx, owner); err != nil {
+		return err
+	}
+	apps, err := s.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, app := range apps {
+		s.tailnet.ServeApp(app.Port)
+	}
+	return nil
 }
 
 // owner returns who owns an app the caller deploys: a tailnet caller owns

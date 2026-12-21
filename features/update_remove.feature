@@ -7,8 +7,8 @@ Feature: Apps can be updated and removed
     When I deploy an app titled "Chores" with the slug "todo-list"
     Then "Chores" is listed in my apps
     And "Todo list" isn't listed in my apps
-    And "Chores" has the address "https://humhive.tail-test.ts.net/apps/todo-list/"
-    And opening "https://humhive.tail-test.ts.net/apps/todo-list/" shows "Chores"
+    And "Chores" has the address "https://humhive.tail-test.ts.net:8400/"
+    And opening "https://humhive.tail-test.ts.net:8400/" shows "Chores"
 
   Scenario: An unknown slug is an error
     When I try to deploy an app titled "Chores" with the slug "todo-list"
@@ -21,4 +21,4 @@ Feature: Apps can be updated and removed
     When I remove the app with the slug "todo-list"
     Then "Todo list" isn't listed in my apps
     And "Notes" is listed in my apps
-    And opening "https://humhive.tail-test.ts.net/apps/todo-list/" finds nothing
+    And opening "https://humhive.tail-test.ts.net:8400/" finds nothing

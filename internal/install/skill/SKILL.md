@@ -11,7 +11,7 @@ Humhive hosts the apps you build for the user at private links that open on thei
 
 - Make it one self-contained HTML file: all CSS and JavaScript inline, and no requests to other sites (no CDNs, web fonts, remote images or APIs).
 - Keep the app's data in `localStorage`.
-- Give it a `<title>`: it names the app and its address.
+- Give it a `<title>`: it names the app.
 
 ## Deploy it
 

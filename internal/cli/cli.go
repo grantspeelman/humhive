@@ -128,17 +128,20 @@ func serve(ctx context.Context, args []string, getenv func(string) string, stder
 	node := newTailnet(tsState, stderr)
 	service := core.NewService(store, system.Clock{}, system.IDs{}, node)
 	fmt.Fprintf(stderr, "humhive: serving on http://localhost:%s (apps stored in %s)\n", port, db)
-	return run(ctx, ln, web.NewHandler(service), node, service.Joined, stderr)
+	apps := func(port int) http.Handler { return web.NewAppHandler(service, port) }
+	return run(ctx, ln, web.NewHandler(service), apps, node, service.Joined, stderr)
 }
 
 // tailnetNode is the store's node on the tailnet: the core's Tailnet port,
 // and what serves the store there. The real one is internal/tailnet.
 type tailnetNode interface {
 	core.Tailnet
-	// Serve serves handler on the tailnet until ctx ends, setting each
-	// request's caller from WhoIs, and reports who the node joined as to
-	// joined each time it comes up. It always returns an error.
-	Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error
+	// Serve serves handler on the tailnet (on port 443) until ctx ends, and
+	// apps(port) on each app port the store asks for (core.Tailnet.ServeApp),
+	// setting each request's caller from WhoIs, and reports who the node
+	// joined as to joined each time it comes up. It always returns an error.
+	Serve(ctx context.Context, handler http.Handler, apps func(port int) http.Handler,
+		joined func(context.Context, core.Person) error) error
 }
 
 // newTailnet returns the store's node, with its Tailscale state in dir,
@@ -226,10 +229,12 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 // run serves handler on ln, and on the tailnet through node, until ctx is
 // cancelled or either fails, then shuts both down. The local listener serves
 // at once, with every caller there counted as whoever is on the laptop
-// (web.Loopback); joining the tailnet (which waits for the owner's
-// Tailscale login the first time) goes on in the background, and the node
-// reports who it joined as to joined.
-func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailnetNode,
+// (web.Loopback); it serves only the store, never an app (ADR 0028).
+// Joining the tailnet (which waits for the owner's Tailscale login the first
+// time) goes on in the background; the node serves the store there too, and
+// each app on its own port with apps' handler for it, and reports who it
+// joined as to joined.
+func run(ctx context.Context, ln net.Listener, handler http.Handler, apps func(port int) http.Handler, node tailnetNode,
 	joined func(context.Context, core.Person) error, stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -242,7 +247,7 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, node tailne
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if err := node.Serve(ctx, handler, joined); ctx.Err() == nil {
+		if err := node.Serve(ctx, handler, apps, joined); ctx.Err() == nil {
 			failed <- err
 		}
 	}()

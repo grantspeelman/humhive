@@ -1,6 +1,7 @@
 // Package sqlite is the store's real adapter for core.Store: SQLite through
 // modernc.org/sqlite (pure Go), with the apps' HTML kept as blobs, each
-// app's owner and who it's shared with (core.Sharing), and the store's
+// app's owner, who it's shared with (core.Sharing) and its port, the
+// highest port ever given (so none is given twice), and the store's
 // admin. Opening a database brings its schema up to date with goose (see
 // migrate.go). Memory gives tests the same store without a file.
 package sqlite
@@ -72,28 +73,51 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// Add saves a new app, or returns core.ErrSlugTaken when the slug is used.
-// The sharing column takes only core.JustMe and core.Family, so an app
-// without a sharing isn't saved.
-func (s *Store) Add(ctx context.Context, app core.App) error {
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO apps (id, slug, name, html, created_at, owner_login, owner_name, sharing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (slug) DO NOTHING`,
-		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano(), app.Owner.Login, app.Owner.Name, app.Sharing)
+// Add saves a new app with the next port in ports after the highest ever
+// given (app_ports, migrations/00004_app_ports.sql), or returns
+// core.ErrSlugTaken when the slug is used, or core.ErrNoPortsLeft past the
+// range's end. The port is read, the app saved and the high-water mark
+// raised in one transaction, so a refused or failed add gives no port away,
+// and two adds never get the same one (the one connection, see open; the
+// unique index on apps.port stops it too). The sharing column takes only
+// core.JustMe and core.Family, so an app without a sharing isn't saved.
+func (s *Store) Add(ctx context.Context, app core.App, ports core.PortRange) (core.App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("add app %q: %w", app.Slug, err)
+		return core.App{}, fmt.Errorf("add app %q: %w", app.Slug, err)
+	}
+	// Rolling back after a commit does nothing.
+	defer tx.Rollback()
+	var last int
+	if err := tx.QueryRowContext(ctx, `SELECT last_given FROM app_ports`).Scan(&last); err != nil {
+		return core.App{}, fmt.Errorf("add app %q: read the last port given: %w", app.Slug, err)
+	}
+	app.Port = max(last+1, ports.First)
+	if app.Port > ports.Last {
+		return core.App{}, core.ErrNoPortsLeft
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO apps (id, slug, name, html, created_at, owner_login, owner_name, sharing, port) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (slug) DO NOTHING`,
+		app.ID, app.Slug, app.Name, app.HTML, app.CreatedAt.UnixNano(), app.Owner.Login, app.Owner.Name, app.Sharing, app.Port)
+	if err != nil {
+		return core.App{}, fmt.Errorf("add app %q: %w", app.Slug, err)
 	}
 	// SQLite always reports the rows affected, so this can't fail.
 	if n, _ := res.RowsAffected(); n == 0 {
-		return core.ErrSlugTaken
+		return core.App{}, core.ErrSlugTaken
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `UPDATE app_ports SET last_given = ?`, app.Port); err != nil {
+		return core.App{}, fmt.Errorf("add app %q: record its port: %w", app.Slug, err)
+	}
+	// As in Replace, a failed commit comes with the app; callers drop it.
+	return app, tx.Commit()
 }
 
 // List returns every app, oldest first, without their HTML.
 func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing FROM apps ORDER BY created_at, rowid`)
+		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing, port FROM apps ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
 	}
@@ -102,7 +126,7 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 	for rows.Next() {
 		var app core.App
 		var created int64
-		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing); err != nil {
+		if err := rows.Scan(&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing, &app.Port); err != nil {
 			return nil, fmt.Errorf("list apps: %w", err)
 		}
 		app.CreatedAt = time.Unix(0, created).UTC()
@@ -116,18 +140,26 @@ func (s *Store) List(ctx context.Context) ([]core.App, error) {
 // Get returns the app with the slug, HTML included, or core.ErrNotFound.
 func (s *Store) Get(ctx context.Context, slug string) (core.App, error) {
 	return oneApp(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing, html FROM apps WHERE slug = ?`, slug),
+		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing, port, html FROM apps WHERE slug = ?`, slug),
 		true, "get app "+strconv.Quote(slug))
 }
 
+// GetByPort returns the app with the port, HTML included, or
+// core.ErrNotFound.
+func (s *Store) GetByPort(ctx context.Context, port int) (core.App, error) {
+	return oneApp(s.db.QueryRowContext(ctx,
+		`SELECT id, slug, name, created_at, owner_login, owner_name, sharing, port, html FROM apps WHERE port = ?`, port),
+		true, "get the app on port "+strconv.Itoa(port))
+}
+
 // oneApp reads the app row holds: its id, slug, name, created_at,
-// owner_login, owner_name and sharing, then its html when withHTML is set. It
+// owner_login, owner_name, sharing and port, then its html when withHTML is set. It
 // returns core.ErrNotFound when there's no row, and otherwise says it
 // couldn't do what doing names.
 func oneApp(row *sql.Row, withHTML bool, doing string) (core.App, error) {
 	var app core.App
 	var created int64
-	into := []any{&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing}
+	into := []any{&app.ID, &app.Slug, &app.Name, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing, &app.Port}
 	if withHTML {
 		into = append(into, &app.HTML)
 	}
@@ -166,8 +198,8 @@ func (s *Store) Replace(ctx context.Context, app core.App, at time.Time, by core
 	}
 	var created int64
 	err = tx.QueryRowContext(ctx,
-		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at, owner_login, owner_name, sharing`,
-		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing)
+		`UPDATE apps SET name = ?, html = ? WHERE slug = ? RETURNING id, created_at, owner_login, owner_name, sharing, port`,
+		app.Name, app.HTML, app.Slug).Scan(&app.ID, &created, &app.Owner.Login, &app.Owner.Name, &app.Sharing, &app.Port)
 	if err != nil {
 		return core.App{}, fmt.Errorf("update app %q: %w", app.Slug, err)
 	}
@@ -192,7 +224,7 @@ func (s *Store) Remove(ctx context.Context, slug string, by core.Me) (core.App, 
 		return core.App{}, err
 	}
 	app, err := oneApp(tx.QueryRowContext(ctx,
-		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing`, slug),
+		`DELETE FROM apps WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing, port`, slug),
 		false, "remove app "+strconv.Quote(slug))
 	if err != nil {
 		return core.App{}, err
@@ -215,7 +247,7 @@ func (s *Store) Share(ctx context.Context, slug string, sharing core.Sharing, by
 		return core.App{}, err
 	}
 	app, err := oneApp(tx.QueryRowContext(ctx,
-		`UPDATE apps SET sharing = ? WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing`,
+		`UPDATE apps SET sharing = ? WHERE slug = ? RETURNING id, slug, name, created_at, owner_login, owner_name, sharing, port`,
 		sharing, slug),
 		false, "share app "+strconv.Quote(slug))
 	if err != nil {

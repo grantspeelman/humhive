@@ -11,7 +11,7 @@ import (
 	"rsc.io/qr"
 )
 
-const link = "https://humhive.tail-test.ts.net/apps/todo-list/"
+const link = "https://humhive.tail-test.ts.net:8400/"
 
 // modules reads a drawn code back into rows of modules, true for light.
 func modules(t *testing.T, drawn string) [][]bool {

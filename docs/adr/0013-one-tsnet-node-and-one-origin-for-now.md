@@ -4,7 +4,7 @@ Date: 13 Dec 2026
 
 ## Status
 
-Accepted
+Superseded by [0028](0028-each-app-is-served-on-its-future-frame-port.md)
 
 This is a "for now" decision. ADR 0023 (each app served on its future frame name) will supersede it, and ADR 0025 will settle how per-app names work.
 

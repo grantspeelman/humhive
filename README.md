@@ -79,7 +79,9 @@ The first time, the store needs you to log in to Tailscale once. Open the store 
 <http://localhost:4747> and follow the "Log in to Tailscale" link in the banner at the top; the
 link is also in the service log (`journalctl --user -u humhive -f`). Once you've logged in, the
 banner goes and the store is on your tailnet at `https://humhive.<tailnet>.ts.net/` (or a name like
-`humhive-1` if `humhive` is taken; the service log gives the address).
+`humhive-1` if `humhive` is taken; the service log gives the address). Each app opens at a port of
+its own on that name, like `https://humhive.<tailnet>.ts.net:8400/`, so apps can't read each
+other's saved data.
 
 To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
 and ask: *"build me a todo app and put it on my phone"*. Claude's answer should have the app's
@@ -198,10 +200,12 @@ ChatGPT, Grok) and dropping in a downloaded `.html` file.
 
 ## What keeps it safe
 
-This is the goal. The first skeleton has only the first point: apps live only on your
-tailnet. The rest come in later steps. Until then, every app shares one address, so apps
-can read each other's saved data, and any app can add or remove apps. Only put apps you
-trust on it for now.
+This is the goal. Today apps live only on your tailnet, and each app is on its own port
+of the store's address, so an app can't read another app's saved data (`localStorage`)
+or call the store's API to add or remove apps. The strict security policy, the sandboxed
+frame, the dependency allowlist and the upload checks come in later steps, and cookies
+are still shared across ports ([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+Only put apps you trust on it for now.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
   them public.

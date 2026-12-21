@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -25,6 +26,10 @@ const TailnetDomain = "humhive.tail-test.ts.net"
 // signs someone in at an address, and Identify gives each request the
 // caller WhoIs finds at its remote address, as the real node does. An
 // address it doesn't know, or a tagged device, gives no caller.
+//
+// It records the app ports the store asks it to serve (ServeApp, StopApp),
+// and Serves says whether a port is open: one asked for, once the store has
+// joined. An app is at <domain>:<port> (AppHost), as on the real node.
 type Tailnet struct {
 	mu        sync.Mutex
 	domain    string
@@ -34,6 +39,8 @@ type Tailnet struct {
 	// peers are who is signed in at each address, by IP; an empty Person
 	// is a tagged device.
 	peers map[string]core.Person
+	// apps are the app ports asked for, and not stopped since.
+	apps map[int]bool
 	// Err, when set, is what Serve fails with at once.
 	Err error
 }
@@ -149,7 +156,8 @@ func (t *Tailnet) Identify(next http.Handler) http.Handler {
 // time it comes up, and returns joined's error if it fails; then it waits
 // until ctx ends and returns ctx's error. Like the real one, it never
 // returns nil.
-func (t *Tailnet) Serve(ctx context.Context, _ http.Handler, joined func(context.Context, core.Person) error) error {
+func (t *Tailnet) Serve(ctx context.Context, _ http.Handler, _ func(port int) http.Handler,
+	joined func(context.Context, core.Person) error) error {
 	if t.Err != nil {
 		return t.Err
 	}
@@ -160,4 +168,40 @@ func (t *Tailnet) Serve(ctx context.Context, _ http.Handler, joined func(context
 	}
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// AppHost returns <domain>:<port>, where the app on the port opens, or ""
+// before the store has joined.
+func (t *Tailnet) AppHost(port int) string {
+	domain := t.Domain()
+	if domain == "" {
+		return ""
+	}
+	return domain + ":" + strconv.Itoa(port)
+}
+
+// ServeApp records that the app on the port is to be served.
+func (t *Tailnet) ServeApp(port int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.apps == nil {
+		t.apps = map[int]bool{}
+	}
+	t.apps[port] = true
+}
+
+// StopApp records that the app on the port is no longer served.
+func (t *Tailnet) StopApp(port int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.apps, port)
+}
+
+// Serves reports whether something listens on the port for an app: the
+// store asked for it (ServeApp) and hasn't stopped it, and the store has
+// joined the tailnet.
+func (t *Tailnet) Serves(port int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.apps[port] && t.domain != ""
 }

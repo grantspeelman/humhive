@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/fake"
 )
 
 var (
@@ -159,4 +160,28 @@ func TestACallerItCantTellCantDeploy(t *testing.T) {
 	assert.ErrorIs(t, err, core.ErrUnidentified)
 	apps, _ := service.Apps(onLaptop(t))
 	assert.Empty(t, apps, "Apps(), want none added")
+}
+
+// Each time the node comes up, it's asked to serve every app's port.
+func TestJoinedServesEveryAppsPort(t *testing.T) {
+	before, store := newService(t)
+	for _, doc := range []string{"<title>Todo</title>", "<title>Notes</title>"} {
+		deploy(t, before, doc)
+	}
+	// The store starts again, on a node that serves nothing yet.
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service := core.NewService(store, &fake.Clock{}, &fake.IDs{}, tailnet)
+
+	require.NoError(t, service.Joined(t.Context(), gman))
+
+	assert.True(t, tailnet.Serves(8400), "after Joined, port 8400 should be served")
+	assert.True(t, tailnet.Serves(8401), "after Joined, port 8401 should be served")
+	assert.False(t, tailnet.Serves(8402), "after Joined, port 8402 shouldn't be served")
+}
+
+func TestJoinedReportsAFailureToListTheApps(t *testing.T) {
+	_, store := newService(t)
+	service := core.NewService(failingList{store}, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet(fake.TailnetDomain))
+
+	assert.ErrorIs(t, service.Joined(t.Context(), gman), errList, "Joined(), want the store's error")
 }

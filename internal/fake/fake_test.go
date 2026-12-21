@@ -53,8 +53,8 @@ func TestStoreAPIDeploysAndLists(t *testing.T) {
 
 	apps, err = store.Apps(t.Context())
 	want := []mcpserver.App{
-		{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"},
-		{Slug: "app-2", Name: "App 2", Link: "https://humhive.tail-test.ts.net/apps/app-2/"},
+		{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"},
+		{Slug: "app-2", Name: "App 2", Link: "https://humhive.tail-test.ts.net:8401/"},
 	}
 	require.NoError(t, err)
 	assert.Equal(t, want, apps)
@@ -72,6 +72,17 @@ func TestStoreAPIHasNoLinksBeforeJoiningTheTailnet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, app, "Deploy, want no link")
 	assert.Equal(t, []mcpserver.App{want}, apps, "Apps, want no link")
+	domain, err := store.Domain(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, domain)
+}
+
+func TestStoreAPIDomain(t *testing.T) {
+	var store fake.StoreAPI
+
+	domain, err := store.Domain(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, fake.TailnetDomain, domain)
 }
 
 func TestStoreAPIFailsWithErr(t *testing.T) {
@@ -84,6 +95,8 @@ func TestStoreAPIFailsWithErr(t *testing.T) {
 	assert.Same(t, boom, err, "Apps")
 	_, err = store.Remove(t.Context(), "app-1")
 	assert.Same(t, boom, err, "Remove")
+	_, err = store.Domain(t.Context())
+	assert.Same(t, boom, err, "Domain")
 	assert.Empty(t, store.Deployed)
 }
 
@@ -93,7 +106,7 @@ func TestStoreAPIUpdatesAnAppAndKeepsItsVersions(t *testing.T) {
 
 	app, err := store.Deploy(t.Context(), []byte("one again"), "app-1")
 
-	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"}
 	require.NoError(t, err)
 	assert.Equal(t, want, app, "Deploy with a slug")
 	apps, _ := store.Apps(t.Context())
@@ -121,7 +134,7 @@ func TestStoreAPIRemovesAnApp(t *testing.T) {
 
 	app, err := store.Remove(t.Context(), "app-1")
 
-	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net/apps/app-1/"}
+	want := mcpserver.App{Slug: "app-1", Name: "App 1", Link: "https://humhive.tail-test.ts.net:8400/"}
 	require.NoError(t, err)
 	assert.Equal(t, want, app, "Remove")
 	apps, _ := store.Apps(t.Context())
@@ -130,10 +143,12 @@ func TestStoreAPIRemovesAnApp(t *testing.T) {
 	assert.Nil(t, store.Versions("app-1"))
 	_, err = store.Remove(t.Context(), "app-1")
 	assert.Same(t, mcpserver.ErrNoSuchApp, err, "Remove again")
-	// As in the real store, a removed app's slug is free again.
+	// As in the real store, a removed app's slug is free again, but not its
+	// port.
 	next, _ := store.Deploy(t.Context(), []byte("three"), "")
 	assert.Equal(t, "app-1", next.Slug, "the next app")
 	assert.Equal(t, "App 1", next.Name, "the next app")
+	assert.Equal(t, "https://humhive.tail-test.ts.net:8402/", next.Link, "the next app, on port 8402")
 	next, _ = store.Deploy(t.Context(), []byte("four"), "")
 	assert.Equal(t, "app-3", next.Slug, "the app after that")
 }
@@ -158,7 +173,7 @@ func TestTailnetServeWaitsForItsContext(t *testing.T) {
 	cancel()
 	called := false
 
-	err := fake.NewTailnet("").Serve(ctx, nil, func(context.Context, core.Person) error {
+	err := fake.NewTailnet("").Serve(ctx, nil, nil, func(context.Context, core.Person) error {
 		called = true
 		return nil
 	})
@@ -173,7 +188,7 @@ func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var got core.Person
 
-	err := tailnet.Serve(ctx, nil, func(_ context.Context, p core.Person) error {
+	err := tailnet.Serve(ctx, nil, nil, func(_ context.Context, p core.Person) error {
 		got = p
 		cancel()
 		return nil
@@ -186,7 +201,7 @@ func TestTailnetServeReportsWhoItJoinedAs(t *testing.T) {
 func TestTailnetServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
 	boom := errors.New("boom")
 
-	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, func(context.Context, core.Person) error { return boom })
+	err := fake.NewTailnet(fake.TailnetDomain).Serve(t.Context(), nil, nil, func(context.Context, core.Person) error { return boom })
 
 	require.ErrorIs(t, err, boom)
 	assert.True(t, strings.HasPrefix(err.Error(), "record who joined the store: "), "got %q", err)
@@ -196,7 +211,7 @@ func TestTailnetServeFailsWithErr(t *testing.T) {
 	boom := errors.New("boom")
 	tailnet := &fake.Tailnet{Err: boom}
 
-	assert.Same(t, boom, tailnet.Serve(t.Context(), nil, nil))
+	assert.Same(t, boom, tailnet.Serve(t.Context(), nil, nil, nil))
 }
 
 var (
@@ -297,4 +312,25 @@ func TestStoreAPIRefusesSomeoneElsesApp(t *testing.T) {
 	// An unknown slug is still not found.
 	_, err = store.Remove(t.Context(), "nope")
 	assert.Same(t, mcpserver.ErrNoSuchApp, err, "Remove(nope)")
+}
+
+func TestTailnetServesTheAppPortsAskedFor(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+	tailnet.ServeApp(8400)
+	tailnet.ServeApp(8401)
+
+	// Before the join, nothing listens, and apps have no host.
+	assert.False(t, tailnet.Serves(8400), "before joining: Serves(8400)")
+	assert.Empty(t, tailnet.AppHost(8400), "before joining: AppHost(8400)")
+	tailnet.Join(fake.TailnetDomain)
+	assert.True(t, tailnet.Serves(8400), "after joining: Serves(8400)")
+	assert.True(t, tailnet.Serves(8401), "after joining: Serves(8401)")
+	assert.False(t, tailnet.Serves(8402), "after joining: Serves(8402)")
+	assert.Equal(t, "humhive.tail-test.ts.net:8401", tailnet.AppHost(8401))
+
+	tailnet.StopApp(8400)
+	tailnet.StopApp(8402)
+
+	assert.False(t, tailnet.Serves(8400), "after StopApp(8400): Serves(8400)")
+	assert.True(t, tailnet.Serves(8401), "after StopApp(8400): Serves(8401)")
 }

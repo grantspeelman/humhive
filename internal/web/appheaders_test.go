@@ -55,37 +55,35 @@ func checkAppHeaders(t *testing.T, what string, w *httptest.ResponseRecorder, cs
 	}
 }
 
+// Every response on an app's port follows the checklist: the page with its
+// own CSP, everything else with the locked one.
 func TestEveryAppResponseFollowsTheChecklist(t *testing.T) {
-	h, service := newHandler(t)
+	service, _ := newStore(t)
 	deploy(t, service, "<!doctype html><title>Todo</title><script>go()</script>")
+	h := Loopback(NewAppHandler(service, 8400))
 	page := documentCSP
-	script := "/apps/todo/__inline/" + hexSHA("go()") + ".js"
+	script := "/__inline/" + hexSHA("go()") + ".js"
 	for _, route := range []struct {
 		method, path string
 		code         int
 		csp          string
 	}{
-		{http.MethodGet, "/apps/todo/", http.StatusOK, page},
-		{http.MethodHead, "/apps/todo/", http.StatusOK, page},
+		{http.MethodGet, "/", http.StatusOK, page},
+		{http.MethodHead, "/", http.StatusOK, page},
 		{http.MethodGet, script, http.StatusOK, lockedCSP},
 		{http.MethodHead, script, http.StatusOK, lockedCSP},
-		{http.MethodGet, "/apps/todo/__inline/" + hexSHA("other()") + ".js", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/nope/__inline/" + hexSHA("go()") + ".js", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/todo/manifest.webmanifest", http.StatusOK, lockedCSP},
-		{http.MethodGet, "/apps/todo/icon-192.png", http.StatusOK, lockedCSP},
-		{http.MethodGet, "/apps/todo/icon-512.png", http.StatusOK, lockedCSP},
-		{http.MethodGet, "/apps/todo", http.StatusMovedPermanently, lockedCSP},
-		{http.MethodGet, "/apps/nope/", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/nope/manifest.webmanifest", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/nope/icon-192.png", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/nope", http.StatusMovedPermanently, lockedCSP},
-		{http.MethodGet, "/apps/todo/other.js", http.StatusNotFound, lockedCSP},
-		{http.MethodGet, "/apps/", http.StatusNotFound, lockedCSP},
-		{http.MethodPost, "/apps/todo/", http.StatusMethodNotAllowed, lockedCSP},
+		{http.MethodGet, "/__inline/" + hexSHA("other()") + ".js", http.StatusNotFound, lockedCSP},
+		{http.MethodGet, "/manifest.webmanifest", http.StatusOK, lockedCSP},
+		{http.MethodGet, "/icon-192.png", http.StatusOK, lockedCSP},
+		{http.MethodGet, "/icon-512.png", http.StatusOK, lockedCSP},
+		{http.MethodGet, "/other.js", http.StatusNotFound, lockedCSP},
+		{http.MethodGet, "/graphql", http.StatusNotFound, lockedCSP},
+		{http.MethodGet, "/apps/todo/", http.StatusNotFound, lockedCSP},
+		{http.MethodPost, "/", http.StatusMethodNotAllowed, lockedCSP},
 		{http.MethodPost, script, http.StatusMethodNotAllowed, lockedCSP},
 	} {
 		r := httptest.NewRequest(route.method, route.path, nil)
-		r.Host = "localhost:4747"
+		r.Host = "localhost:8400"
 
 		w := serve(h, r)
 
@@ -93,35 +91,45 @@ func TestEveryAppResponseFollowsTheChecklist(t *testing.T) {
 		assert.Equal(t, route.code, w.Code, what)
 		checkAppHeaders(t, what, w, route.csp)
 	}
+	// A removed app's port serves nothing, with the headers.
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = "localhost:8401"
+	w := serve(Loopback(NewAppHandler(service, 8401)), r)
+	assert.Equal(t, http.StatusNotFound, w.Code, "GET / on a port with no app")
+	checkAppHeaders(t, "GET / on a port with no app", w, lockedCSP)
 }
 
 // The guards' refusals and a store that fails carry the headers too.
 func TestAppRefusalsAndErrorsFollowTheChecklist(t *testing.T) {
 	service, store := newStore(t)
 	deploy(t, service, "<title>Todo</title>")
-	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
-	r.Host = "localhost"
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = "localhost:8400"
 
-	w := serve(storeHandler(service, testPage), r)
+	w := serve(NewAppHandler(service, 8400), r)
 	assert.Equal(t, http.StatusForbidden, w.Code, "no caller")
 	checkAppHeaders(t, "no caller", w, lockedCSP)
-	h := Loopback(storeHandler(service, testPage))
-	r.Host = "evil.example"
+	h := Loopback(NewAppHandler(service, 8400))
+	r.Host = "evil.example:8400"
 	w = serve(h, r)
 	assert.Equal(t, http.StatusMisdirectedRequest, w.Code, "Host evil.example")
 	checkAppHeaders(t, "Host evil.example", w, lockedCSP)
 	store.Close()
-	r.Host = "localhost"
+	r.Host = "localhost:8400"
 	w = serve(h, r)
 	assert.Equal(t, http.StatusInternalServerError, w.Code, "closed store")
 	checkAppHeaders(t, "closed store", w, lockedCSP)
 }
 
-// The store page and the API keep their own headers.
-func TestTheAppHeadersStayUnderApps(t *testing.T) {
-	h, _ := newHandler(t)
+// The store's own listener keeps its own headers: the store page, the API
+// and the old app links, which are the store's answers on its own origin
+// and serve no app.
+func TestTheAppHeadersStayOnTheAppsPorts(t *testing.T) {
+	h, service := newHandler(t)
+	deploy(t, service, "<title>Todo</title>")
 	for what, w := range map[string]*httptest.ResponseRecorder{
-		"GET /": get(h, "/", "localhost"), "GET /apps": get(h, "/apps", "localhost"), "the API": serve(h, apiRequest("localhost", true)),
+		"GET /": get(h, "/", "localhost"), "GET /apps/todo/": get(h, "/apps/todo/", "localhost"),
+		"GET /apps/nope/": get(h, "/apps/nope/", "localhost"), "the API": serve(h, apiRequest("localhost", true)),
 	} {
 		assert.Empty(t, w.Header().Get("Cross-Origin-Opener-Policy"), "%s: Cross-Origin-Opener-Policy", what)
 	}

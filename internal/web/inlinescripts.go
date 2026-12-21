@@ -75,9 +75,9 @@ import (
 // blocked, as they were under hashes.
 
 // inlineDir is the directory of a page's externalised scripts, relative to
-// the page, so it resolves under /apps/<slug>/ today and on the app's own
-// origin once each app has its port (S5). The page's CSP has base-uri
-// 'none', so a <base> can't send it elsewhere.
+// the page, which is at the root of the app's own port, so it resolves to
+// /__inline/ there (appRoutes). The page's CSP has base-uri 'none', so a
+// <base> can't send it elsewhere.
 const inlineDir = "__inline/"
 
 // utf8BOM is the UTF-8 byte order mark. A browser strips it and decodes
