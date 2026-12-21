@@ -2,6 +2,8 @@ import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
 
 import '../graphql/apps.graphql.dart';
+import '../graphql/schema.graphql.dart';
+import '../graphql/share_app.graphql.dart';
 import 'store_page.dart';
 
 /// The store's GraphQL endpoint. Relative, because the page is served from
@@ -43,5 +45,23 @@ class GraphqlAppsSource implements AppsSource {
     }
     // The client reports a reply without data as an exception, above.
     return result.parsedData!;
+  }
+
+  @override
+  Future<void> share(String slug, Enum$Sharing sharing) async {
+    final result = await _client.mutate$ShareApp(
+      Options$Mutation$ShareApp(
+        variables: Variables$Mutation$ShareApp(slug: slug, sharing: sharing),
+      ),
+    );
+    final exception = result.exception;
+    if (exception == null) return;
+    // The store said no, with its reason, which the page shows as it is.
+    // Anything else (it couldn't be reached, say) is thrown as it came.
+    final errors = exception.graphqlErrors;
+    if (errors.isNotEmpty) {
+      throw StoreRefusal(errors.map((e) => e.message).join('; '));
+    }
+    throw exception;
   }
 }

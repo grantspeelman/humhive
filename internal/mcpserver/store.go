@@ -32,7 +32,8 @@ type Store interface {
 	// ErrNoAppToUpdate, and an app the caller may not change one wrapping
 	// ErrNotYours.
 	Deploy(ctx context.Context, html []byte, slug string) (App, error)
-	// Apps lists every app, oldest first.
+	// Apps lists the apps the caller may open, oldest first: every app,
+	// since the MCP server calls the store as the admin, on its laptop.
 	Apps(ctx context.Context) ([]App, error)
 	// Remove removes the app with the slug, and returns it as it was. A
 	// slug no app has is an error wrapping ErrNoSuchApp, and an app the

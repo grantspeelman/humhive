@@ -155,7 +155,7 @@ func TestAppsDeployedOnTheLaptopGoToTheAdmin(t *testing.T) {
 	if after.Owner != gman {
 		t.Errorf("an app deployed on the laptop is owned by %+v, want the admin", after.Owner)
 	}
-	if app, _ := service.App(t.Context(), "before"); app.Owner != gman {
+	if app, _ := service.App(onLaptop(t), "before"); app.Owner != gman {
 		t.Errorf("the app deployed before the join is owned by %+v, want the admin", app.Owner)
 	}
 }
@@ -171,7 +171,7 @@ func TestAnAppBelongsToTheTailnetCallerWhoDeploysIt(t *testing.T) {
 	if want := (core.Person{Login: "sam@example.com", Name: "sam@example.com"}); err != nil || app.Owner != want {
 		t.Errorf("Deploy() = %+v, %v; want it owned by %+v", app, err, want)
 	}
-	if got, _ := service.App(t.Context(), "todo"); got.Owner != app.Owner {
+	if got, _ := service.App(onLaptop(t), "todo"); got.Owner != app.Owner {
 		t.Errorf("the stored app is owned by %+v, want %+v", got.Owner, app.Owner)
 	}
 }
@@ -184,7 +184,7 @@ func TestACallerItCantTellCantDeploy(t *testing.T) {
 	if !errors.Is(err, core.ErrUnidentified) {
 		t.Errorf("Deploy() error = %v, want ErrUnidentified", err)
 	}
-	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
+	if apps, _ := service.Apps(onLaptop(t)); len(apps) != 0 {
 		t.Errorf("Apps() = %+v, want none added", apps)
 	}
 }

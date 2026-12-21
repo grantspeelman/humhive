@@ -261,7 +261,7 @@ func TestNotFound(t *testing.T) {
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	h, service := newHandler(t)
 	deploy(t, service, "<title>Todo</title>")
-	manifest, err := service.Manifest(t.Context(), "todo")
+	manifest, err := service.Manifest(onLaptop(t), "todo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,11 +370,26 @@ func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
 	}
 }
 
+var (
+	sam = core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	kim = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+)
+
+// samsTodo returns a store with an app titled Todo that Sam deployed from
+// the tailnet: Just me, as every new app is.
+func samsTodo(t *testing.T) *core.Service {
+	t.Helper()
+	service, _ := newStore(t)
+	if _, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>")); err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
 // A tailnet caller WhoIs identified gets the store, like the laptop's.
 func TestATailnetCallerGetsTheStore(t *testing.T) {
-	service, _ := newStore(t)
-	deploy(t, service, "<title>Todo</title>")
-	h := as(core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}, storeHandler(service, testPage))
+	service := samsTodo(t)
+	h := as(sam, storeHandler(service, testPage))
 
 	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
 		t.Errorf("API = %d %q, want 200 and the apps", w.Code, w.Body)
@@ -394,5 +409,60 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 
 	if err != nil || got != (core.Caller{Loopback: true}) {
 		t.Errorf("caller = %+v, %v; want the laptop's", got, err)
+	}
+}
+
+// An app that isn't shared with the caller is a plain 403 that says so, and
+// names no one; shared with the family, it opens.
+func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
+	service := samsTodo(t)
+	h := as(kim, storeHandler(service, testPage))
+	paths := []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"}
+
+	for _, path := range paths {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+
+		want := "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family.\n"
+		if w.Code != http.StatusForbidden || w.Body.String() != want {
+			t.Errorf("GET %s as Kim = %d %q, want 403 %q", path, w.Code, w.Body, want)
+		}
+		for k, v := range map[string]string{
+			"Content-Type":           "text/plain; charset=utf-8",
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control":          "no-store",
+		} {
+			if got := w.Header().Get(k); got != v {
+				t.Errorf("GET %s as Kim: %s = %q, want %q", path, k, got, v)
+			}
+		}
+	}
+
+	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil)); w.Code != http.StatusOK {
+			t.Errorf("GET %s as Kim once shared = %d %q, want 200", path, w.Code, w.Body)
+		}
+	}
+}
+
+// A caller the store can't tell gets the unidentified 403 on an app's
+// routes, even for an app shared with the family: Family is everyone the
+// store can tell, not anyone at all.
+func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
+	service := samsTodo(t)
+	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
+		t.Fatal(err)
+	}
+	h := as(core.Caller{}, storeHandler(service, testPage))
+
+	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+
+		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
+		if w.Code != http.StatusForbidden || w.Body.String() != want {
+			t.Errorf("GET %s unidentified = %d %q, want 403 %q", path, w.Code, w.Body, want)
+		}
 	}
 }

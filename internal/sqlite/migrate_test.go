@@ -87,14 +87,17 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 2 {
-		t.Errorf("version = %d, want 2", v)
+	if v := dbVersion(t, store.db); v != 3 {
+		t.Errorf("version = %d, want 3", v)
 	}
 	if !hasColumn(t, store.db, "owner_login") || !hasColumn(t, store.db, "owner_name") {
 		t.Error("apps has no owner columns")
 	}
-	if v := dbVersion(t, reopened(t, store, path).db); v != 2 {
-		t.Errorf("version after reopening = %d, want 2", v)
+	if !hasColumn(t, store.db, "sharing") {
+		t.Error("apps has no sharing column")
+	}
+	if v := dbVersion(t, reopened(t, store, path).db); v != 3 {
+		t.Errorf("version after reopening = %d, want 3", v)
 	}
 }
 
@@ -104,11 +107,12 @@ func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
 	path := oldDatabase(t, beforeOwners)
 
 	store := opened(t, path)
-	if v := dbVersion(t, store.db); v != 2 {
-		t.Errorf("version = %d, want 2", v)
+	if v := dbVersion(t, store.db); v != 3 {
+		t.Errorf("version = %d, want 3", v)
 	}
-	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) {
-		t.Errorf("Get(todo) = %+v, %v; want it without an owner yet", app, err)
+	// It's Just me, as every app is until its owner shares it.
+	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) || app.Sharing != core.JustMe {
+		t.Errorf("Get(todo) = %+v, %v; want it without an owner yet, Just me", app, err)
 	}
 	if _, err := store.RecordAdmin(t.Context(), gman); err != nil {
 		t.Fatal(err)
@@ -140,14 +144,14 @@ PRAGMA user_version = 1`)
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 2 {
-		t.Errorf("version = %d, want 2", v)
+	if v := dbVersion(t, store.db); v != 3 {
+		t.Errorf("version = %d, want 3", v)
 	}
 	if admin, err := store.Admin(t.Context()); err != nil || admin != gman {
 		t.Errorf("Admin() = %+v, %v; want Gman kept", admin, err)
 	}
-	if app, err := store.Get(t.Context(), "notes"); err != nil || app.Owner != sam {
-		t.Errorf("Get(notes) = %+v, %v; want it still Sam's", app, err)
+	if app, err := store.Get(t.Context(), "notes"); err != nil || app.Owner != sam || app.Sharing != core.JustMe {
+		t.Errorf("Get(notes) = %+v, %v; want it still Sam's, Just me", app, err)
 	}
 	if _, err := store.RecordAdmin(t.Context(), core.Person{}); err != nil {
 		t.Fatal(err)

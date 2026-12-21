@@ -23,7 +23,8 @@ func NewService(store Store, clock Clock, ids IDs, tailnet Tailnet) *Service {
 // caller on the laptop deploys as the admin); a caller the store can't tell
 // gets ErrUnidentified. The name is the HTML's <title> (ErrNoTitle without
 // one) and the slug comes from the name, made unique with a -2, -3, ...
-// suffix. The HTML is stored as uploaded; Page adds the Home Screen tags
+// suffix. A new app is Just me (the family plan's D10) until its owner
+// shares it. The HTML is stored as uploaded; Page adds the Home Screen tags
 // when it's served (D4).
 func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 	owner, err := s.owner(ctx)
@@ -34,7 +35,7 @@ func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 	if name == "" {
 		return App{}, ErrNoTitle
 	}
-	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now(), Owner: owner}
+	app := App{ID: s.ids.NewID(), Name: name, HTML: doc, CreatedAt: s.clock.Now(), Owner: owner, Sharing: JustMe}
 	base := slugify(name)
 	for n := 1; ; n++ {
 		app.Slug = candidate(base, n)
@@ -86,33 +87,76 @@ func (s *Service) Remove(ctx context.Context, slug string) (App, error) {
 	return s.store.Remove(ctx, slug, by)
 }
 
-// Apps lists every app, oldest first, without their HTML.
-func (s *Service) Apps(ctx context.Context) ([]App, error) {
-	return s.store.List(ctx)
+// Share shares the app with the slug with sharing: Family, so everyone on
+// the tailnet may open it, or JustMe, so only its owner and the admin may.
+// It returns the app, without its HTML. Only the app's owner or the admin
+// may change who it's shared with (the family plan's D5): a caller the store
+// can't tell gets ErrUnidentified, a sharing other than those two
+// ErrNoSuchSharing, an unknown slug ErrNotFound, and anyone else
+// ErrNotYours, and nothing changes.
+func (s *Service) Share(ctx context.Context, slug string, sharing Sharing) (App, error) {
+	by, err := s.Me(ctx)
+	if err != nil {
+		return App{}, err
+	}
+	if sharing != JustMe && sharing != Family {
+		return App{}, ErrNoSuchSharing
+	}
+	return s.store.Share(ctx, slug, sharing, by)
 }
 
-// App returns the app with the slug, or ErrNotFound. Its HTML is as
-// uploaded, without the injected Home Screen tags, for clients that need the
-// original.
+// Apps lists the apps the caller in ctx may open (Me.MayOpen), oldest
+// first, without their HTML: their own, those shared with the family, and,
+// for the admin, every app. A caller the store can't tell gets
+// ErrUnidentified.
+func (s *Service) Apps(ctx context.Context) ([]App, error) {
+	me, err := s.Me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	apps, err := s.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(apps, func(app App) bool { return !me.MayOpen(app) }), nil
+}
+
+// App returns the app with the slug, if the caller in ctx may open it. Its
+// HTML is as uploaded, without the injected Home Screen tags, for clients
+// that need the original. It returns ErrUnidentified for a caller the store
+// can't tell, ErrNotFound for an unknown slug, and ErrNotShared for an app
+// the caller may not open.
 func (s *Service) App(ctx context.Context, slug string) (App, error) {
-	return s.store.Get(ctx, slug)
+	me, err := s.Me(ctx)
+	if err != nil {
+		return App{}, err
+	}
+	app, err := s.store.Get(ctx, slug)
+	if err != nil {
+		return App{}, err
+	}
+	if !me.MayOpen(app) {
+		return App{}, ErrNotShared
+	}
+	return app, nil
 }
 
 // Page returns the page of the app with the slug, as served: its HTML with
 // links to its web manifest and icon, so it can be added to a phone's Home
-// Screen (D4). It returns ErrNotFound for an unknown slug.
+// Screen (D4). Like App, it returns ErrNotFound for an unknown slug and
+// ErrNotShared for an app the caller in ctx may not open.
 func (s *Service) Page(ctx context.Context, slug string) ([]byte, error) {
-	app, err := s.store.Get(ctx, slug)
+	app, err := s.App(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
 	return injectHomeScreenTags(app.HTML), nil
 }
 
-// Manifest returns the web manifest of the app with the slug, as JSON, or
-// ErrNotFound.
+// Manifest returns the web manifest of the app with the slug, as JSON, with
+// App's errors.
 func (s *Service) Manifest(ctx context.Context, slug string) ([]byte, error) {
-	app, err := s.store.Get(ctx, slug)
+	app, err := s.App(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -120,13 +164,13 @@ func (s *Service) Manifest(ctx context.Context, slug string) ([]byte, error) {
 }
 
 // Icon returns the icon of the app with the slug, as a size×size PNG. It
-// returns ErrNoIconSize for a size other than 192 or 512, and ErrNotFound
-// for an unknown slug.
+// returns ErrNoIconSize for a size other than 192 or 512, and otherwise
+// App's errors.
 func (s *Service) Icon(ctx context.Context, slug string, size int) ([]byte, error) {
 	if !slices.Contains(iconSizes, size) {
 		return nil, ErrNoIconSize
 	}
-	app, err := s.store.Get(ctx, slug)
+	app, err := s.App(ctx, slug)
 	if err != nil {
 		return nil, err
 	}

@@ -5,17 +5,35 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/link.dart';
 
 import '../graphql/apps.graphql.dart';
+import '../graphql/schema.graphql.dart';
 
 // The page's port: what it needs from the outside world. It has a real
 // adapter (graphql_apps_source.dart) and a fake for the widget tests
 // (test/fakes.dart).
 
-/// Where the store page gets the apps from.
+/// Where the store page gets the apps from, and shares them.
 abstract interface class AppsSource {
-  /// The `Apps` query's reply: who is looking at the page, every app in the
-  /// store, oldest first, and the store's node on the tailnet (its login link
+  /// The `Apps` query's reply: who is looking at the page, the apps they can
+  /// open, oldest first, and the store's node on the tailnet (its login link
   /// while it waits for the owner's Tailscale login).
   Future<Query$Apps> apps();
+
+  /// Shares the app with [slug] with [sharing]: the family, or Just me. It
+  /// throws a [StoreRefusal] when the store refuses, with the store's
+  /// reason, and another error when it can't ask the store.
+  Future<void> share(String slug, Enum$Sharing sharing);
+}
+
+/// The store's refusal of a change, with its reason, to show as it is.
+class StoreRefusal implements Exception {
+  const StoreRefusal(this.message);
+
+  /// Why the store refused, in its words, like "that app isn't yours; only
+  /// its owner or the admin can change it".
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// How often the page asks the store again while it hasn't joined the
@@ -23,10 +41,12 @@ abstract interface class AppsSource {
 /// once the owner has logged in (D39).
 const joinPollInterval = Duration(seconds: 3);
 
-/// The one page: who you're signed in as, and every app in the store with its
-/// link and a QR code of the link, so a phone can open it. While the store
-/// waits for the owner's Tailscale login, a banner at the top gives the login
-/// link.
+/// The one page: who you're signed in as, and the apps you can open, each
+/// with its link and a QR code of the link, so a phone can open it. An app
+/// someone else owns shows whose it is; on each app you may change (your own,
+/// or any app for the admin), a switch shares it with the family or takes it
+/// back to Just me. While the store waits for the owner's Tailscale login, a
+/// banner at the top gives the login link.
 class StorePage extends StatefulWidget {
   const StorePage({
     super.key,
@@ -53,6 +73,10 @@ class _StorePageState extends State<StorePage> {
   /// The next ask, while the store hasn't joined the tailnet.
   Timer? _poll;
 
+  /// The slugs of the apps whose sharing is being changed, whose switches
+  /// wait for the store meanwhile.
+  final _sharing = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +90,9 @@ class _StorePageState extends State<StorePage> {
   }
 
   Future<void> _load() async {
+    // A load in between (after a change of sharing) makes a waiting ask
+    // needless; this load asks again if it needs to.
+    _poll?.cancel();
     final Query$Apps store;
     try {
       store = await widget.apps.apps();
@@ -84,6 +111,37 @@ class _StorePageState extends State<StorePage> {
     if (tailnet.domain == null || tailnet.loginLink != null) {
       _poll = Timer(widget.pollInterval, _load);
     }
+  }
+
+  /// Asks the store to share [app] with [sharing], then loads the apps
+  /// again to show it. A refusal or a failure is shown in a snack bar, as
+  /// plain text, and the app stays as it was.
+  Future<void> _share(Query$Apps$apps app, Enum$Sharing sharing) async {
+    setState(() => _sharing.add(app.slug));
+    String? problem;
+    try {
+      await widget.apps.share(app.slug, sharing);
+    } on StoreRefusal catch (refusal) {
+      problem = refusal.message;
+    } catch (error) {
+      // The details are for the browser's console, not the page.
+      debugPrint("Couldn't share ${app.slug}: $error");
+      problem = 'Is Humhive running?';
+    }
+    if (!mounted) return;
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            "Couldn't change who ${app.name} is shared with: $problem",
+          ),
+        ),
+      );
+    } else {
+      await _load();
+      if (!mounted) return;
+    }
+    setState(() => _sharing.remove(app.slug));
   }
 
   void _retry() {
@@ -133,9 +191,23 @@ class _StorePageState extends State<StorePage> {
         ),
       );
     }
+    final me = store.me;
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: [for (final app in apps) _AppCard(app: app)],
+      children: [
+        for (final app in apps)
+          _AppCard(
+            app: app,
+            // Someone else's app says whose it is.
+            owner: app.owner?.login == me.login ? null : app.owner?.name,
+            // The owner and the admin may change who an app is shared with
+            // (the store checks too); others get no switch.
+            onShare: me.admin || app.owner?.login == me.login
+                ? (sharing) => _share(app, sharing)
+                : null,
+            busy: _sharing.contains(app.slug),
+          ),
+      ],
     );
   }
 }
@@ -245,13 +317,58 @@ class _ErrorView extends StatelessWidget {
 }
 
 class _AppCard extends StatelessWidget {
-  const _AppCard({required this.app});
+  const _AppCard({
+    required this.app,
+    required this.owner,
+    required this.onShare,
+    required this.busy,
+  });
 
   final Query$Apps$apps app;
 
+  /// The name of the app's owner, to show beside its name, or null for an
+  /// app of the viewer's own (or one with no owner yet).
+  final String? owner;
+
+  /// Shares the app, or null when the viewer may not change its sharing.
+  final ValueChanged<Enum$Sharing>? onShare;
+
+  /// Whether a change of its sharing is waiting for the store.
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
-    final name = Text(app.name, style: Theme.of(context).textTheme.titleLarge);
+    final theme = Theme.of(context).textTheme;
+    // Names are plain text: whatever a name holds, markup included, shows
+    // as it is.
+    final name = Text.rich(
+      TextSpan(
+        text: app.name,
+        children: [
+          if (owner != null)
+            TextSpan(text: ', by $owner', style: theme.bodyLarge),
+        ],
+      ),
+      style: theme.titleLarge,
+    );
+    final share = onShare;
+    final family = app.sharing == Enum$Sharing.FAMILY;
+    final sharing = share == null
+        ? null
+        : SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Share with the family'),
+            subtitle: Text(
+              family
+                  ? 'Family: everyone on the tailnet can open it.'
+                  : 'Just me: only its owner and the admin can open it.',
+            ),
+            value: family,
+            onChanged: busy
+                ? null
+                : (on) =>
+                      share(on ? Enum$Sharing.FAMILY : Enum$Sharing.JUST_ME),
+          );
     final text = app.link;
     // No link until the store has joined the person's tailnet.
     if (text == null) {
@@ -264,6 +381,7 @@ class _AppCard extends StatelessWidget {
             children: [
               name,
               const Text("No link yet: Humhive hasn't joined your tailnet."),
+              ?sharing,
             ],
           ),
         ),
@@ -315,6 +433,7 @@ class _AppCard extends StatelessWidget {
               backgroundColor: Colors.white,
               semanticsLabel: 'QR code for ${app.name}',
             ),
+            ?sharing,
           ],
         ),
       ),

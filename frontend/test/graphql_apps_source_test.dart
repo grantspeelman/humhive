@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:humhive/graphql/schema.graphql.dart';
 import 'package:humhive/src/graphql_apps_source.dart';
+import 'package:humhive/src/store_page.dart';
 
 void main() {
   late List<http.Request> requests;
@@ -27,23 +29,52 @@ void main() {
     return GraphqlAppsSource(storeClient(httpClient: store));
   }
 
+  /// The one request the store got, checked to be a POST to /graphql on
+  /// the page's own origin with the custom header, as its JSON body, with
+  /// the query's whitespace collapsed to single spaces.
+  Map<String, Object?> sentToTheStore() {
+    final request = requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/graphql');
+    expect(request.url.hasAuthority, isFalse);
+    expect(request.headers['X-Humhive'], '1');
+    final sent = jsonDecode(request.body) as Map<String, Object?>;
+    return {
+      ...sent,
+      'query': (sent['query'] as String).replaceAll(RegExp(r'\s+'), ' '),
+    };
+  }
+
   test('sends the apps query to /graphql with the custom header', () async {
     final source = sourceAnswering({
       'data': {
         '__typename': 'Query',
-        'me': {'__typename': 'Me', 'login': 'sam@example.com', 'name': 'Sam'},
+        'me': {
+          '__typename': 'Me',
+          'login': 'sam@example.com',
+          'name': 'Sam',
+          'admin': false,
+        },
         'apps': [
           {
             '__typename': 'App',
             'slug': 'todo',
             'name': 'Todo',
             'link': 'https://humhive.tail-test.ts.net/apps/todo/',
+            'owner': {
+              '__typename': 'Person',
+              'login': 'sam@example.com',
+              'name': 'Sam',
+            },
+            'sharing': 'JUST_ME',
           },
           {
             '__typename': 'App',
             'slug': 'budget',
             'name': 'Budget',
             'link': 'https://humhive.tail-test.ts.net/apps/budget/',
+            'owner': null,
+            'sharing': 'FAMILY',
           },
         ],
         'tailnet': {
@@ -59,23 +90,23 @@ void main() {
 
     expect(store.me.login, 'sam@example.com');
     expect(store.me.name, 'Sam');
+    expect(store.me.admin, isFalse);
     expect(apps.map((a) => a.slug), ['todo', 'budget']);
     expect(apps.first.name, 'Todo');
     expect(apps.first.link, 'https://humhive.tail-test.ts.net/apps/todo/');
+    expect(apps.first.owner?.name, 'Sam');
+    expect(apps.first.sharing, Enum$Sharing.JUST_ME);
+    expect(apps.last.owner, isNull);
+    expect(apps.last.sharing, Enum$Sharing.FAMILY);
     expect(store.tailnet.loginLink, 'https://login.tailscale.com/a/abc123');
     expect(store.tailnet.domain, isNull);
 
-    final request = requests.single;
-    expect(request.method, 'POST');
-    expect(request.url.path, '/graphql');
-    expect(request.url.hasAuthority, isFalse);
-    expect(request.headers['X-Humhive'], '1');
-    final sent = jsonDecode(request.body) as Map<String, Object?>;
     expect(
-      (sent['query'] as String).replaceAll(RegExp(r'\s+'), ' '),
+      sentToTheStore()['query'],
       contains(
-        'query Apps { me { login name __typename } '
-        'apps { slug name link __typename } '
+        'query Apps { me { login name admin __typename } '
+        'apps { slug name link owner { login name __typename } sharing '
+        '__typename } '
         'tailnet { loginLink domain __typename } __typename }',
       ),
     );
@@ -85,7 +116,12 @@ void main() {
     final source = sourceAnswering({
       'data': {
         '__typename': 'Query',
-        'me': {'__typename': 'Me', 'login': 'sam@example.com', 'name': 'Sam'},
+        'me': {
+          '__typename': 'Me',
+          'login': 'sam@example.com',
+          'name': 'Sam',
+          'admin': false,
+        },
         'apps': <Object>[],
         'tailnet': {
           '__typename': 'Tailnet',
@@ -119,28 +155,77 @@ void main() {
     );
   });
 
-  test('throws when the store is unreachable', () async {
-    requests = [];
+  test('throws when the store is unreachable, for the query and the '
+      'mutation', () async {
     final store = MockClient((request) async {
       throw http.ClientException('connection refused', request.url);
     });
     final source = GraphqlAppsSource(storeClient(httpClient: store));
-
-    await expectLater(
-      source.apps(),
-      throwsA(
-        isA<OperationException>().having(
-          (e) => e.linkException,
-          'linkException',
-          isA<ServerException>(),
-        ),
+    final unreachable = throwsA(
+      isA<OperationException>().having(
+        (e) => e.linkException,
+        'linkException',
+        isA<ServerException>(),
       ),
     );
+
+    await expectLater(source.apps(), unreachable);
+    await expectLater(source.share('todo', Enum$Sharing.FAMILY), unreachable);
   });
 
   test('throws when the store answers with no data', () async {
     final source = sourceAnswering({'data': null});
 
     await expectLater(source.apps(), throwsA(isA<OperationException>()));
+  });
+
+  group('share', () {
+    test('sends the shareApp mutation with the slug and sharing', () async {
+      final source = sourceAnswering({
+        'data': {
+          '__typename': 'Mutation',
+          'shareApp': {
+            '__typename': 'App',
+            'slug': 'todo',
+            'sharing': 'FAMILY',
+          },
+        },
+      });
+
+      await source.share('todo', Enum$Sharing.FAMILY);
+
+      final sent = sentToTheStore();
+      expect(
+        sent['query'],
+        contains(
+          r'mutation ShareApp($slug: String!, $sharing: Sharing!) '
+          r'{ shareApp(slug: $slug, with: $sharing) { slug sharing __typename } '
+          '__typename }',
+        ),
+      );
+      expect(sent['variables'], {'slug': 'todo', 'sharing': 'FAMILY'});
+    });
+
+    test("throws the store's refusal, with its reason", () async {
+      final source = sourceAnswering({
+        'data': null,
+        'errors': [
+          {
+            'message': "that app isn't yours; only its owner or the admin can change it",
+          },
+        ],
+      });
+
+      await expectLater(
+        source.share('todo', Enum$Sharing.JUST_ME),
+        throwsA(
+          isA<StoreRefusal>().having(
+            (e) => e.toString(),
+            'message',
+            "that app isn't yours; only its owner or the admin can change it",
+          ),
+        ),
+      );
+    });
   });
 }

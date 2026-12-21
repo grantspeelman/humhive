@@ -4,17 +4,35 @@
 import 'dart:async';
 
 import 'package:humhive/graphql/apps.graphql.dart';
+import 'package:humhive/graphql/schema.graphql.dart';
 import 'package:humhive/src/store_page.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
-/// An app as the `apps` query returns it.
-Query$Apps$apps app(String slug, String name) => Query$Apps$apps(
+/// An app as the `apps` query returns it: Gman's by default, and Just me
+/// unless [sharing] says otherwise. `copyWith(link: ...)` gives it another
+/// link, or none.
+Query$Apps$apps app(
+  String slug,
+  String name, {
+  Query$Apps$apps$owner? owner,
+  Enum$Sharing sharing = Enum$Sharing.JUST_ME,
+}) => Query$Apps$apps(
   slug: slug,
   name: name,
   link: 'https://humhive.tail-test.ts.net/apps/$slug/',
+  owner: owner ?? ownedBy('Gman'),
+  sharing: sharing,
 );
+
+/// An app's owner, as the `apps` query returns them: [name], with a login
+/// made from the name unless [login] is given.
+Query$Apps$apps$owner ownedBy(String name, {String? login}) =>
+    Query$Apps$apps$owner(
+      login: login ?? '${name.toLowerCase()}@example.com',
+      name: name,
+    );
 
 /// The store's node on the tailnet, as the `Apps` query returns it: joined
 /// by default, or waiting for the owner to log in with [loginLink].
@@ -28,19 +46,25 @@ const loginLink = 'https://login.tailscale.com/a/abc123';
 
 /// Who is looking at the page, as the `Apps` query returns them: [name]
 /// signed in to Tailscale as [login] (a login made from the name by
-/// default).
-Query$Apps$me signedIn(String name, {String? login}) => Query$Apps$me(
-  login: login ?? '${name.toLowerCase()}@example.com',
-  name: name,
-);
+/// default), the admin if [admin] says so.
+Query$Apps$me signedIn(String name, {String? login, bool admin = false}) =>
+    Query$Apps$me(
+      login: login ?? '${name.toLowerCase()}@example.com',
+      name: name,
+      admin: admin,
+    );
 
 /// Whoever is on the store's laptop before the store has joined the tailnet:
-/// no login yet, and the store's name for them.
-final laptopOwner = Query$Apps$me(login: null, name: "the laptop's owner");
+/// the admin, with no login yet, and the store's name for them.
+final laptopOwner = Query$Apps$me(
+  login: null,
+  name: "the laptop's owner",
+  admin: true,
+);
 
 /// The store's reply to the `Apps` query: [apps], on a store that has joined
-/// the tailnet unless [on] says otherwise, looked at by [me] (Gman by
-/// default).
+/// the tailnet unless [on] says otherwise, looked at by [me] (Gman, not the
+/// admin, by default).
 Query$Apps store(
   List<Query$Apps$apps> apps, {
   Query$Apps$tailnet? on,
@@ -55,14 +79,24 @@ Query$Apps store(
 final waitingForLogin = tailnet(loginLink: loginLink, domain: null);
 
 /// An [AppsSource] that answers each call with the next completer's future,
-/// so a test decides when and how each load finishes.
+/// so a test decides when and how each load and each share finishes.
 class FakeAppsSource implements AppsSource {
   final calls = <Completer<Query$Apps>>[];
+
+  /// Each share asked for: the app's slug, the sharing, and its answer.
+  final shares = <(String, Enum$Sharing, Completer<void>)>[];
 
   @override
   Future<Query$Apps> apps() {
     final call = Completer<Query$Apps>();
     calls.add(call);
+    return call.future;
+  }
+
+  @override
+  Future<void> share(String slug, Enum$Sharing sharing) {
+    final call = Completer<void>();
+    shares.add((slug, sharing, call));
     return call.future;
   }
 }

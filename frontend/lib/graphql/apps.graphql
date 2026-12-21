@@ -1,16 +1,23 @@
-# The store page's one query: who is looking at it, every app, oldest
-# first, and the store's node on the tailnet (its login link while it waits
-# for the owner's Tailscale login, D39). graphql_codegen generates
-# apps.graphql.dart from this and schema.graphql (see build.yaml).
+# The store page's one query: who is looking at it (and whether they're the
+# admin), the apps they can open, oldest first, each with its owner and who
+# it's shared with, and the store's node on the tailnet (its login link
+# while it waits for the owner's Tailscale login, D39). graphql_codegen
+# generates apps.graphql.dart from this and schema.graphql (see build.yaml).
 query Apps {
   me {
     login
     name
+    admin
   }
   apps {
     slug
     name
     link
+    owner {
+      login
+      name
+    }
+    sharing
   }
   tailnet {
     loginLink
