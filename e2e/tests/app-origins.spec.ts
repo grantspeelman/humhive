@@ -31,9 +31,9 @@ type Findings = {
   // the error that stopped it.
   own: string;
   store: string;
-  // The same POST to the store's, sent without CORS (mode: 'no-cors'), so
-  // the browser sends it but drops the X-Humhive header and hides the
-  // answer.
+  // The same POST to the store's, sent without CORS (mode: 'no-cors'),
+  // which the browser, without the app's CSP, would send without the
+  // X-Humhive header, hiding the answer.
   storeNoCors: string;
 };
 
@@ -122,11 +122,12 @@ test("an app can't read another app's saved data or reach the store's API", asyn
   expect(found.frame).toMatch(/^blocked: SecurityError$/);
   // Its own origin has no API: only the app is there.
   expect(found.own).toBe('404');
-  // The store's origin doesn't let it call the API: the browser blocks the
-  // call (no CORS), and the call without CORS reaches the store without the
-  // X-Humhive header, which the store refuses (the page can't see that).
+  // The store's origin doesn't let it call the API: the app's CSP
+  // (connect-src 'self', S6) blocks both calls before they leave, and
+  // without it the browser would block the first (no CORS) and send the
+  // second without the X-Humhive header, which the store refuses.
   expect(found.store).toMatch(/^blocked: TypeError$/);
-  expect(found.storeNoCors).toBe('0');
+  expect(found.storeNoCors).toMatch(/^blocked: TypeError$/);
 
   // The secret app is still there, unchanged, and still has its secret.
   expect(await listed(request)).toEqual([secret, hostile]);

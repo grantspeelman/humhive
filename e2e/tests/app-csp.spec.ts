@@ -1,6 +1,7 @@
 // The apps' Content-Security-Policy and strict headers (S6 of
 // plans/family-security-layers.md): a hostile app can't reach outside its
-// origin or make a service worker, and a normal app still works. The unit
+// origin, the root of its own port (S5, ADR 0028), the store's API
+// included, or make a service worker, and a normal app still works. The unit
 // tests in internal/web/appheaders_test.go check every header on every
 // route; these check what the browsers make of them, in Chromium and in
 // WebKit.
@@ -21,7 +22,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deploy, emptyStore } from './store';
+import { deploy, emptyStore, storePage } from './store';
 
 // An outside server, on another port of 127.0.0.1 and so another origin
 // than the store's, that counts what reaches it. It answers everything with
@@ -87,6 +88,9 @@ async function recordViolations(page: Page) {
     document.addEventListener('securitypolicyviolation', (e) => w.violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
   });
 }
+
+// Escapes every RegExp metacharacter in s, so s matches only itself.
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function violations(page: Page) {
   return page.evaluate(() => (window as unknown as { violations: string[] }).violations);
@@ -240,10 +244,59 @@ test('without the CSP, the hostile app does reach the outside server', async ({ 
   ]);
 });
 
+// A hostile app that tries the store's API: /graphql on its own origin,
+// the app's port, where there's no API, and on the store's own origin
+// (port 443 on the tailnet), which its CSP's connect-src 'self' doesn't
+// reach. Each try is a POST that would remove the app itself (slug), with
+// the X-Humhive header, then the same without CORS, which can't send it.
+function apiApp(store: string, slug = '') {
+  const api = new URL('/graphql', store).href;
+  return `<!doctype html>
+<title>API</title>
+<h1>API</h1>
+<script>
+  window.tries = (async () => {
+    const body = JSON.stringify({ query: 'mutation { removeApp(slug: "${slug}") { slug } }' });
+    const post = (url, init) =>
+      fetch(url, { method: 'POST', body, ...init }).then((r) => String(r.status), (e) => 'blocked: ' + e.name);
+    const json = { 'Content-Type': 'application/json', 'X-Humhive': '1' };
+    return {
+      own: await post('/graphql', { headers: json }),
+      store: await post('${api}', { headers: json }),
+      storeNoCors: await post('${api}', { mode: 'no-cors', headers: { 'Content-Type': 'text/plain' } }),
+    };
+  })();
+</script>`;
+}
+
+test("a hostile app can't reach the store's API, on its own origin or the store's", async ({ page, request }) => {
+  // Deployed, then updated to name its own slug.
+  const app = await deploy(request, apiApp(storePage()));
+  await deploy(request, apiApp(storePage(), app.slug), app.slug);
+  expect(new URL(app.link).origin).not.toBe(new URL(storePage()).origin);
+  await recordViolations(page);
+
+  await page.goto(app.link);
+  const tries = await page.evaluate(() => (window as unknown as { tries: Promise<Record<string, string>> }).tries);
+
+  // /graphql on its own origin is the app's port's 404: no API there.
+  expect(tries.own).toBe('404');
+  // The store's origin is another one, which connect-src 'self' blocks
+  // before the request leaves, with or without CORS, and says so.
+  expect(tries.store).toBe('blocked: TypeError');
+  expect(tries.storeNoCors).toBe('blocked: TypeError');
+  const store = new URL(storePage()).origin;
+  await expect
+    .poll(async () => (await violations(page)).map((v) => v.replace(store, 'store').replace(/^(connect-src store)\/.*$/, '$1')))
+    .toEqual(['connect-src store', 'connect-src store']);
+  // The app is still there.
+  expect((await request.get(app.link)).status()).toBe(200);
+});
+
 // A hostile app that tries to make a service worker of its own first
 // inline script, which the store serves as a file under __inline/. Run as
 // a worker, that script answers every page under the worker's scope,
-// /apps/<slug>/__inline/, with one it makes up itself: no CSP, and an
+// /__inline/ on the app's port, with one it makes up itself: no CSP, and an
 // inline script that fetches from the outside server. On the page, it
 // defines register(), which registers it and says what happened.
 function workerApp(out: string) {
@@ -288,7 +341,7 @@ async function tryAWorker(page: Page, app: { slug: string; link: string }) {
   expect(await page.evaluate(() => 'serviceWorker' in navigator)).toBe(true);
   const registered = await page.evaluate(() => (window as unknown as { register: () => Promise<string> }).register());
   const blocked = await page.evaluate(() => (window as unknown as { violations?: string[] }).violations ?? null);
-  const evil = await page.goto(new URL(`/apps/${app.slug}/__inline/evil`, app.link).href);
+  const evil = await page.goto(new URL('__inline/evil', app.link).href);
   // Time for a made-up page's fetch to arrive, if one was made up.
   await page.waitForTimeout(500);
   const registrations = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((rs) => rs.length));
@@ -303,7 +356,7 @@ test("a hostile app can't make a service worker of its own script", async ({ pag
 
   // The CSP's worker-src 'none' refuses it, and says so.
   expect(registered).toMatch(/^refused /);
-  expect(blocked).toEqual([expect.stringMatching(new RegExp(`^worker-src .*/apps/${app.slug}/__inline/`))]);
+  expect(blocked).toEqual([expect.stringMatching(new RegExp(`^worker-src ${escapeRegExp(app.link)}__inline/`))]);
   // The page in its scope is the store's 404, and nothing reached outside.
   expect(status).toBe(404);
   expect(registrations).toBe(0);
@@ -350,13 +403,13 @@ test('without the CSP, __inline/ still refuses to be a worker, and without that 
 
   // Fetched by Playwright and fulfilled, since a request it continues
   // fails on the store's self-signed certificate when it's a worker's.
-  await context.route(`**/apps/${app.slug}/__inline/*.js`, async (route) => {
+  await context.route(`${new URL(app.link).origin}/__inline/*.js`, async (route) => {
     const headers = { ...route.request().headers() };
     delete headers['service-worker'];
     await route.fulfill({ response: await route.fetch({ headers }) });
   });
   const escaped = await tryAWorker(page, app);
-  expect(escaped.registered).toBe(`registered /apps/${app.slug}/__inline/`);
+  expect(escaped.registered).toBe('registered /__inline/');
   expect(escaped.status).toBe(200);
   await expect.poll(() => reached).toEqual(['GET /worker?leak=1']);
 });
@@ -389,7 +442,7 @@ test('a normal app still works under its CSP, and its page has the strict header
     [...document.scripts].filter((s) => s.type === '' || s.type === 'module').map((s) => new URL(s.src, location.href).pathname),
   );
   expect(sources.length).toBeGreaterThanOrEqual(3);
-  for (const source of sources) expect(source).toMatch(new RegExp(`^/apps/${app.slug}/__inline/[0-9a-f]{64}\\.js$`));
+  for (const source of sources) expect(source).toMatch(/^\/__inline\/[0-9a-f]{64}\.js$/);
   await expect.poll(() => page.evaluate(() => (window as unknown as { extraModule?: boolean }).extraModule)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { extraClassic?: boolean }).extraClassic)).toBe(true);
   expect(headers['x-frame-options']).toBe('DENY');
