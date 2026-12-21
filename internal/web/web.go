@@ -32,6 +32,17 @@
 //   - every /graphql request must carry the X-Humhive: 1 header, which a page
 //     on another site can't send without CORS, which the store doesn't
 //     allow. That stops cross-site request forgery, uploads included.
+//
+// The store keeps nothing in cookies (S7 of plans/family-security-layers.md,
+// ADR 0029). Cookies ignore ports, so every app on the store's node, and,
+// through Domain=, every app on the tailnet, can read, set and overwrite the
+// cookies the store's origin gets. So the store sets none, and both handlers
+// drop a request's Cookie header before anything else sees it
+// (dropCookies): nothing in the store can sign anyone in, keep a session or
+// decide anything from a cookie an app could have planted. An app can still
+// fill the browser's cookie jar, which every request to the store and to
+// every app then carries; every server of the store and the apps takes a
+// Cookie header that big (MaxHeaderBytes).
 package web
 
 import (
@@ -51,6 +62,18 @@ import (
 // Header is the custom header every GraphQL request needs, set to "1".
 const Header = "X-Humhive"
 
+// MaxHeaderBytes is the size of request headers every server of the store
+// and its apps accepts (http.Server's MaxHeaderBytes): enough for a
+// browser's full cookie jar, which an app can fill (ADR 0029), with room to
+// spare. Chromium and Firefox keep at most 180 cookies per site, each a
+// name and value of up to 4096 bytes, and every host on a tailnet is one
+// site (ts.net is on the Public Suffix List), so a full jar makes a Cookie
+// header of about 720 KiB. 1 MiB leaves about 300 KiB for the rest. It's
+// Go's default (http.DefaultMaxHeaderBytes), set on purpose so it stays.
+// The servers speak HTTP/1.1 only (none offers HTTP/2 in TLS's ALPN); Go's
+// HTTP/2 server would take the same limit for its header list.
+const MaxHeaderBytes = 1 << 20
+
 // NewHandler returns the store's HTTP handler, the same on localhost and on
 // the tailnet's port 443, with the store page built into the binary.
 func NewHandler(service *core.Service) http.Handler {
@@ -68,14 +91,24 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}", redirectOldLink(service))
 	mux.Handle("GET /apps/{slug}/{rest...}", redirectOldLink(service))
-	return checkHost(service, requireCaller(mux))
+	return dropCookies(checkHost(service, requireCaller(mux)))
 }
 
 // NewAppHandler returns the handler of the app on the port, for that port's
 // own listener on the tailnet (the node mounts it there; never on the
 // loopback listener). The app is looked up by the port on every request.
 func NewAppHandler(service *core.Service, port int) http.Handler {
-	return checkHost(service, requireCaller(appRoutes(service, port)))
+	return dropCookies(checkHost(service, requireCaller(appRoutes(service, port))))
+}
+
+// dropCookies returns next with every request's Cookie header removed, so
+// nothing in the store reads a cookie, which any app could have set.
+func dropCookies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Del("Cookie")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // appRoutes serves the app on the port, at the root of its own origin: its

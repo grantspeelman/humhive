@@ -302,3 +302,39 @@ func TestLocalTailnetServesEachAppPortForTheOwnerAndTheFamily(t *testing.T) {
 	<-served
 	assert.NotContains(t, out.String(), "app port 8400", "served again, app port 8400 should stay closed")
 }
+
+// Every server of the local tailnet, the store's and each app port's, for
+// the owner and for the family member, takes request headers up to its
+// MaxHeaderBytes, and turns away bigger ones with 431.
+func TestLocalTailnetsServersTakeHeadersUpToMaxHeaderBytes(t *testing.T) {
+	var out syncBuffer
+	node := NewLocalTailnet(&out, noEnv)
+	node.MaxHeaderBytes = 4096
+	node.ServeApp(8400)
+	cancel, served := serveInBackground(t, node)
+	defer func() {
+		cancel()
+		<-served
+	}()
+	owner, family := appAddresses(t, &out, 8400)
+	stores := regexp.MustCompile(`store page is at https://(127\.0\.0\.1:\d+)/\n.*has the store page at https://(127\.0\.0\.1:\d+)/`).
+		FindStringSubmatch(out.String())
+	require.NotNil(t, stores, "output = %q, want the store's addresses", out.String())
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	defer client.CloseIdleConnections()
+	status := func(address string, cookie int) int {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+address+"/", nil)
+		require.NoError(t, err)
+		r.Header.Set("Cookie", strings.Repeat("x", cookie))
+		res, err := client.Do(r)
+		require.NoError(t, err)
+		res.Body.Close()
+		return res.StatusCode
+	}
+
+	for _, address := range []string{stores[1], stores[2], owner, family} {
+		// Go allows 4 KiB more than MaxHeaderBytes.
+		assert.NotEqual(t, http.StatusRequestHeaderFieldsTooLarge, status(address, 2048), "a 2 KiB Cookie header at %s", address)
+		assert.Equal(t, http.StatusRequestHeaderFieldsTooLarge, status(address, 16*1024), "a 16 KiB Cookie header at %s", address)
+	}
+}

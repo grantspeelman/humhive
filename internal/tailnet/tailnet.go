@@ -44,6 +44,7 @@ import (
 	"tailscale.com/types/logger"
 
 	"github.com/grantspeelman/humhive/internal/core"
+	"github.com/grantspeelman/humhive/internal/web"
 )
 
 // Hostname is the store's machine name on the tailnet, the first label of
@@ -331,6 +332,7 @@ func (n *Node) httpServer(who whoIs, handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           identify(who, handler),
 		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    web.MaxHeaderBytes,
 		ErrorLog:          log.New(n.out, "humhive: on the tailnet: ", 0),
 	}
 }
