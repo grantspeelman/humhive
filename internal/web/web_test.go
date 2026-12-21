@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -378,12 +379,16 @@ var (
 	kim = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
 )
 
+// samsScript is the file of the inline script in samsTodo's page.
+var samsScript = "/apps/todo/__inline/" + hexSHA("go()") + ".js"
+
 // samsTodo returns a store with an app titled Todo that Sam deployed from
-// the tailnet: Just me, as every new app is.
+// the tailnet: Just me, as every new app is. Its page has an inline script,
+// served as samsScript.
 func samsTodo(t *testing.T) *core.Service {
 	t.Helper()
 	service, _ := newStore(t)
-	if _, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>")); err != nil {
+	if _, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title><script>go()</script>")); err != nil {
 		t.Fatal(err)
 	}
 	return service
@@ -416,13 +421,17 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 }
 
 // An app that isn't shared with the caller is a plain 403 that says so, and
-// names no one; shared with the family, it opens.
+// names no one; shared with the family, it opens. The inline scripts moved
+// out of its page are its own code, so they get the same 403 as the page,
+// even at a name that isn't one of them, and the 403 carries the app
+// headers' checklist with the locked CSP, like every response under /apps/.
 func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 	service := samsTodo(t)
 	h := as(kim, storeHandler(service, testPage))
-	paths := []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"}
+	paths := []string{"/apps/todo/", samsScript, "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"}
+	refused := append(slices.Clone(paths), "/apps/todo/__inline/"+hexSHA("other()")+".js", "/apps/todo/__inline/not-a-script")
 
-	for _, path := range paths {
+	for _, path := range refused {
 		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
 
 		want := "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family.\n"
@@ -438,6 +447,7 @@ func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 				t.Errorf("GET %s as Kim: %s = %q, want %q", path, k, got, v)
 			}
 		}
+		checkAppHeaders(t, "GET "+path+" as Kim", w, lockedCSP)
 	}
 
 	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
@@ -460,7 +470,7 @@ func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
 	}
 	h := as(core.Caller{}, storeHandler(service, testPage))
 
-	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+	for _, path := range []string{"/apps/todo/", samsScript, "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
 		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
 
 		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"

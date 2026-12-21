@@ -195,8 +195,12 @@ var scriptFileName = regexp.MustCompile(`^[0-9a-f]{64}\.js$`)
 // them, and for a request with a Service-Worker header, which a browser
 // sends when it fetches a service worker's script: no file an app controls
 // may become a worker, even from a page without the app's CSP (whose
-// worker-src 'none' blocks it first). Until the store checks sharing (S3)
-// it mustn't be kept by a cache, so like the page it's no-cache.
+// worker-src 'none' blocks it first). The files are the app's own code, so
+// they're shared as its page is: the page is read (service.Page, which
+// checks sharing, S3) before the name is even looked at, so a caller the app
+// isn't shared with gets the page's 403 "not shared with you" for every
+// file under __inline/, whether or not it exists. Who may open the app can
+// change, and so can the page, so like the page it's no-cache.
 func serveInlineScript(service *core.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Service-Worker") != "" {
@@ -205,12 +209,12 @@ func serveInlineScript(service *core.Service) http.Handler {
 		}
 		file := r.PathValue("file")
 		serveBytes("text/javascript; charset=utf-8", noCache, "", func(ctx context.Context, slug string) ([]byte, error) {
-			if !scriptFileName.MatchString(file) {
-				return nil, core.ErrNotFound
-			}
 			page, err := service.Page(ctx, slug)
 			if err != nil {
 				return nil, err
+			}
+			if !scriptFileName.MatchString(file) {
+				return nil, core.ErrNotFound
 			}
 			text, ok := externalise(page).files[file]
 			if !ok {
