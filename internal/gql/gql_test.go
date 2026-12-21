@@ -273,12 +273,25 @@ func TestAppsShowTheirOwner(t *testing.T) {
 	assert.Equal(t, want, string(resp.Data), "apps: errors %+v", resp.Errors)
 }
 
-func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+// Callers on the tailnet: Gman, who joined the store (joinedByGman), so is
+// the admin, and Sam and Kim.
+var (
+	gman = core.Caller{Person: core.Person{Login: "gman@example.com", Name: "Gman"}}
+	sam  = core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	kim  = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+)
+
+// joinedByGman returns the API over a store that joined the tailnet as
+// Gman, who is its admin.
+func joinedByGman(t *testing.T) http.Handler {
+	t.Helper()
 	service := newService(t)
-	h := NewHandler(service)
-	require.NoError(t, service.Joined(t.Context(), core.Person{Login: "gman@example.com", Name: "Gman"}))
-	sam := core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
-	kim := core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+	require.NoError(t, service.Joined(t.Context(), gman.Person))
+	return NewHandler(service)
+}
+
+func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
+	h := joinedByGman(t)
 	doAs(t, h, upload(t, "<title>Todo list</title>"), sam)
 	slug := "todo-list"
 
@@ -296,4 +309,60 @@ func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
 	do(t, h, uploadTo(t, "<title>Chores</title>", &slug))
 	resp := do(t, h, query(`{ apps { name owner { name } } }`))
 	assert.Equal(t, `{"apps":[{"name":"Chores","owner":{"name":"Sam"}}]}`, string(resp.Data), "apps, want Chores, Sam's: errors %+v", resp.Errors)
+}
+
+func TestShareApp(t *testing.T) {
+	h := joinedByGman(t)
+	doAs(t, h, upload(t, "<title>Chores</title>"), gman)
+	listed := func(c core.Caller) string {
+		t.Helper()
+		resp := doAs(t, h, query(`{ apps { slug sharing owner { name } } }`), c)
+		require.Empty(t, resp.Errors, "apps")
+		return string(resp.Data)
+	}
+
+	// A new app is Just me: Sam doesn't see it.
+	assert.Equal(t, `{"apps":[{"slug":"chores","sharing":"JUST_ME","owner":{"name":"Gman"}}]}`, listed(gman), "apps for Gman")
+	assert.Equal(t, `{"apps":[]}`, listed(sam), "apps for Sam")
+
+	// Shared with the family, Sam sees it, with its owner.
+	shared := doAs(t, h, query(`mutation { shareApp(slug: "chores", with: FAMILY) { slug sharing } }`), gman)
+	assert.Equal(t, `{"shareApp":{"slug":"chores","sharing":"FAMILY"}}`, string(shared.Data), "shareApp: errors %+v", shared.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"chores","sharing":"FAMILY","owner":{"name":"Gman"}}]}`, listed(sam), "apps for Sam once shared")
+
+	// Sam can't take it back, nor share an app that isn't there.
+	for mutation, want := range map[string]string{
+		`mutation { shareApp(slug: "chores", with: JUST_ME) { slug } }`: "that app isn't yours; only its owner or the admin can change it",
+		`mutation { shareApp(slug: "nope", with: JUST_ME) { slug } }`:   "no app with that slug",
+	} {
+		resp := doAs(t, h, query(mutation), sam)
+		assert.Equal(t, "null", string(resp.Data), "%s by Sam, want only the error", mutation)
+		if assert.Len(t, resp.Errors, 1, "%s by Sam", mutation) {
+			assert.Equal(t, want, resp.Errors[0].Message, "%s by Sam", mutation)
+		}
+	}
+	assert.Contains(t, listed(sam), `"sharing":"FAMILY"`, "apps for Sam after the refusal, want chores still shared with the family")
+}
+
+// An owner's display name is whatever they set in Tailscale, markup and
+// all: the API gives it back as it is, as text, for clients to show as
+// text.
+func TestAnOwnersNameWithMarkupComesBackAsItIs(t *testing.T) {
+	service := newService(t)
+	h := NewHandler(service)
+	name := `<b>Sam</b><script>x</script>`
+	doAs(t, h, upload(t, "<title>Chores</title>"), core.Caller{Person: core.Person{Login: "sam@example.com", Name: name}})
+
+	resp := do(t, h, query(`{ apps { owner { name } } }`))
+
+	var data struct {
+		Apps []struct {
+			Owner struct {
+				Name string `json:"name"`
+			} `json:"owner"`
+		} `json:"apps"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Data, &data), "apps: errors %+v", resp.Errors)
+	require.Len(t, data.Apps, 1, "apps: errors %+v", resp.Errors)
+	assert.Equal(t, name, data.Apps[0].Owner.Name, "the owner's name")
 }

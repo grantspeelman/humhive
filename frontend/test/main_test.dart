@@ -26,6 +26,7 @@ void main() {
                 '__typename': 'Me',
                 'login': 'gman@example.com',
                 'name': 'Gman',
+                'admin': true,
               },
               'apps': <Object>[],
               'tailnet': {

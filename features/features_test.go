@@ -67,7 +67,12 @@ type app struct {
 	Owner *struct {
 		Name string `json:"name"`
 	} `json:"owner"`
+	Sharing string `json:"sharing"`
 }
+
+// sharings are the API's names for who an app is shared with, by the
+// scenarios' names.
+var sharings = map[string]string{"Just me": "JUST_ME", "Family": "FAMILY"}
 
 // store is one scenario's Humhive: a fresh in-memory store behind the real
 // handler, on a fake tailnet it has joined as humhive.tail-test.ts.net
@@ -81,6 +86,10 @@ type store struct {
 	// the last step that tried something was told.
 	me  me
 	err error
+	// opened is the page I last opened an app at, and listed the apps I
+	// last looked at.
+	opened *httptest.ResponseRecorder
+	listed []app
 	// signedIn is who I'm signed in to Tailscale as, and from the address
 	// of the device I'm on; from is "" on the store's laptop (the loopback
 	// listener).
@@ -92,6 +101,9 @@ type store struct {
 	host string
 	// tmp holds databases written by steps, removed after the scenario.
 	tmp string
+	// nameless are the people who have no display name in Tailscale, only
+	// a login.
+	nameless map[string]bool
 }
 
 // me is who the API says I am.
@@ -114,9 +126,14 @@ const (
 )
 
 // person is the Tailscale login of someone a scenario names: "Sam" is
-// sam@example.com, shown as Sam.
-func person(name string) core.Person {
-	return core.Person{Login: strings.ToLower(name) + "@example.com", Name: name}
+// sam@example.com, shown as Sam, unless a step said they have no display
+// name in Tailscale.
+func (s *store) person(name string) core.Person {
+	p := core.Person{Login: strings.ToLower(name) + "@example.com", Name: name}
+	if s.nameless[name] {
+		p.Name = ""
+	}
+	return p
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
@@ -143,6 +160,12 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.When(`^the store joins my tailnet as "([^"]*)"$`, s.joinTailnet)
 	sc.Given(`^the store was joined to the tailnet by "([^"]*)"$`, s.joinedBy)
 	sc.Given(`^I am signed in as "([^"]*)"$`, s.signIn)
+	sc.Given(`^"([^"]*)" has no display name in Tailscale$`, func(name string) {
+		if s.nameless == nil {
+			s.nameless = map[string]bool{}
+		}
+		s.nameless[name] = true
+	})
 	sc.Given(`^I am on the tailnet from a device Tailscale can't place$`, func() { s.from = unknownAddress })
 	sc.Given(`^I am on the tailnet from a tagged device with no login$`, func() {
 		// In the fake a tagged device is a peer with an empty core.Person,
@@ -191,6 +214,23 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^opening "([^"]*)" shows "([^"]*)"$`, s.opens)
 	sc.Then(`^"([^"]*)" can be added to the Home Screen as "([^"]*)"$`, s.addsToHomeScreen)
 	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
+	sc.When(`^I open "([^"]*)"$`, s.openApp)
+	sc.Then(`^I see "([^"]*)"$`, s.see)
+	sc.Then(`^I can open "([^"]*)"$`, s.canOpen)
+	sc.Then(`^"([^"]*)" can open "([^"]*)"$`, func(name, title string) error {
+		return s.as(name, func() error { return s.canOpen(title) })
+	})
+	sc.When(`^I share "([^"]*)" with "([^"]*)"$`, s.share)
+	sc.When(`^I try to share "([^"]*)" with "([^"]*)"$`, func(title, with string) { s.err = s.share(title, with) })
+	sc.Given(`^"([^"]*)" has shared "([^"]*)" with "([^"]*)"$`, func(name, title, with string) error {
+		return s.as(name, func() error { return s.share(title, with) })
+	})
+	sc.Then(`^"([^"]*)" is shared with "([^"]*)"$`, s.isSharedWith)
+	sc.Then(`^"([^"]*)" is listed in "([^"]*)"'s apps$`, func(title, name string) error {
+		return s.as(name, func() error { return s.isListed(title) })
+	})
+	sc.When(`^I look at my apps$`, func() { s.listed, s.err = s.apps() })
+	sc.Then(`^"([^"]*)" is listed in my apps as "([^"]*)"$`, s.isListedAs)
 	sc.Then(`^the store asks me to log in at "([^"]*)"$`, s.asksToLogIn)
 	sc.Then(`^the store no longer asks me to log in$`, func() error { return s.asksToLogIn("") })
 }
@@ -211,14 +251,14 @@ func (s *store) start(ctx context.Context) error {
 // joinedBy makes the store's node join the tailnet as name's login, and
 // report it.
 func (s *store) joinedBy(ctx context.Context, name string) error {
-	s.tailnet.JoinAs(fake.TailnetDomain, person(name))
+	s.tailnet.JoinAs(fake.TailnetDomain, s.person(name))
 	return s.service.Joined(ctx, s.tailnet.Owner())
 }
 
 // signIn signs me in to Tailscale as name, on a device of my own on the
 // tailnet, which my requests then come from.
 func (s *store) signIn(name string) {
-	s.signedIn = person(name)
+	s.signedIn = s.person(name)
 	// Each device its own address: 100.64.0.10 and up.
 	s.from = fmt.Sprintf("100.64.0.%d", 10+s.devices)
 	s.devices++
@@ -334,40 +374,148 @@ func (s *store) tryToRemoveApp(slug string) {
 	s.err = s.removeApp(slug)
 }
 
-// addedBy adds an app titled title as name, signed in on a device of their
-// own, then goes back to whoever I was.
+// addedBy adds an app titled title as name.
 func (s *store) addedBy(name, title string) error {
+	return s.as(name, func() error { return s.addApp(title) })
+}
+
+// as does step as name, signed in on a device of their own, then goes back
+// to whoever I was.
+func (s *store) as(name string, step func() error) error {
 	signedIn, from := s.signedIn, s.from
 	defer func() { s.signedIn, s.from = signedIn, from }()
 	s.signIn(name)
-	return s.addApp(title)
+	return step()
+}
+
+// openApp opens the app titled title at its address, as a browser does,
+// whether or not I can see it in my apps. A refusal is what I'm told.
+func (s *store) openApp(title string) error {
+	w, err := s.open(s.service.Link(slugOf(title)))
+	if err != nil {
+		return err
+	}
+	s.opened, s.err = w, nil
+	if w.Code != http.StatusOK {
+		s.err = pageError{code: w.Code, text: w.Body.String()}
+	}
+	return nil
+}
+
+// see checks that the app I last opened is the one titled title.
+func (s *store) see(title string) error {
+	if s.opened == nil || s.opened.Code != http.StatusOK || !strings.Contains(s.opened.Body.String(), "<title>"+title+"</title>") {
+		return fmt.Errorf("I opened %v (%v), want the app titled %q", s.opened, s.err, title)
+	}
+	return nil
+}
+
+// canOpen opens the app titled title and checks it's the one.
+func (s *store) canOpen(title string) error {
+	if err := s.openApp(title); err != nil {
+		return err
+	}
+	return s.see(title)
+}
+
+// share shares the app titled title with the scenario's name for who: "Just
+// me" or "Family".
+func (s *store) share(title, with string) error {
+	sharing, ok := sharings[with]
+	if !ok {
+		return fmt.Errorf("an app is shared with %q: want one of %v", with, sharings)
+	}
+	request, _ := json.Marshal(map[string]any{
+		"query":     "mutation($slug: String!, $with: Sharing!) { shareApp(slug: $slug, with: $with) { slug sharing } }",
+		"variables": map[string]any{"slug": slugOf(title), "with": sharing},
+	})
+	var data struct {
+		ShareApp app `json:"shareApp"`
+	}
+	return s.graphql(bytes.NewReader(request), "application/json", &data)
+}
+
+// isSharedWith checks who the app titled title is shared with. It looks
+// from the store's own laptop, as the admin, who sees every app.
+func (s *store) isSharedWith(title, with string) error {
+	return s.onLaptop(func() error {
+		a, err := s.find(title)
+		if err != nil {
+			return err
+		}
+		if a.Sharing != sharings[with] {
+			return fmt.Errorf("%q is shared with %q, want %q (%s)", title, a.Sharing, with, sharings[with])
+		}
+		return nil
+	})
+}
+
+// isListedAs checks the apps I last looked at list the one titled title as
+// shown: its name, then who owns it.
+func (s *store) isListedAs(title, shown string) error {
+	if s.err != nil {
+		return s.err
+	}
+	for _, a := range s.listed {
+		if a.Name != title {
+			continue
+		}
+		if a.Owner == nil || a.Name+", by "+a.Owner.Name != shown {
+			return fmt.Errorf("%q is listed as %+v, want %q", title, a, shown)
+		}
+		return nil
+	}
+	return fmt.Errorf("%q isn't listed; the apps are %+v", title, s.listed)
 }
 
 // isUnchanged checks that the app titled title is still listed under that
 // name and still opens as the page it was added with. It looks from the
 // store's own laptop, so it can check after a caller the store can't tell.
 func (s *store) isUnchanged(title string) error {
+	return s.onLaptop(func() error {
+		a, err := s.find(title)
+		if err != nil {
+			return err
+		}
+		if a.Slug != slugOf(title) {
+			return fmt.Errorf("%q has the slug %q, want %q", title, a.Slug, slugOf(title))
+		}
+		return s.opens(a.Link, title)
+	})
+}
+
+// onLaptop does step from the store's own laptop, as the admin, who sees
+// every app, then goes back to wherever I was.
+func (s *store) onLaptop(step func() error) error {
 	from, host := s.from, s.host
 	s.from, s.host = "", ""
 	defer func() { s.from, s.host = from, host }()
-	a, err := s.find(title)
-	if err != nil {
-		return err
-	}
-	if a.Slug != slugOf(title) {
-		return fmt.Errorf("%q has the slug %q, want %q", title, a.Slug, slugOf(title))
-	}
-	return s.opens(a.Link, title)
+	return step()
 }
 
 // told checks that the store answered the last try with the one error
-// message.
+// message: from the API, exactly that message; on a page it refused, a page
+// that says it.
 func (s *store) told(message string) error {
 	var answer apiErrors
-	if !errors.As(s.err, &answer) || len(answer) != 1 || answer[0] != message {
-		return fmt.Errorf("the store said %v, want %q", s.err, message)
+	if errors.As(s.err, &answer) && len(answer) == 1 && answer[0] == message {
+		return nil
 	}
-	return nil
+	var page pageError
+	if errors.As(s.err, &page) && page.code == http.StatusForbidden && strings.Contains(page.text, message) {
+		return nil
+	}
+	return fmt.Errorf("the store said %v, want %q", s.err, message)
+}
+
+// pageError is a page the store refused to show, with what it said.
+type pageError struct {
+	code int
+	text string
+}
+
+func (e pageError) Error() string {
+	return fmt.Sprintf("the store answered %d %q", e.code, e.text)
 }
 
 // page is a one-file app titled title.
@@ -410,7 +558,7 @@ func (s *store) apps() ([]app, error) {
 	var data struct {
 		Apps []app `json:"apps"`
 	}
-	err := s.graphql(strings.NewReader(`{"query":"{ apps { slug name link owner { name } } }"}`), "application/json", &data)
+	err := s.graphql(strings.NewReader(`{"query":"{ apps { slug name link owner { name } sharing } }"}`), "application/json", &data)
 	return data.Apps, err
 }
 

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,12 +93,17 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	}
 	domain := node.Domain()
 	require.Regexp(t, `^127\.0\.0\.1:\d+$`, domain)
-	want := "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale\n" +
-		"humhive: on the local test tailnet; the store page is at https://" + domain + "/\n"
-	for out.String() != want && time.Now().Before(deadline) {
+	// Then the family member's address, on a port of its own.
+	lines := regexp.MustCompile(`^humhive: joining a local test tailnet on 127\.0\.0\.1 \(the e2e build\), not Tailscale\n` +
+		`humhive: on the local test tailnet; the store page is at https://` + regexp.QuoteMeta(domain) + `/\n` +
+		`humhive: on the local test tailnet; a family member, Sam, has the store page at https://(127\.0\.0\.1:\d+)/\n$`)
+	for !lines.MatchString(out.String()) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	assert.Equal(t, want, out.String(), "output")
+	m := lines.FindStringSubmatch(out.String())
+	require.NotNil(t, m, "output = %q, want where the store page is for the owner and for Sam", out.String())
+	family := m[1]
+	require.NotEqual(t, domain, family, "Sam's address, want a port of its own")
 
 	// A client that doesn't trust the certificate makes a handshake error,
 	// which isn't logged.
@@ -104,13 +111,24 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	assert.Error(t, err, "GET without trusting the certificate")
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
-	res, err := client.Get("https://" + domain + "/")
-	require.NoError(t, err)
-	body, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	get := func(address, host string) string {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+address+"/", nil)
+		require.NoError(t, err)
+		r.Host = host
+		res, err := client.Do(r)
+		require.NoError(t, err)
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		return string(body)
+	}
+	// Every caller on its address is Owner, the login it joined as, and on
+	// the family member's, Sam, whatever Host either names.
+	assert.Equal(t, "hello from "+domain+" to gman@example.com <nil>", get(domain, domain), "GET /, want the handler's reply to Owner")
+	assert.Equal(t, "hello from "+family+" to sam@example.com <nil>", get(family, family), "GET / on the family member's address, want the handler's reply to Sam")
+	assert.Equal(t, "hello from "+domain+" to sam@example.com <nil>", get(family, domain), "GET / on the family member's address, naming the owner's, want the handler's reply to Sam")
+	assert.Equal(t, "hello from "+family+" to gman@example.com <nil>", get(domain, family), "GET / naming the family member's address, want the handler's reply to Owner")
 	client.CloseIdleConnections()
-	// Every caller on it is Owner, the login it joined as.
-	assert.Equal(t, "hello from "+domain+" to gman@example.com <nil>", string(body), "GET /, want the handler's reply to Owner")
 	owner, _ := joinedAs.Load("owner")
 	assert.Equal(t, Owner, owner, "joined as")
 	assert.Equal(t, Owner, node.Owner())
@@ -166,7 +184,9 @@ func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 	waitFor(t, "the join", func() bool { return node.Domain() != "" })
 	assert.Empty(t, node.LoginLink(), "LoginLink() after joining")
 	where := "humhive: on the local test tailnet; the store page is at https://" + node.Domain() + "/\n"
-	waitFor(t, "where the store page is", func() bool { return out.String() == want+where })
+	waitFor(t, "where the store page is", func() bool {
+		return strings.HasPrefix(out.String(), want+where) && strings.Contains(out.String(), "a family member, Sam, has the store page")
+	})
 	// The login page stays up, and a second visit is harmless.
 	res, err = http.Get(link)
 	require.NoError(t, err)

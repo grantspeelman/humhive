@@ -228,7 +228,7 @@ func TestNotFound(t *testing.T) {
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	h, service := newHandler(t)
 	deploy(t, service, "<title>Todo</title>")
-	manifest, err := service.Manifest(t.Context(), "todo")
+	manifest, err := service.Manifest(onLaptop(t), "todo")
 	require.NoError(t, err)
 
 	for path, want := range map[string]struct {
@@ -324,11 +324,25 @@ func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
 	}
 }
 
+var (
+	sam = core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	kim = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
+)
+
+// samsTodo returns a store with an app titled Todo that Sam deployed from
+// the tailnet: Just me, as every new app is.
+func samsTodo(t *testing.T) *core.Service {
+	t.Helper()
+	service, _ := newStore(t)
+	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
+	return service
+}
+
 // A tailnet caller WhoIs identified gets the store, like the laptop's.
 func TestATailnetCallerGetsTheStore(t *testing.T) {
-	service, _ := newStore(t)
-	deploy(t, service, "<title>Todo</title>")
-	h := as(core.Caller{Person: core.Person{Login: "sam@example.com", Name: "Sam"}}, storeHandler(service, testPage))
+	service := samsTodo(t)
+	h := as(sam, storeHandler(service, testPage))
 
 	w := serve(h, apiRequest(domain, true))
 	assert.Equal(t, http.StatusOK, w.Code, "API")
@@ -346,4 +360,52 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, core.Caller{Loopback: true}, got, "caller, want the laptop's")
+}
+
+// An app that isn't shared with the caller is a plain 403 that says so, and
+// names no one; shared with the family, it opens.
+func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
+	service := samsTodo(t)
+	h := as(kim, storeHandler(service, testPage))
+	paths := []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"}
+
+	for _, path := range paths {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+
+		want := "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family.\n"
+		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s as Kim", path)
+		assert.Equal(t, want, w.Body.String(), "GET %s as Kim", path)
+		for k, v := range map[string]string{
+			"Content-Type":           "text/plain; charset=utf-8",
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control":          "no-store",
+		} {
+			assert.Equal(t, v, w.Header().Get(k), "GET %s as Kim: %s", path, k)
+		}
+	}
+
+	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
+	require.NoError(t, err)
+	for _, path := range paths {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+		assert.Equal(t, http.StatusOK, w.Code, "GET %s as Kim once shared: %q", path, w.Body)
+	}
+}
+
+// A caller the store can't tell gets the unidentified 403 on an app's
+// routes, even for an app shared with the family: Family is everyone the
+// store can tell, not anyone at all.
+func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
+	service := samsTodo(t)
+	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
+	require.NoError(t, err)
+	h := as(core.Caller{}, storeHandler(service, testPage))
+
+	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+
+		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
+		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s unidentified", path)
+		assert.Equal(t, want, w.Body.String(), "GET %s unidentified", path)
+	}
 }

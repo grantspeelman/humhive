@@ -1,0 +1,10 @@
+# The store page's one mutation: share an app with the family, or take it
+# back to Just me (the toggle on each app the viewer owns, or on every app
+# for the admin). graphql_codegen generates share_app.graphql.dart from
+# this and schema.graphql (see build.yaml).
+mutation ShareApp($slug: String!, $sharing: Sharing!) {
+  shareApp(slug: $slug, with: $sharing) {
+    slug
+    sharing
+  }
+}

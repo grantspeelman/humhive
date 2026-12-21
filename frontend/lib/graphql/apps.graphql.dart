@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:gql/ast.dart';
 import 'package:graphql/client.dart' as graphql;
 
+import 'schema.graphql.dart';
+
 class Query$Apps {
   Query$Apps({
     required this.me,
@@ -233,6 +235,13 @@ const documentNodeQueryApps = DocumentNode(
                   selectionSet: null,
                 ),
                 FieldNode(
+                  name: NameNode(value: 'admin'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+                FieldNode(
                   name: NameNode(value: '__typename'),
                   alias: null,
                   arguments: [],
@@ -265,6 +274,44 @@ const documentNodeQueryApps = DocumentNode(
                 ),
                 FieldNode(
                   name: NameNode(value: 'link'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: null,
+                ),
+                FieldNode(
+                  name: NameNode(value: 'owner'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: SelectionSetNode(
+                    selections: [
+                      FieldNode(
+                        name: NameNode(value: 'login'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                      FieldNode(
+                        name: NameNode(value: 'name'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                      FieldNode(
+                        name: NameNode(value: '__typename'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                    ],
+                  ),
+                ),
+                FieldNode(
+                  name: NameNode(value: 'sharing'),
                   alias: null,
                   arguments: [],
                   directives: [],
@@ -437,20 +484,372 @@ extension ClientExtension$Query$Apps on graphql.GraphQLClient {
 }
 
 class Query$Apps$me {
-  Query$Apps$me({this.login, required this.name, this.$__typename = 'Me'});
+  Query$Apps$me({
+    this.login,
+    required this.name,
+    required this.admin,
+    this.$__typename = 'Me',
+  });
 
   factory Query$Apps$me.fromJson(Map<String, dynamic> json) {
     final l$login = json['login'];
     final l$name = json['name'];
+    final l$admin = json['admin'];
     final l$$__typename = json['__typename'];
     return Query$Apps$me(
       login: (l$login as String?),
       name: (l$name as String),
+      admin: (l$admin as bool),
       $__typename: (l$$__typename as String),
     );
   }
 
   final String? login;
+
+  final String name;
+
+  final bool admin;
+
+  final String $__typename;
+
+  Map<String, dynamic> toJson() {
+    final _resultData = <String, dynamic>{};
+    final l$login = login;
+    _resultData['login'] = l$login;
+    final l$name = name;
+    _resultData['name'] = l$name;
+    final l$admin = admin;
+    _resultData['admin'] = l$admin;
+    final l$$__typename = $__typename;
+    _resultData['__typename'] = l$$__typename;
+    return _resultData;
+  }
+
+  @override
+  int get hashCode {
+    final l$login = login;
+    final l$name = name;
+    final l$admin = admin;
+    final l$$__typename = $__typename;
+    return Object.hashAll([l$login, l$name, l$admin, l$$__typename]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! Query$Apps$me || runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$login = login;
+    final lOther$login = other.login;
+    if (l$login != lOther$login) {
+      return false;
+    }
+    final l$name = name;
+    final lOther$name = other.name;
+    if (l$name != lOther$name) {
+      return false;
+    }
+    final l$admin = admin;
+    final lOther$admin = other.admin;
+    if (l$admin != lOther$admin) {
+      return false;
+    }
+    final l$$__typename = $__typename;
+    final lOther$$__typename = other.$__typename;
+    if (l$$__typename != lOther$$__typename) {
+      return false;
+    }
+    return true;
+  }
+}
+
+extension UtilityExtension$Query$Apps$me on Query$Apps$me {
+  CopyWith$Query$Apps$me<Query$Apps$me> get copyWith =>
+      CopyWith$Query$Apps$me(this, (i) => i);
+}
+
+abstract class CopyWith$Query$Apps$me<TRes> {
+  factory CopyWith$Query$Apps$me(
+    Query$Apps$me instance,
+    TRes Function(Query$Apps$me) then,
+  ) = _CopyWithImpl$Query$Apps$me;
+
+  factory CopyWith$Query$Apps$me.stub(TRes res) =
+      _CopyWithStubImpl$Query$Apps$me;
+
+  TRes call({String? login, String? name, bool? admin, String? $__typename});
+}
+
+class _CopyWithImpl$Query$Apps$me<TRes>
+    implements CopyWith$Query$Apps$me<TRes> {
+  _CopyWithImpl$Query$Apps$me(this._instance, this._then);
+
+  final Query$Apps$me _instance;
+
+  final TRes Function(Query$Apps$me) _then;
+
+  static const _undefined = <dynamic, dynamic>{};
+
+  TRes call({
+    Object? login = _undefined,
+    Object? name = _undefined,
+    Object? admin = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps$me(
+      login: login == _undefined ? _instance.login : (login as String?),
+      name: name == _undefined || name == null
+          ? _instance.name
+          : (name as String),
+      admin: admin == _undefined || admin == null
+          ? _instance.admin
+          : (admin as bool),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
+}
+
+class _CopyWithStubImpl$Query$Apps$me<TRes>
+    implements CopyWith$Query$Apps$me<TRes> {
+  _CopyWithStubImpl$Query$Apps$me(this._res);
+
+  TRes _res;
+
+  call({String? login, String? name, bool? admin, String? $__typename}) => _res;
+}
+
+class Query$Apps$apps {
+  Query$Apps$apps({
+    required this.slug,
+    required this.name,
+    this.link,
+    this.owner,
+    required this.sharing,
+    this.$__typename = 'App',
+  });
+
+  factory Query$Apps$apps.fromJson(Map<String, dynamic> json) {
+    final l$slug = json['slug'];
+    final l$name = json['name'];
+    final l$link = json['link'];
+    final l$owner = json['owner'];
+    final l$sharing = json['sharing'];
+    final l$$__typename = json['__typename'];
+    return Query$Apps$apps(
+      slug: (l$slug as String),
+      name: (l$name as String),
+      link: (l$link as String?),
+      owner: l$owner == null
+          ? null
+          : Query$Apps$apps$owner.fromJson((l$owner as Map<String, dynamic>)),
+      sharing: fromJson$Enum$Sharing((l$sharing as String)),
+      $__typename: (l$$__typename as String),
+    );
+  }
+
+  final String slug;
+
+  final String name;
+
+  final String? link;
+
+  final Query$Apps$apps$owner? owner;
+
+  final Enum$Sharing sharing;
+
+  final String $__typename;
+
+  Map<String, dynamic> toJson() {
+    final _resultData = <String, dynamic>{};
+    final l$slug = slug;
+    _resultData['slug'] = l$slug;
+    final l$name = name;
+    _resultData['name'] = l$name;
+    final l$link = link;
+    _resultData['link'] = l$link;
+    final l$owner = owner;
+    _resultData['owner'] = l$owner?.toJson();
+    final l$sharing = sharing;
+    _resultData['sharing'] = toJson$Enum$Sharing(l$sharing);
+    final l$$__typename = $__typename;
+    _resultData['__typename'] = l$$__typename;
+    return _resultData;
+  }
+
+  @override
+  int get hashCode {
+    final l$slug = slug;
+    final l$name = name;
+    final l$link = link;
+    final l$owner = owner;
+    final l$sharing = sharing;
+    final l$$__typename = $__typename;
+    return Object.hashAll([
+      l$slug,
+      l$name,
+      l$link,
+      l$owner,
+      l$sharing,
+      l$$__typename,
+    ]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! Query$Apps$apps || runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$slug = slug;
+    final lOther$slug = other.slug;
+    if (l$slug != lOther$slug) {
+      return false;
+    }
+    final l$name = name;
+    final lOther$name = other.name;
+    if (l$name != lOther$name) {
+      return false;
+    }
+    final l$link = link;
+    final lOther$link = other.link;
+    if (l$link != lOther$link) {
+      return false;
+    }
+    final l$owner = owner;
+    final lOther$owner = other.owner;
+    if (l$owner != lOther$owner) {
+      return false;
+    }
+    final l$sharing = sharing;
+    final lOther$sharing = other.sharing;
+    if (l$sharing != lOther$sharing) {
+      return false;
+    }
+    final l$$__typename = $__typename;
+    final lOther$$__typename = other.$__typename;
+    if (l$$__typename != lOther$$__typename) {
+      return false;
+    }
+    return true;
+  }
+}
+
+extension UtilityExtension$Query$Apps$apps on Query$Apps$apps {
+  CopyWith$Query$Apps$apps<Query$Apps$apps> get copyWith =>
+      CopyWith$Query$Apps$apps(this, (i) => i);
+}
+
+abstract class CopyWith$Query$Apps$apps<TRes> {
+  factory CopyWith$Query$Apps$apps(
+    Query$Apps$apps instance,
+    TRes Function(Query$Apps$apps) then,
+  ) = _CopyWithImpl$Query$Apps$apps;
+
+  factory CopyWith$Query$Apps$apps.stub(TRes res) =
+      _CopyWithStubImpl$Query$Apps$apps;
+
+  TRes call({
+    String? slug,
+    String? name,
+    String? link,
+    Query$Apps$apps$owner? owner,
+    Enum$Sharing? sharing,
+    String? $__typename,
+  });
+  CopyWith$Query$Apps$apps$owner<TRes> get owner;
+}
+
+class _CopyWithImpl$Query$Apps$apps<TRes>
+    implements CopyWith$Query$Apps$apps<TRes> {
+  _CopyWithImpl$Query$Apps$apps(this._instance, this._then);
+
+  final Query$Apps$apps _instance;
+
+  final TRes Function(Query$Apps$apps) _then;
+
+  static const _undefined = <dynamic, dynamic>{};
+
+  TRes call({
+    Object? slug = _undefined,
+    Object? name = _undefined,
+    Object? link = _undefined,
+    Object? owner = _undefined,
+    Object? sharing = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps$apps(
+      slug: slug == _undefined || slug == null
+          ? _instance.slug
+          : (slug as String),
+      name: name == _undefined || name == null
+          ? _instance.name
+          : (name as String),
+      link: link == _undefined ? _instance.link : (link as String?),
+      owner: owner == _undefined
+          ? _instance.owner
+          : (owner as Query$Apps$apps$owner?),
+      sharing: sharing == _undefined || sharing == null
+          ? _instance.sharing
+          : (sharing as Enum$Sharing),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
+
+  CopyWith$Query$Apps$apps$owner<TRes> get owner {
+    final local$owner = _instance.owner;
+    return local$owner == null
+        ? CopyWith$Query$Apps$apps$owner.stub(_then(_instance))
+        : CopyWith$Query$Apps$apps$owner(local$owner, (e) => call(owner: e));
+  }
+}
+
+class _CopyWithStubImpl$Query$Apps$apps<TRes>
+    implements CopyWith$Query$Apps$apps<TRes> {
+  _CopyWithStubImpl$Query$Apps$apps(this._res);
+
+  TRes _res;
+
+  call({
+    String? slug,
+    String? name,
+    String? link,
+    Query$Apps$apps$owner? owner,
+    Enum$Sharing? sharing,
+    String? $__typename,
+  }) => _res;
+
+  CopyWith$Query$Apps$apps$owner<TRes> get owner =>
+      CopyWith$Query$Apps$apps$owner.stub(_res);
+}
+
+class Query$Apps$apps$owner {
+  Query$Apps$apps$owner({
+    required this.login,
+    required this.name,
+    this.$__typename = 'Person',
+  });
+
+  factory Query$Apps$apps$owner.fromJson(Map<String, dynamic> json) {
+    final l$login = json['login'];
+    final l$name = json['name'];
+    final l$$__typename = json['__typename'];
+    return Query$Apps$apps$owner(
+      login: (l$login as String),
+      name: (l$name as String),
+      $__typename: (l$$__typename as String),
+    );
+  }
+
+  final String login;
 
   final String name;
 
@@ -480,7 +879,7 @@ class Query$Apps$me {
     if (identical(this, other)) {
       return true;
     }
-    if (other is! Query$Apps$me || runtimeType != other.runtimeType) {
+    if (other is! Query$Apps$apps$owner || runtimeType != other.runtimeType) {
       return false;
     }
     final l$login = login;
@@ -502,30 +901,30 @@ class Query$Apps$me {
   }
 }
 
-extension UtilityExtension$Query$Apps$me on Query$Apps$me {
-  CopyWith$Query$Apps$me<Query$Apps$me> get copyWith =>
-      CopyWith$Query$Apps$me(this, (i) => i);
+extension UtilityExtension$Query$Apps$apps$owner on Query$Apps$apps$owner {
+  CopyWith$Query$Apps$apps$owner<Query$Apps$apps$owner> get copyWith =>
+      CopyWith$Query$Apps$apps$owner(this, (i) => i);
 }
 
-abstract class CopyWith$Query$Apps$me<TRes> {
-  factory CopyWith$Query$Apps$me(
-    Query$Apps$me instance,
-    TRes Function(Query$Apps$me) then,
-  ) = _CopyWithImpl$Query$Apps$me;
+abstract class CopyWith$Query$Apps$apps$owner<TRes> {
+  factory CopyWith$Query$Apps$apps$owner(
+    Query$Apps$apps$owner instance,
+    TRes Function(Query$Apps$apps$owner) then,
+  ) = _CopyWithImpl$Query$Apps$apps$owner;
 
-  factory CopyWith$Query$Apps$me.stub(TRes res) =
-      _CopyWithStubImpl$Query$Apps$me;
+  factory CopyWith$Query$Apps$apps$owner.stub(TRes res) =
+      _CopyWithStubImpl$Query$Apps$apps$owner;
 
   TRes call({String? login, String? name, String? $__typename});
 }
 
-class _CopyWithImpl$Query$Apps$me<TRes>
-    implements CopyWith$Query$Apps$me<TRes> {
-  _CopyWithImpl$Query$Apps$me(this._instance, this._then);
+class _CopyWithImpl$Query$Apps$apps$owner<TRes>
+    implements CopyWith$Query$Apps$apps$owner<TRes> {
+  _CopyWithImpl$Query$Apps$apps$owner(this._instance, this._then);
 
-  final Query$Apps$me _instance;
+  final Query$Apps$apps$owner _instance;
 
-  final TRes Function(Query$Apps$me) _then;
+  final TRes Function(Query$Apps$apps$owner) _then;
 
   static const _undefined = <dynamic, dynamic>{};
 
@@ -534,8 +933,10 @@ class _CopyWithImpl$Query$Apps$me<TRes>
     Object? name = _undefined,
     Object? $__typename = _undefined,
   }) => _then(
-    Query$Apps$me(
-      login: login == _undefined ? _instance.login : (login as String?),
+    Query$Apps$apps$owner(
+      login: login == _undefined || login == null
+          ? _instance.login
+          : (login as String),
       name: name == _undefined || name == null
           ? _instance.name
           : (name as String),
@@ -546,153 +947,13 @@ class _CopyWithImpl$Query$Apps$me<TRes>
   );
 }
 
-class _CopyWithStubImpl$Query$Apps$me<TRes>
-    implements CopyWith$Query$Apps$me<TRes> {
-  _CopyWithStubImpl$Query$Apps$me(this._res);
+class _CopyWithStubImpl$Query$Apps$apps$owner<TRes>
+    implements CopyWith$Query$Apps$apps$owner<TRes> {
+  _CopyWithStubImpl$Query$Apps$apps$owner(this._res);
 
   TRes _res;
 
   call({String? login, String? name, String? $__typename}) => _res;
-}
-
-class Query$Apps$apps {
-  Query$Apps$apps({
-    required this.slug,
-    required this.name,
-    this.link,
-    this.$__typename = 'App',
-  });
-
-  factory Query$Apps$apps.fromJson(Map<String, dynamic> json) {
-    final l$slug = json['slug'];
-    final l$name = json['name'];
-    final l$link = json['link'];
-    final l$$__typename = json['__typename'];
-    return Query$Apps$apps(
-      slug: (l$slug as String),
-      name: (l$name as String),
-      link: (l$link as String?),
-      $__typename: (l$$__typename as String),
-    );
-  }
-
-  final String slug;
-
-  final String name;
-
-  final String? link;
-
-  final String $__typename;
-
-  Map<String, dynamic> toJson() {
-    final _resultData = <String, dynamic>{};
-    final l$slug = slug;
-    _resultData['slug'] = l$slug;
-    final l$name = name;
-    _resultData['name'] = l$name;
-    final l$link = link;
-    _resultData['link'] = l$link;
-    final l$$__typename = $__typename;
-    _resultData['__typename'] = l$$__typename;
-    return _resultData;
-  }
-
-  @override
-  int get hashCode {
-    final l$slug = slug;
-    final l$name = name;
-    final l$link = link;
-    final l$$__typename = $__typename;
-    return Object.hashAll([l$slug, l$name, l$link, l$$__typename]);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    if (other is! Query$Apps$apps || runtimeType != other.runtimeType) {
-      return false;
-    }
-    final l$slug = slug;
-    final lOther$slug = other.slug;
-    if (l$slug != lOther$slug) {
-      return false;
-    }
-    final l$name = name;
-    final lOther$name = other.name;
-    if (l$name != lOther$name) {
-      return false;
-    }
-    final l$link = link;
-    final lOther$link = other.link;
-    if (l$link != lOther$link) {
-      return false;
-    }
-    final l$$__typename = $__typename;
-    final lOther$$__typename = other.$__typename;
-    if (l$$__typename != lOther$$__typename) {
-      return false;
-    }
-    return true;
-  }
-}
-
-extension UtilityExtension$Query$Apps$apps on Query$Apps$apps {
-  CopyWith$Query$Apps$apps<Query$Apps$apps> get copyWith =>
-      CopyWith$Query$Apps$apps(this, (i) => i);
-}
-
-abstract class CopyWith$Query$Apps$apps<TRes> {
-  factory CopyWith$Query$Apps$apps(
-    Query$Apps$apps instance,
-    TRes Function(Query$Apps$apps) then,
-  ) = _CopyWithImpl$Query$Apps$apps;
-
-  factory CopyWith$Query$Apps$apps.stub(TRes res) =
-      _CopyWithStubImpl$Query$Apps$apps;
-
-  TRes call({String? slug, String? name, String? link, String? $__typename});
-}
-
-class _CopyWithImpl$Query$Apps$apps<TRes>
-    implements CopyWith$Query$Apps$apps<TRes> {
-  _CopyWithImpl$Query$Apps$apps(this._instance, this._then);
-
-  final Query$Apps$apps _instance;
-
-  final TRes Function(Query$Apps$apps) _then;
-
-  static const _undefined = <dynamic, dynamic>{};
-
-  TRes call({
-    Object? slug = _undefined,
-    Object? name = _undefined,
-    Object? link = _undefined,
-    Object? $__typename = _undefined,
-  }) => _then(
-    Query$Apps$apps(
-      slug: slug == _undefined || slug == null
-          ? _instance.slug
-          : (slug as String),
-      name: name == _undefined || name == null
-          ? _instance.name
-          : (name as String),
-      link: link == _undefined ? _instance.link : (link as String?),
-      $__typename: $__typename == _undefined || $__typename == null
-          ? _instance.$__typename
-          : ($__typename as String),
-    ),
-  );
-}
-
-class _CopyWithStubImpl$Query$Apps$apps<TRes>
-    implements CopyWith$Query$Apps$apps<TRes> {
-  _CopyWithStubImpl$Query$Apps$apps(this._res);
-
-  TRes _res;
-
-  call({String? slug, String? name, String? link, String? $__typename}) => _res;
 }
 
 class Query$Apps$tailnet {

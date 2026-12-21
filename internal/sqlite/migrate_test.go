@@ -77,10 +77,11 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 
 	store := opened(t, path)
 
-	assert.Equal(t, 2, dbVersion(t, store.db), "version")
+	assert.Equal(t, 3, dbVersion(t, store.db), "version")
 	assert.True(t, hasColumn(t, store.db, "owner_login"), "apps has no owner_login column")
 	assert.True(t, hasColumn(t, store.db, "owner_name"), "apps has no owner_name column")
-	assert.Equal(t, 2, dbVersion(t, reopened(t, store, path).db), "version after reopening")
+	assert.True(t, hasColumn(t, store.db, "sharing"), "apps has no sharing column")
+	assert.Equal(t, 3, dbVersion(t, reopened(t, store, path).db), "version after reopening")
 }
 
 // A database made before apps had owners gets the owner columns and the
@@ -89,10 +90,12 @@ func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
 	path := oldDatabase(t, beforeOwners)
 
 	store := opened(t, path)
-	assert.Equal(t, 2, dbVersion(t, store.db), "version")
+	assert.Equal(t, 3, dbVersion(t, store.db), "version")
+	// It's Just me, as every app is until its owner shares it.
 	app, err := store.Get(t.Context(), "todo")
 	require.NoError(t, err)
 	assert.Zero(t, app.Owner, "Get(todo), want it without an owner yet")
+	assert.Equal(t, core.JustMe, app.Sharing, "Get(todo) sharing")
 	_, err = store.RecordAdmin(t.Context(), gman)
 	require.NoError(t, err)
 
@@ -121,13 +124,14 @@ PRAGMA user_version = 1`)
 
 	store := opened(t, path)
 
-	assert.Equal(t, 2, dbVersion(t, store.db), "version")
+	assert.Equal(t, 3, dbVersion(t, store.db), "version")
 	admin, err := store.Admin(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, gman, admin, "Admin(), want Gman kept")
 	app, err := store.Get(t.Context(), "notes")
 	require.NoError(t, err)
 	assert.Equal(t, sam, app.Owner, "Get(notes), want it still Sam's")
+	assert.Equal(t, core.JustMe, app.Sharing, "Get(notes) sharing")
 	_, err = store.RecordAdmin(t.Context(), core.Person{})
 	require.NoError(t, err)
 	app, err = reopened(t, store, path).Get(t.Context(), "todo")

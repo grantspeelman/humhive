@@ -14,7 +14,10 @@ scalar Upload
 type Query {
   "Who is calling, and whether they're the store's admin."
   me: Me!
-  "Every app in the store, oldest first."
+  """
+  The apps the caller can open, oldest first: their own, those shared with
+  the family, and, for the admin, every app (Just me ones included).
+  """
   apps: [App!]!
   """
   The store's node on the owner's tailnet: whether it has joined, and the
@@ -54,6 +57,18 @@ type Mutation {
   app stays.
   """
   removeApp(slug: String!): App!
+
+  """
+  Shares the app with the slug with the family (FAMILY: everyone on the
+  owner's tailnet can open it and sees it in apps) or takes it back to
+  JUST_ME (only its owner and the admin can), and returns it. Every new app is
+  JUST_ME until it's shared. A slug no app has is an error with the message:
+  "no app with that slug". Only the app's owner or the admin can change who
+  it's shared with; anyone else gets an error with the message:
+  "that app isn't yours; only its owner or the admin can change it", and the
+  app's sharing stays as it was.
+  """
+  shareApp(slug: String!, with: Sharing!): App!
 }
 
 "An app in the store."
@@ -75,6 +90,20 @@ type App {
   store joins; until then, this is null.
   """
   owner: Person
+  """
+  Who the app is shared with: JUST_ME (every new app) or FAMILY. Its owner
+  and the admin can always open it. Opening an app that isn't shared with you
+  gives a page saying "not shared with you".
+  """
+  sharing: Sharing!
+}
+
+"Who can open an app, besides its owner and the admin."
+enum Sharing {
+  "No one else: only its owner and the admin."
+  JUST_ME
+  "Everyone on the owner's tailnet."
+  FAMILY
 }
 
 "Who is calling the store."

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image/png"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestDeployNamesTheAppAfterItsTitle(t *testing.T) {
 	assert.Equal(t, "Todo list", app.Name)
 	assert.Equal(t, string(doc), string(app.HTML))
 	assert.WithinDuration(t, now, app.CreatedAt, 0)
-	got, err := service.App(t.Context(), "todo-list")
+	got, err := service.App(onLaptop(t), "todo-list")
 	require.NoError(t, err)
 	assert.Equal(t, string(doc), string(got.HTML), "App(todo-list), want the HTML as uploaded")
 }
@@ -62,7 +63,7 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 	_, err := service.Deploy(onLaptop(t), doc)
 	require.NoError(t, err)
 
-	page, err := service.Page(t.Context(), "todo-list")
+	page, err := service.Page(onLaptop(t), "todo-list")
 	require.NoError(t, err)
 
 	// The page links to the app's manifest and icon, for the Home Screen.
@@ -70,10 +71,10 @@ func TestPageLinksTheManifestAndIcon(t *testing.T) {
 		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo list</title></head><h1>Todo</h1>`
 	assert.Equal(t, want, string(page))
 	// The stored HTML stays as uploaded, so nothing is injected twice.
-	app, err := service.App(t.Context(), "todo-list")
+	app, err := service.App(onLaptop(t), "todo-list")
 	require.NoError(t, err)
 	assert.Equal(t, string(doc), string(app.HTML), "App(todo-list).HTML, want the HTML as uploaded")
-	again, err := service.Page(t.Context(), "todo-list")
+	again, err := service.Page(onLaptop(t), "todo-list")
 	require.NoError(t, err)
 	assert.Equal(t, want, string(again), "Page(todo-list) again")
 }
@@ -107,7 +108,7 @@ func TestDeployWithoutATitleAsksForOne(t *testing.T) {
 	}
 	assert.ErrorContains(t, core.ErrNoTitle, "add one")
 	assert.ErrorContains(t, core.ErrNoTitle, "<title>")
-	apps, err := service.Apps(t.Context())
+	apps, err := service.Apps(onLaptop(t))
 	require.NoError(t, err)
 	assert.Empty(t, apps, "Apps(), want none added")
 }
@@ -132,7 +133,7 @@ func TestAppsListsOldestFirst(t *testing.T) {
 		deploy(t, service, doc)
 	}
 
-	apps, err := service.Apps(t.Context())
+	apps, err := service.Apps(onLaptop(t))
 	require.NoError(t, err)
 
 	require.Len(t, apps, 2)
@@ -143,7 +144,7 @@ func TestAppsListsOldestFirst(t *testing.T) {
 func TestAppIsNotFoundForAnUnknownSlug(t *testing.T) {
 	service, _ := newService(t)
 
-	_, err := service.App(t.Context(), "nope")
+	_, err := service.App(onLaptop(t), "nope")
 
 	assert.ErrorIs(t, err, core.ErrNotFound)
 }
@@ -152,7 +153,7 @@ func TestManifest(t *testing.T) {
 	service, _ := newService(t)
 	deploy(t, service, "<title>Monthly Budget Tracker</title>")
 
-	b, err := service.Manifest(t.Context(), "monthly-budget-tracker")
+	b, err := service.Manifest(onLaptop(t), "monthly-budget-tracker")
 	require.NoError(t, err)
 
 	var m struct {
@@ -171,11 +172,11 @@ func TestManifest(t *testing.T) {
 func TestPageManifestAndIconAreNotFoundForAnUnknownSlug(t *testing.T) {
 	service, _ := newService(t)
 
-	_, err := service.Page(t.Context(), "nope")
+	_, err := service.Page(onLaptop(t), "nope")
 	assert.ErrorIs(t, err, core.ErrNotFound, "Page(nope)")
-	_, err = service.Manifest(t.Context(), "nope")
+	_, err = service.Manifest(onLaptop(t), "nope")
 	assert.ErrorIs(t, err, core.ErrNotFound, "Manifest(nope)")
-	_, err = service.Icon(t.Context(), "nope", 192)
+	_, err = service.Icon(onLaptop(t), "nope", 192)
 	assert.ErrorIs(t, err, core.ErrNotFound, "Icon(nope, 192)")
 }
 
@@ -184,7 +185,7 @@ func TestIcon(t *testing.T) {
 	deploy(t, service, "<title>Todo</title>")
 
 	for _, size := range []int{192, 512} {
-		b, err := service.Icon(t.Context(), "todo", size)
+		b, err := service.Icon(onLaptop(t), "todo", size)
 		require.NoError(t, err)
 		cfg, err := png.DecodeConfig(bytes.NewReader(b))
 		require.NoError(t, err, "Icon(todo, %d) isn't a PNG", size)
@@ -192,7 +193,7 @@ func TestIcon(t *testing.T) {
 		assert.Equal(t, size, cfg.Height, "Icon(todo, %d) height", size)
 	}
 	for _, size := range []int{0, 180, 1024} {
-		_, err := service.Icon(t.Context(), "todo", size)
+		_, err := service.Icon(onLaptop(t), "todo", size)
 		assert.ErrorIs(t, err, core.ErrNoIconSize, "Icon(todo, %d)", size)
 	}
 }
@@ -236,10 +237,10 @@ func TestUpdateKeepsTheSlugAndLink(t *testing.T) {
 	assert.Equal(t, "Shopping list", app.Name)
 	assert.Equal(t, string(doc), string(app.HTML))
 	assert.WithinDuration(t, now, app.CreatedAt, 0)
-	page, err := service.Page(t.Context(), "todo")
+	page, err := service.Page(onLaptop(t), "todo")
 	require.NoError(t, err)
 	assert.Contains(t, string(page), "<p>new", "Page(todo), want the new HTML")
-	apps, err := service.Apps(t.Context())
+	apps, err := service.Apps(onLaptop(t))
 	require.NoError(t, err)
 	require.Len(t, apps, 1, "Apps(), want only the updated app")
 	assert.Equal(t, "Shopping list", apps[0].Name)
@@ -253,7 +254,7 @@ func TestUpdateOfAnUnknownSlugSaysHowToAddTheApp(t *testing.T) {
 	assert.ErrorIs(t, err, core.ErrNoAppToUpdate)
 	assert.ErrorIs(t, err, core.ErrNotFound)
 	assert.EqualError(t, err, "no app with that slug; omit slug to create one")
-	apps, _ := service.Apps(t.Context())
+	apps, _ := service.Apps(onLaptop(t))
 	assert.Empty(t, apps, "Apps(), want none added")
 }
 
@@ -264,7 +265,7 @@ func TestUpdateWithoutATitleAsksForOne(t *testing.T) {
 	_, err := service.Update(onLaptop(t), "todo", []byte("<h1>No title</h1>"))
 
 	assert.ErrorIs(t, err, core.ErrNoTitle, "Update() without a <title>")
-	app, err := service.App(t.Context(), "todo")
+	app, err := service.App(onLaptop(t), "todo")
 	require.NoError(t, err)
 	assert.Equal(t, "Todo", app.Name, "App(todo), want it unchanged")
 }
@@ -290,11 +291,11 @@ func TestRemoveTakesTheAppAway(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "todo", app.Slug)
 	assert.Equal(t, "Todo", app.Name)
-	apps, err := service.Apps(t.Context())
+	apps, err := service.Apps(onLaptop(t))
 	require.NoError(t, err)
 	require.Len(t, apps, 1, "Apps(), want only notes")
 	assert.Equal(t, "notes", apps[0].Slug)
-	_, err = service.Page(t.Context(), "todo")
+	_, err = service.Page(onLaptop(t), "todo")
 	assert.ErrorIs(t, err, core.ErrNotFound, "Page(todo) after Remove()")
 	_, err = service.Remove(onLaptop(t), "todo")
 	assert.ErrorIs(t, err, core.ErrNotFound, "Remove(todo) again")
@@ -335,12 +336,16 @@ func TestOnlyTheOwnerOrTheAdminUpdatesAnApp(t *testing.T) {
 	}
 }
 
+// samsTodoChangers are who may change Sam's app (joinedWithSamsTodo's),
+// by name: Sam and the admin, on the tailnet and on the laptop.
+var samsTodoChangers = map[string]func(t *testing.T) context.Context{
+	"its owner":                func(t *testing.T) context.Context { return onTailnet(t, sam) },
+	"the admin on the tailnet": func(t *testing.T) context.Context { return onTailnet(t, gman) },
+	"the admin on the laptop":  onLaptop,
+}
+
 func TestOnlyTheOwnerOrTheAdminRemovesAnApp(t *testing.T) {
-	for name, ctx := range map[string]func(t *testing.T) context.Context{
-		"its owner":                func(t *testing.T) context.Context { return onTailnet(t, sam) },
-		"the admin on the tailnet": func(t *testing.T) context.Context { return onTailnet(t, gman) },
-		"the admin on the laptop":  onLaptop,
-	} {
+	for name, ctx := range samsTodoChangers {
 		t.Run(name, func(t *testing.T) {
 			service := joinedWithSamsTodo(t)
 
@@ -365,7 +370,7 @@ func TestSomeoneElseCantChangeAnApp(t *testing.T) {
 		assert.ErrorIs(t, err, core.ErrNotYours, "Remove() by someone else")
 	}
 	assert.EqualError(t, core.ErrNotYours, "that app isn't yours; only its owner or the admin can change it")
-	app, err := service.App(t.Context(), "todo")
+	app, err := service.App(onLaptop(t), "todo")
 	require.NoError(t, err)
 	assert.Equal(t, "Todo", app.Name, "App(todo), want it unchanged")
 	assert.Equal(t, sam, app.Owner, "App(todo), want it Sam's")
@@ -394,7 +399,7 @@ func TestChangesNeedACallerTheStoreCanTell(t *testing.T) {
 		_, err = service.Remove(ctx, "todo")
 		assert.ErrorIs(t, err, core.ErrUnidentified, "Remove() by %s", name)
 	}
-	app, err := service.App(t.Context(), "todo")
+	app, err := service.App(onLaptop(t), "todo")
 	require.NoError(t, err)
 	assert.Equal(t, "Todo", app.Name, "App(todo), want it unchanged")
 }
@@ -435,4 +440,181 @@ func TestMayChange(t *testing.T) {
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, tt.me.MayChange(tt.owner), "%s: MayChange()", tt.name)
 	}
+}
+
+func TestMayOpen(t *testing.T) {
+	samsJustMe := core.App{Owner: sam, Sharing: core.JustMe}
+	samsFamily := core.App{Owner: sam, Sharing: core.Family}
+	tests := []struct {
+		name string
+		me   core.Me
+		app  core.App
+		want bool
+	}{
+		{"its owner, Just me", core.Me{Person: sam}, samsJustMe, true},
+		{"someone else, Just me", core.Me{Person: kim}, samsJustMe, false},
+		{"someone else, Family", core.Me{Person: kim}, samsFamily, true},
+		{"the admin, Just me", core.Me{Person: gman, Admin: true}, samsJustMe, true},
+		// The login decides, not the name.
+		{"someone else with the owner's name", core.Me{Person: core.Person{Login: "other@example.com", Name: "Sam"}}, samsJustMe, false},
+		{"no login, an app without an owner", core.Me{Person: core.Person{Name: "Tagged"}}, core.App{Sharing: core.JustMe}, false},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, tt.me.MayOpen(tt.app), "%s: MayOpen()", tt.name)
+	}
+}
+
+// kim is someone else on the tailnet: neither an owner nor the admin.
+var kim = core.Person{Login: "kim@example.com", Name: "Kim"}
+
+func TestANewAppIsJustMe(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+
+	app, err := service.App(onTailnet(t, sam), "todo")
+
+	require.NoError(t, err)
+	assert.Equal(t, core.JustMe, app.Sharing, "App(todo)")
+}
+
+// slugs is the slugs of apps.
+func slugs(apps []core.App) []string {
+	var s []string
+	for _, app := range apps {
+		s = append(s, app.Slug)
+	}
+	return s
+}
+
+func TestAppsListsOnlyTheAppsTheCallerMayOpen(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	_, err := service.Deploy(onTailnet(t, gman), []byte("<title>Chores</title>"))
+	require.NoError(t, err)
+	listed := func(ctx context.Context) []string {
+		t.Helper()
+		apps, err := service.Apps(ctx)
+		require.NoError(t, err)
+		return slugs(apps)
+	}
+
+	// Both are Just me: each owner sees their own, the admin sees both
+	// (on the tailnet and on the laptop), and Kim sees neither.
+	for name, tt := range map[string]struct {
+		ctx  context.Context
+		want []string
+	}{
+		"Sam":                      {onTailnet(t, sam), []string{"todo"}},
+		"Kim":                      {onTailnet(t, kim), nil},
+		"the admin on the tailnet": {onTailnet(t, gman), []string{"todo", "chores"}},
+		"the admin on the laptop":  {onLaptop(t), []string{"todo", "chores"}},
+	} {
+		assert.Equal(t, tt.want, listed(tt.ctx), "Apps() for %s", name)
+	}
+
+	// Shared with the family, Chores is listed for everyone.
+	_, err = service.Share(onTailnet(t, gman), "chores", core.Family)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"chores"}, listed(onTailnet(t, kim)), "Apps() for Kim after sharing")
+	assert.Equal(t, []string{"todo", "chores"}, listed(onTailnet(t, sam)), "Apps() for Sam after sharing")
+}
+
+func TestAppsNeedACallerTheStoreCanTell(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+
+	_, err := service.Apps(t.Context())
+
+	assert.ErrorIs(t, err, core.ErrUnidentified, "Apps() with no caller")
+}
+
+// failingList is a store whose List fails.
+type failingList struct{ core.Store }
+
+var errList = errors.New("can't list")
+
+func (failingList) List(context.Context) ([]core.App, error) { return nil, errList }
+
+func TestAppsReportsAStoreFailure(t *testing.T) {
+	_, store := newService(t)
+	service := core.NewService(failingList{store}, &fake.Clock{T: now}, &fake.IDs{}, fake.NewTailnet(fake.TailnetDomain))
+
+	_, err := service.Apps(onLaptop(t))
+
+	assert.ErrorIs(t, err, errList, "Apps(), want the store's error")
+}
+
+// opening opens every part of the app with the slug as the caller in ctx:
+// its page, manifest, icon and stored app, and returns the errors.
+func opening(service *core.Service, ctx context.Context, slug string) []error {
+	_, app := service.App(ctx, slug)
+	_, page := service.Page(ctx, slug)
+	_, manifest := service.Manifest(ctx, slug)
+	_, icon := service.Icon(ctx, slug, 192)
+	return []error{app, page, manifest, icon}
+}
+
+func TestOnlyWhoMayOpenAnAppOpensIt(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	check := func(who string, ctx context.Context, want error) {
+		t.Helper()
+		for _, err := range opening(service, ctx, "todo") {
+			assert.ErrorIs(t, err, want, "opening todo as %s", who)
+		}
+	}
+
+	check("Sam, its owner", onTailnet(t, sam), nil)
+	check("the admin on the tailnet", onTailnet(t, gman), nil)
+	check("the admin on the laptop", onLaptop(t), nil)
+	check("Kim", onTailnet(t, kim), core.ErrNotShared)
+	check("no one the store can tell", t.Context(), core.ErrUnidentified)
+
+	// Shared with the family, Kim opens it; taken back, Kim can't.
+	_, err := service.Share(onTailnet(t, sam), "todo", core.Family)
+	require.NoError(t, err)
+	check("Kim, once shared", onTailnet(t, kim), nil)
+	_, err = service.Share(onTailnet(t, sam), "todo", core.JustMe)
+	require.NoError(t, err)
+	check("Kim, once taken back", onTailnet(t, kim), core.ErrNotShared)
+	// An app that isn't there is not found, whoever asks.
+	for _, err := range opening(service, onTailnet(t, kim), "nope") {
+		assert.ErrorIs(t, err, core.ErrNotFound, "opening nope as Kim")
+	}
+	assert.EqualError(t, core.ErrNotShared, "that app is not shared with you")
+}
+
+func TestOnlyTheOwnerOrTheAdminSharesAnApp(t *testing.T) {
+	for name, ctx := range samsTodoChangers {
+		t.Run(name, func(t *testing.T) {
+			service := joinedWithSamsTodo(t)
+
+			app, err := service.Share(ctx(t), "todo", core.Family)
+
+			// It stays Sam's, whoever shares it.
+			require.NoError(t, err)
+			assert.Equal(t, "todo", app.Slug, "Share()")
+			assert.Equal(t, core.Family, app.Sharing, "Share()")
+			assert.Equal(t, sam, app.Owner, "Share(), want it still Sam's")
+		})
+	}
+}
+
+func TestShareRefusals(t *testing.T) {
+	service := joinedWithSamsTodo(t)
+	tests := []struct {
+		name    string
+		ctx     context.Context
+		slug    string
+		sharing core.Sharing
+		want    error
+	}{
+		{"someone else", onTailnet(t, kim), "todo", core.Family, core.ErrNotYours},
+		{"no one the store can tell", t.Context(), "todo", core.Family, core.ErrUnidentified},
+		{"an unknown slug", onTailnet(t, sam), "nope", core.Family, core.ErrNotFound},
+		{"an unknown sharing", onTailnet(t, sam), "todo", core.Sharing("everyone"), core.ErrNoSuchSharing},
+	}
+	for _, tt := range tests {
+		_, err := service.Share(tt.ctx, tt.slug, tt.sharing)
+		assert.ErrorIs(t, err, tt.want, "Share() by %s", tt.name)
+	}
+	// Nothing changed: Kim still can't open it.
+	_, err := service.App(onTailnet(t, kim), "todo")
+	assert.ErrorIs(t, err, core.ErrNotShared, "App(todo) as Kim: still Just me")
 }

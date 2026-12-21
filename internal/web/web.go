@@ -160,13 +160,25 @@ func serveIcon(service *core.Service, size int) http.Handler {
 	})
 }
 
+// notSharedHelp is the next step for someone opening an app that isn't
+// shared with them, on its plain 403. It names no one: not the owner, whom
+// the caller can't see.
+const notSharedHelp = "If you need it, ask whoever made it to share it with the family."
+
 // serveBytes serves what get returns for the request's slug, as
 // contentType with cacheControl, or 404 when there's no app with the slug.
+// An app the caller may not open (core decides, in get) gets a plain 403
+// saying it's not shared with them, which no cache keeps.
 func serveBytes(contentType, cacheControl string, get func(ctx context.Context, slug string) ([]byte, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := get(r.Context(), r.PathValue("slug"))
 		if errors.Is(err, core.ErrNotFound) {
 			http.NotFound(w, r)
+			return
+		}
+		if errors.Is(err, core.ErrNotShared) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "humhive: "+err.Error()+". "+notSharedHelp, http.StatusForbidden)
 			return
 		}
 		if err != nil {

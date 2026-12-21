@@ -4,7 +4,7 @@ Date: 13 Dec 2026
 
 ## Status
 
-Accepted
+Superseded by [0024](0024-callers-are-identified-by-listener-and-whois-and-the-store-enforces-sharing.md)
 
 This is a "for now" decision. ADR 0024 (callers identified by listener and WhoIs, with the store enforcing sharing) will supersede it.
 

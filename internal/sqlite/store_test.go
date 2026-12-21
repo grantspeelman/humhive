@@ -24,7 +24,7 @@ func memory(t *testing.T) *Store {
 }
 
 func todo(id, slug string) core.App {
-	return core.App{ID: id, Slug: slug, Name: "Todo", HTML: []byte("<title>Todo</title>"), CreatedAt: when}
+	return core.App{ID: id, Slug: slug, Name: "Todo", HTML: []byte("<title>Todo</title>"), CreatedAt: when, Sharing: core.JustMe}
 }
 
 func TestAddThenGet(t *testing.T) {
@@ -124,6 +124,9 @@ func TestClosedStoreErrors(t *testing.T) {
 	assert.NotErrorIs(t, err, core.ErrNotFound)
 	_, err = store.Remove(t.Context(), "todo", admin)
 	assert.Error(t, err, "Remove() on a closed store")
+	assert.NotErrorIs(t, err, core.ErrNotFound)
+	_, err = store.Share(t.Context(), "todo", core.Family, admin)
+	assert.Error(t, err, "Share() on a closed store")
 	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
@@ -371,6 +374,10 @@ func TestReplaceAndRemoveReportAnOwnerTheyCantRead(t *testing.T) {
 	_, err = store.Remove(t.Context(), "todo", admin)
 	assert.Error(t, err, "Remove()")
 	assert.NotErrorIs(t, err, core.ErrNotFound, "Remove()")
+	_, err = store.Share(t.Context(), "todo", core.Family, admin)
+	assert.Error(t, err, "Share()")
+	assert.NotErrorIs(t, err, core.ErrNotFound, "Share()")
+
 	var n int
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM apps`).Scan(&n))
 	assert.Equal(t, 1, n, "apps, want the app still there")
@@ -383,25 +390,32 @@ func owned(id, slug string, p core.Person) core.App {
 	return app
 }
 
-func TestAppsKeepTheirOwner(t *testing.T) {
+func TestAppsKeepTheirOwnerAndSharing(t *testing.T) {
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), owned("id-1", "todo", sam)))
+	samsFamilyTodo := owned("id-1", "todo", sam)
+	samsFamilyTodo.Sharing = core.Family
+	require.NoError(t, store.Add(t.Context(), samsFamilyTodo))
 
 	got, err := store.Get(t.Context(), "todo")
 	require.NoError(t, err)
 	assert.Equal(t, sam, got.Owner, "Get()")
+	assert.Equal(t, core.Family, got.Sharing, "Get()")
 	apps, err := store.List(t.Context())
 	require.NoError(t, err)
 	if assert.Len(t, apps, 1) {
 		assert.Equal(t, sam, apps[0].Owner, "List()")
+		assert.Equal(t, core.Family, apps[0].Sharing, "List()")
 	}
-	// An update keeps the owner, whoever's name is on the new version.
+	// An update keeps the owner and the sharing, whatever the new version
+	// says.
 	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when, admin)
 	require.NoError(t, err)
 	assert.Equal(t, sam, updated.Owner, "Replace()")
+	assert.Equal(t, core.Family, updated.Sharing, "Replace()")
 	removed, err := store.Remove(t.Context(), "todo", admin)
 	require.NoError(t, err)
 	assert.Equal(t, sam, removed.Owner, "Remove()")
+	assert.Equal(t, core.Family, removed.Sharing, "Remove()")
 }
 
 func TestNoAdminUntilOneIsRecorded(t *testing.T) {
@@ -487,4 +501,63 @@ func withTodoAnd(t *testing.T, statements string) *Store {
 	_, err := store.db.ExecContext(t.Context(), statements)
 	require.NoError(t, err)
 	return store
+}
+
+// The sharing column takes only Just me and Family: an app without either
+// isn't saved.
+func TestAddRefusesAnUnknownSharing(t *testing.T) {
+	store := memory(t)
+	for _, sharing := range []core.Sharing{"", "everyone"} {
+		app := todo("id-1", "todo")
+		app.Sharing = sharing
+
+		err := store.Add(t.Context(), app)
+
+		assert.Error(t, err, "Add() shared with %q, want the database's error", sharing)
+		assert.NotErrorIs(t, err, core.ErrSlugTaken, "Add() shared with %q", sharing)
+	}
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, apps, "List(), want nothing saved")
+}
+
+func TestOnlyTheOwnerOrTheAdminSharesAnApp(t *testing.T) {
+	store := memory(t)
+	require.NoError(t, store.Add(t.Context(), owned("id-1", "todo", sam)))
+	sharing := func() core.Sharing {
+		t.Helper()
+		app, err := store.Get(t.Context(), "todo")
+		require.NoError(t, err)
+		return app.Sharing
+	}
+
+	// Someone else changes nothing.
+	_, err := store.Share(t.Context(), "todo", core.Family, asGman)
+	assert.ErrorIs(t, err, core.ErrNotYours, "Share() by Gman")
+	assert.Equal(t, core.JustMe, sharing(), "sharing after Gman's try")
+	// An unknown slug is ErrNotFound for anyone.
+	_, err = store.Share(t.Context(), "nope", core.Family, admin)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Share(nope) by the admin")
+
+	// The owner shares it with the family, and the admin takes it back.
+	got, err := store.Share(t.Context(), "todo", core.Family, asSam)
+	require.NoError(t, err)
+	assert.Equal(t, "todo", got.Slug, "Share() by Sam")
+	assert.Equal(t, core.Family, got.Sharing, "Share() by Sam")
+	assert.Equal(t, sam, got.Owner, "Share() by Sam, want it still Sam's")
+	assert.Nil(t, got.HTML, "Share() by Sam, want it without its HTML")
+	assert.Equal(t, core.Family, sharing(), "sharing after Sam shared it")
+	got, err = store.Share(t.Context(), "todo", core.JustMe, admin)
+	require.NoError(t, err)
+	assert.Equal(t, core.JustMe, got.Sharing, "Share() by the admin")
+	assert.Equal(t, core.JustMe, sharing(), "sharing after the admin took it back")
+}
+
+func TestShareReportsAFailedUpdate(t *testing.T) {
+	store := withTodoAnd(t, `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`)
+
+	_, err := store.Share(t.Context(), "todo", core.Family, admin)
+
+	assert.Error(t, err, "Share(), want a database error")
+	assert.NotErrorIs(t, err, core.ErrNotFound, "Share()")
 }

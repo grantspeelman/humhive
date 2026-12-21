@@ -92,6 +92,14 @@ func (m Me) MayChange(owner Person) bool {
 	return m.Admin || (m.Login != "" && m.Login == owner.Login)
 }
 
+// MayOpen reports whether m may open app: the admin may open every app,
+// its owner theirs (as MayChange decides), and everyone else only an app
+// shared with the family. Me is always someone the store can tell, so
+// Family means everyone on the tailnet WhoIs names, and no one else.
+func (m Me) MayOpen(app App) bool {
+	return m.MayChange(app.Owner) || app.Sharing == Family
+}
+
 // Me returns who the caller in ctx is, and whether they're the admin: a
 // caller on the loopback listener is the admin, shown as the admin's login
 // once the store has one; a tailnet caller is the admin when their login is

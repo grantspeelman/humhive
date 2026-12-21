@@ -135,7 +135,7 @@ func TestAppsDeployedOnTheLaptopGoToTheAdmin(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, gman, after.Owner, "owner of an app deployed on the laptop, want the admin")
-	app, _ := service.App(t.Context(), "before")
+	app, _ := service.App(onLaptop(t), "before")
 	assert.Equal(t, gman, app.Owner, "owner of the app deployed before the join, want the admin")
 }
 
@@ -147,7 +147,7 @@ func TestAnAppBelongsToTheTailnetCallerWhoDeploysIt(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, core.Person{Login: "sam@example.com", Name: "sam@example.com"}, app.Owner, "Deploy()")
-	got, _ := service.App(t.Context(), "todo")
+	got, _ := service.App(onLaptop(t), "todo")
 	assert.Equal(t, app.Owner, got.Owner, "the stored app's owner")
 }
 
@@ -157,6 +157,6 @@ func TestACallerItCantTellCantDeploy(t *testing.T) {
 	_, err := service.Deploy(onTailnet(t, core.Person{}), []byte("<title>Todo</title>"))
 
 	assert.ErrorIs(t, err, core.ErrUnidentified)
-	apps, _ := service.Apps(t.Context())
+	apps, _ := service.Apps(onLaptop(t))
 	assert.Empty(t, apps, "Apps(), want none added")
 }
