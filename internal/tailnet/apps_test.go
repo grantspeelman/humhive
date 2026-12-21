@@ -14,12 +14,11 @@ import (
 	"tailscale.com/tsnet"
 )
 
-// getApp fetches / from the app port of the node, from the device, or
-// returns why it couldn't. It tries once.
-func getApp(t *testing.T, device *tsnet.Server, node *Node, port int) (string, error) {
-	t.Helper()
+// clientOf is an HTTPS client on the device that reaches the node's port,
+// whatever address a request names, trusting any certificate.
+func clientOf(device *tsnet.Server, node *Node, port int) *http.Client {
 	ip4, _ := node.server.TailscaleIPs()
-	client := &http.Client{
+	return &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return device.Dial(ctx, network, net.JoinHostPort(ip4.String(), strconv.Itoa(port)))
@@ -28,6 +27,13 @@ func getApp(t *testing.T, device *tsnet.Server, node *Node, port int) (string, e
 		},
 		Timeout: 5 * time.Second,
 	}
+}
+
+// getApp fetches / from the app port of the node, from the device, or
+// returns why it couldn't. It tries once.
+func getApp(t *testing.T, device *tsnet.Server, node *Node, port int) (string, error) {
+	t.Helper()
+	client := clientOf(device, node, port)
 	defer client.CloseIdleConnections()
 	resp, err := client.Get("https://" + node.AppHost(port) + "/")
 	if err != nil {

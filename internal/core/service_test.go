@@ -723,23 +723,12 @@ func TestShareRefusals(t *testing.T) {
 	}
 }
 
-// newServiceOn returns a Service over an empty in-memory store, on the
-// tailnet.
-func newServiceOn(t *testing.T, tailnet core.Tailnet) *core.Service {
-	t.Helper()
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
-}
-
 // Each app gets a port of its own, which the node opens; removing it closes
 // the port, which no later app gets, even one with its slug.
 func TestEachAppIsServedOnAPortOfItsOwn(t *testing.T) {
+	_, store := newService(t)
 	tailnet := fake.NewTailnet(fake.TailnetDomain)
-	service := newServiceOn(t, tailnet)
+	service := core.NewService(store, &fake.Clock{T: now}, &fake.IDs{}, tailnet)
 
 	todo, err := service.Deploy(onLaptop(t), []byte("<title>Todo</title>"))
 	if err != nil || todo.Port != 8400 {
