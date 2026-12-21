@@ -1,6 +1,10 @@
 package mcpserver
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestStorePage(t *testing.T) {
 	for link, want := range map[string]string{
@@ -9,17 +13,11 @@ func TestStorePage(t *testing.T) {
 		"/apps/todo/":                                 "",
 		"https://bad host/":                           "",
 	} {
-		if got := storePage(link); got != want {
-			t.Errorf("storePage(%q) = %q, want %q", link, got, want)
-		}
+		assert.Equal(t, want, storePage(link), "storePage(%q)", link)
 	}
 }
 
 func TestStorePageNote(t *testing.T) {
-	if got := storePageNote("https://h.ts.net/apps/todo/", "page %s."); got != "page https://h.ts.net/." {
-		t.Errorf("storePageNote with a link = %q", got)
-	}
-	if got := storePageNote("/apps/todo/", "page %s."); got != "" {
-		t.Errorf("storePageNote without an address = %q, want nothing", got)
-	}
+	assert.Equal(t, "page https://h.ts.net/.", storePageNote("https://h.ts.net/apps/todo/", "page %s."))
+	assert.Empty(t, storePageNote("/apps/todo/", "page %s."))
 }

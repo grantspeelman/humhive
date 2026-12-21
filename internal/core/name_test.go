@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestTitle(t *testing.T) {
@@ -26,9 +28,7 @@ func TestTitle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := title([]byte(tt.doc)); got != tt.want {
-				t.Errorf("title(%q) = %q, want %q", tt.doc, got, tt.want)
-			}
+			assert.Equal(t, tt.want, title([]byte(tt.doc)))
 		})
 	}
 }
@@ -56,17 +56,13 @@ func TestSlugify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := slugify(tt.in); got != tt.want {
-				t.Errorf("slugify(%q) = %q, want %q", tt.in, got, tt.want)
-			}
+			assert.Equal(t, tt.want, slugify(tt.in))
 		})
 	}
 }
 
 func TestCandidate(t *testing.T) {
 	for n, want := range map[int]string{1: "todo", 2: "todo-2", 3: "todo-3", 10: "todo-10"} {
-		if got := candidate("todo", n); got != want {
-			t.Errorf("candidate(todo, %d) = %q, want %q", n, got, want)
-		}
+		assert.Equal(t, want, candidate("todo", n), "candidate(todo, %d)", n)
 	}
 }

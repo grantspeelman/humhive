@@ -7,10 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/fake"
 )
@@ -141,9 +143,7 @@ func newSetup(t *testing.T) *setup {
 		uid:      1000,
 		claude:   "/usr/bin/claude",
 	}
-	if err := os.WriteFile(s.running, []byte("the new humhive"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(s.running, []byte("the new humhive"), 0o700))
 	s.vars = map[string]string{"HOME": s.home, "PATH": "/usr/bin:/bin"}
 	s.in = Installer{
 		Files:      s.files,
@@ -181,46 +181,42 @@ func (s *setup) wantRan() []string {
 func wantFile(t *testing.T, path, content string, mode fs.FileMode) {
 	t.Helper()
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	require.NoError(t, err)
+	assert.Equal(t, content, string(got), path)
+	info, err := os.Stat(path)
+	if assert.NoError(t, err, path) {
+		assert.Equal(t, mode, info.Mode().Perm(), path)
 	}
-	if string(got) != content {
-		t.Errorf("%s = %q, want %q", path, got, content)
-	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
-		t.Errorf("%s has mode %v (%v), want %v", path, info.Mode().Perm(), err, mode)
-	}
+}
+
+// wantInstalled fails the test unless the new binary, the skill and the
+// unit are in place, each with its mode.
+func wantInstalled(t *testing.T, s *setup) {
+	t.Helper()
+	wantFile(t, s.bin(), "the new humhive", 0o755)
+	wantFile(t, s.skill(), Skill, 0o644)
+	wantFile(t, s.unit(), Unit(s.bin(), nil), 0o644)
 }
 
 // noTempFiles fails the test if a temporary file is left in dir.
 func noTempFiles(t *testing.T, dir string) {
 	t.Helper()
 	tmps, _ := filepath.Glob(filepath.Join(dir, ".*.tmp"))
-	if len(tmps) > 0 {
-		t.Errorf("temporary files left behind: %q", tmps)
-	}
+	assert.Empty(t, tmps, "temporary files left behind")
 }
 
 func TestInstallInstallsEverything(t *testing.T) {
 	s := newSetup(t)
 
-	if err := s.in.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.in.Install(t.Context()))
 
-	wantFile(t, s.bin(), "the new humhive", 0o755)
-	wantFile(t, s.skill(), Skill, 0o644)
-	wantFile(t, s.unit(), Unit(s.bin(), nil), 0o644)
+	wantInstalled(t, s)
 	for _, dir := range []string{s.bin(), s.skill(), s.unit()} {
 		noTempFiles(t, filepath.Dir(dir))
 	}
-	if got, want := s.commands.Ran(), s.wantRan(); !slices.Equal(got, want) {
-		t.Errorf("ran %q, want %q", got, want)
-	}
+	assert.Equal(t, s.wantRan(), s.commands.Ran())
 	// It waits after the restart, then checks the service is still running.
-	if want := []time.Duration{settle}; !slices.Equal(s.slept, want) {
-		t.Errorf("slept %v, want %v", s.slept, want)
-	}
+	assert.Equal(t, []time.Duration{settle}, s.slept)
 	out := s.out.String()
 	for _, want := range []string{
 		"Copied humhive to " + s.bin(),
@@ -234,9 +230,7 @@ func TestInstallInstallsEverything(t *testing.T) {
 		"If you added humhive to Claude Code by hand before, remove that with\nclaude mcp remove humhive in that project.",
 		filepath.Dir(s.bin()) + " isn't on your PATH",
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("install said %q, want it to say %q", out, want)
-		}
+		assert.Contains(t, out, want)
 	}
 }
 
@@ -249,25 +243,16 @@ func TestInstallAgainReplacesEverything(t *testing.T) {
 	// An open handle on the old binary keeps reading the old one: the new
 	// binary is a new file renamed into place, not the old file rewritten.
 	old, err := os.Open(s.bin())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer old.Close()
 
-	if err := s.in.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.in.Install(t.Context()))
 
-	wantFile(t, s.bin(), "the new humhive", 0o755)
-	wantFile(t, s.skill(), Skill, 0o644)
-	wantFile(t, s.unit(), Unit(s.bin(), nil), 0o644)
-	if data, _ := io.ReadAll(old); string(data) != "the old one" {
-		t.Errorf("the old binary's open handle reads %q, want the old binary", data)
-	}
+	wantInstalled(t, s)
+	data, _ := io.ReadAll(old)
+	assert.Equal(t, "the old one", string(data), "the old binary's open handle")
 	// The service is restarted, so it runs the new binary.
-	if got := s.commands.Ran(); !slices.Contains(got, "systemctl --user restart humhive.service") {
-		t.Errorf("ran %q, want the service restarted", got)
-	}
+	assert.Contains(t, s.commands.Ran(), "systemctl --user restart humhive.service")
 }
 
 func TestInstallFromTheInstalledBinaryDoesntCopyIt(t *testing.T) {
@@ -276,20 +261,12 @@ func TestInstallFromTheInstalledBinaryDoesntCopyIt(t *testing.T) {
 	os.WriteFile(s.bin(), []byte("the installed humhive"), 0o755)
 	s.running = s.bin()
 
-	if err := s.in.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.in.Install(t.Context()))
 
 	wantFile(t, s.bin(), "the installed humhive", 0o755)
-	if len(s.files.read) > 0 {
-		t.Errorf("read %q, want the binary left as it is", s.files.read)
-	}
-	if !strings.Contains(s.out.String(), "humhive is already at "+s.bin()) {
-		t.Errorf("install said %q, want it to say the binary is in place", s.out)
-	}
-	if got, want := s.commands.Ran(), s.wantRan(); !slices.Equal(got, want) {
-		t.Errorf("ran %q, want %q", got, want)
-	}
+	assert.Empty(t, s.files.read, "want the binary left as it is")
+	assert.Contains(t, s.out.String(), "humhive is already at "+s.bin())
+	assert.Equal(t, s.wantRan(), s.commands.Ran())
 }
 
 func TestInstallFollowsTheConfigDirectories(t *testing.T) {
@@ -302,18 +279,14 @@ func TestInstallFollowsTheConfigDirectories(t *testing.T) {
 	// ~/.local/bin is on PATH, as an unclean path.
 	s.vars["PATH"] = "/usr/bin:" + s.home + "/.local/bin/"
 
-	if err := s.in.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.in.Install(t.Context()))
 
 	wantFile(t, filepath.Join(claude, "skills", "humhive", "SKILL.md"), Skill, 0o644)
 	// The service keeps its apps and tailnet state where humhive serve run
 	// by hand would.
 	wantFile(t, filepath.Join(config, "systemd", "user", "humhive.service"),
 		Unit(s.bin(), []string{"XDG_DATA_HOME=" + data, "XDG_STATE_HOME=" + state}), 0o644)
-	if strings.Contains(s.out.String(), "isn't on your PATH") {
-		t.Errorf("install said %q, want no PATH note when ~/.local/bin is on PATH", s.out)
-	}
+	assert.NotContains(t, s.out.String(), "isn't on your PATH", "want no PATH note when ~/.local/bin is on PATH")
 }
 
 func TestInstallIgnoresRelativeDirectories(t *testing.T) {
@@ -322,9 +295,7 @@ func TestInstallIgnoresRelativeDirectories(t *testing.T) {
 		s.vars[name] = "relative"
 	}
 
-	if err := s.in.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.in.Install(t.Context()))
 
 	wantFile(t, s.skill(), Skill, 0o644)
 	wantFile(t, s.unit(), Unit(s.bin(), nil), 0o644)
@@ -333,12 +304,8 @@ func TestInstallIgnoresRelativeDirectories(t *testing.T) {
 // writeProgram writes an executable file at path.
 func writeProgram(t *testing.T, path string, mode fs.FileMode) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), mode); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), mode))
 }
 
 func TestInstallFindsClaudeOffPath(t *testing.T) {
@@ -383,13 +350,9 @@ func TestInstallFindsClaudeOffPath(t *testing.T) {
 			s.commands.Missing = []string{"claude"}
 			s.claude = tt.place(t, s)
 
-			if err := s.in.Install(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, s.in.Install(t.Context()))
 
-			if got, want := s.commands.Ran(), s.wantRan(); !slices.Equal(got, want) {
-				t.Errorf("ran %q, want %q", got, want)
-			}
+			assert.Equal(t, s.wantRan(), s.commands.Ran())
 		})
 	}
 }
@@ -464,37 +427,31 @@ func TestInstallFailures(t *testing.T) {
 
 			err := s.in.Install(t.Context())
 
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("Install() = %v, want an error with %q", err, tt.want)
-			}
-			if got, want := s.commands.Ran(), s.wantRan()[:tt.ran]; !slices.Equal(got, want) {
-				t.Errorf("ran %q, want %q", got, want)
+			require.ErrorContains(t, err, tt.want)
+			// The fake gives a nil list when nothing ran.
+			if tt.ran == 0 {
+				assert.Empty(t, s.commands.Ran())
+			} else {
+				assert.Equal(t, s.wantRan()[:tt.ran], s.commands.Ran())
 			}
 			for _, dir := range []string{s.bin(), s.skill(), s.unit()} {
 				noTempFiles(t, filepath.Dir(dir))
 			}
-			if strings.Contains(s.out.String(), "Humhive is installed") {
-				t.Errorf("install said %q after failing, want no next steps", s.out)
-			}
+			assert.NotContains(t, s.out.String(), "Humhive is installed", "want no next steps after failing")
 		})
 	}
 }
 
 func TestTheSkillHasTheBuildRules(t *testing.T) {
-	if !strings.HasPrefix(Skill, "---\nname: humhive\ndescription: ") {
-		t.Errorf("SKILL.md starts %q, want frontmatter with the name and a description", Skill[:40])
-	}
+	assert.True(t, strings.HasPrefix(Skill, "---\nname: humhive\ndescription: "),
+		"SKILL.md starts %q, want frontmatter with the name and a description", Skill[:40])
 	front, body, ok := strings.Cut(strings.TrimPrefix(Skill, "---\n"), "\n---\n")
-	if !ok {
-		t.Fatal("SKILL.md's frontmatter doesn't end")
-	}
+	require.True(t, ok, "SKILL.md's frontmatter doesn't end")
 	for _, want := range []string{
 		"Builds small single-page web apps", "hosts them privately with Humhive", "put an app on their phone",
 		"change, fix or remove", "Not for work on an existing codebase or project.",
 	} {
-		if !strings.Contains(front, want) {
-			t.Errorf("SKILL.md's description doesn't mention %q, so Claude Code may not load it for that", want)
-		}
+		assert.Contains(t, front, want, "SKILL.md's description should mention it, so Claude Code loads it for that")
 	}
 	for _, want := range []string{
 		"self-contained HTML file", "no requests to other sites", "localStorage", "<title>",
@@ -510,9 +467,7 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"Once the user has logged in, call `list_apps`", "To change or fix an app, update it",
 		"run `humhive install` and then start a new Claude Code session",
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("SKILL.md doesn't mention %q", want)
-		}
+		assert.Contains(t, body, want)
 	}
 }
 
@@ -526,13 +481,9 @@ func TestTheUnitRunsServeAndRestartsSlowly(t *testing.T) {
 		"\nRestartSec=10s\n",
 		"\n[Install]\nWantedBy=default.target\n",
 	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("Unit() = %q, want it to have %q", got, want)
-		}
+		assert.Contains(t, got, want)
 	}
-	if strings.Contains(got, "Environment=") {
-		t.Errorf("Unit() = %q, want no environment", got)
-	}
+	assert.NotContains(t, got, "Environment=")
 }
 
 func TestTheUnitQuotesThePathAndEnvironment(t *testing.T) {
@@ -543,8 +494,6 @@ func TestTheUnitQuotesThePathAndEnvironment(t *testing.T) {
 		// Environment lines don't expand variables, so $ stays as it is.
 		"\n" + `Environment="XDG_DATA_HOME=/d \"50%%\" $x\\y"` + "\n" + `Environment="XDG_STATE_HOME=/s"` + "\nExecStart=",
 	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("Unit() = %q, want it to have %q", got, want)
-		}
+		assert.Contains(t, got, want)
 	}
 }

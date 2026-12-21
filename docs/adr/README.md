@@ -86,6 +86,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
 | [0030](0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 | [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
+| [0033](0033-go-tests-use-testify-assert-and-require.md) | Go tests use testify's assert and require | 20 Dec 2026 | Accepted | The owner's request in a Claude Code session |
 
 Notes:
 

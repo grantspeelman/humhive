@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOSFiles(t *testing.T) {
@@ -14,52 +17,32 @@ func TestOSFiles(t *testing.T) {
 	moved := filepath.Join(dir, "moved")
 	var files OSFiles
 
-	if err := files.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, files.MkdirAll(dir, 0o755))
 	f, err := files.CreateTemp(dir, ".file.*.tmp")
-	if err != nil {
-		t.Fatal(err)
+	require.NoError(t, err)
+	assert.Equal(t, dir, filepath.Dir(f.Name()))
+	assert.True(t, strings.HasPrefix(filepath.Base(f.Name()), ".file."), "CreateTemp made %q, want it to start .file.", filepath.Base(f.Name()))
+	_, err = f.Write([]byte("hi"))
+	require.NoError(t, err)
+	require.NoError(t, f.Chmod(0o640))
+	require.NoError(t, f.Sync())
+	require.NoError(t, f.Close())
+	require.NoError(t, files.Rename(f.Name(), moved))
+	data, err := files.ReadFile(moved)
+	assert.NoError(t, err)
+	assert.Equal(t, "hi", string(data))
+	info, err := os.Stat(moved)
+	if assert.NoError(t, err) {
+		assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 	}
-	if filepath.Dir(f.Name()) != dir || !strings.HasPrefix(filepath.Base(f.Name()), ".file.") {
-		t.Errorf("CreateTemp made %s, want .file.*.tmp in %s", f.Name(), dir)
-	}
-	if _, err := f.Write([]byte("hi")); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Chmod(0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := files.Rename(f.Name(), moved); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := files.ReadFile(moved); string(data) != "hi" || err != nil {
-		t.Errorf("ReadFile = %q, %v; want hi", data, err)
-	}
-	if info, err := os.Stat(moved); err != nil || info.Mode().Perm() != 0o640 {
-		t.Errorf("mode %v (%v), want 0640", info.Mode().Perm(), err)
-	}
-	if err := files.SyncDir(dir); err != nil {
-		t.Errorf("SyncDir(%s) = %v", dir, err)
-	}
-	if err := files.SyncDir(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("SyncDir of a missing directory = %v, want it not to exist", err)
-	}
-	if err := files.Remove(moved); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(moved); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Remove left %s (%v)", moved, err)
-	}
-	if f, err := files.CreateTemp(filepath.Join(dir, "missing"), "x*"); f != nil || err == nil {
-		t.Errorf("CreateTemp in a missing directory = %v, %v; want an error", f, err)
-	}
+	assert.NoError(t, files.SyncDir(dir))
+	assert.ErrorIs(t, files.SyncDir(filepath.Join(dir, "missing")), os.ErrNotExist)
+	require.NoError(t, files.Remove(moved))
+	_, err = os.Stat(moved)
+	assert.ErrorIs(t, err, os.ErrNotExist, "Remove left %s", moved)
+	missing, err := files.CreateTemp(filepath.Join(dir, "missing"), "x*")
+	assert.Error(t, err)
+	assert.Nil(t, missing)
 }
 
 func TestOSFilesIsExecutable(t *testing.T) {
@@ -79,9 +62,7 @@ func TestOSFilesIsExecutable(t *testing.T) {
 		{filepath.Join(dir, "missing"), false},
 	}
 	for _, tt := range tests {
-		if got := (OSFiles{}).IsExecutable(tt.path); got != tt.want {
-			t.Errorf("IsExecutable(%s) = %v, want %v", tt.path, got, tt.want)
-		}
+		assert.Equal(t, tt.want, (OSFiles{}).IsExecutable(tt.path), "IsExecutable(%s)", tt.path)
 	}
 }
 
@@ -90,9 +71,7 @@ func TestOSFilesSameFile(t *testing.T) {
 	a, b, link, missing := filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "link"), filepath.Join(dir, "missing")
 	os.WriteFile(a, nil, 0o600)
 	os.WriteFile(b, nil, 0o600)
-	if err := os.Symlink(a, link); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Symlink(a, link))
 	tests := []struct {
 		x, y string
 		want bool
@@ -104,41 +83,34 @@ func TestOSFilesSameFile(t *testing.T) {
 		{a, missing, false},
 	}
 	for _, tt := range tests {
-		if got := (OSFiles{}).SameFile(tt.x, tt.y); got != tt.want {
-			t.Errorf("SameFile(%s, %s) = %v, want %v", tt.x, tt.y, got, tt.want)
-		}
+		assert.Equal(t, tt.want, (OSFiles{}).SameFile(tt.x, tt.y), "SameFile(%s, %s)", tt.x, tt.y)
 	}
 }
 
 func TestExecCommands(t *testing.T) {
 	var commands ExecCommands
 
-	if path, err := commands.LookPath("sh"); err != nil || !filepath.IsAbs(path) {
-		t.Errorf("LookPath(sh) = %q, %v; want its path", path, err)
-	}
-	if _, err := commands.LookPath("humhive-no-such-program"); !errors.Is(err, exec.ErrNotFound) {
-		t.Errorf("LookPath(a missing program) error = %v, want exec.ErrNotFound", err)
-	}
-	if out, err := commands.Run(t.Context(), "sh", "-c", "echo out; echo err >&2"); out != "out\nerr" || err != nil {
-		t.Errorf("Run = %q, %v; want both outputs, trimmed", out, err)
-	}
+	path, err := commands.LookPath("sh")
+	assert.NoError(t, err)
+	assert.True(t, filepath.IsAbs(path), "LookPath(sh) = %q, want its absolute path", path)
+	_, err = commands.LookPath("humhive-no-such-program")
+	assert.ErrorIs(t, err, exec.ErrNotFound)
+	out, err := commands.Run(t.Context(), "sh", "-c", "echo out; echo err >&2")
+	assert.NoError(t, err)
+	assert.Equal(t, "out\nerr", out, "want both outputs, trimmed")
 	var exit *exec.ExitError
-	if _, err := commands.Run(t.Context(), "sh", "-c", "exit 3"); !errors.As(err, &exit) || exit.ExitCode() != 3 {
-		t.Errorf("Run of a failing command error = %v, want exit status 3", err)
+	_, err = commands.Run(t.Context(), "sh", "-c", "exit 3")
+	if assert.ErrorAs(t, err, &exit) {
+		assert.Equal(t, 3, exit.ExitCode())
 	}
 }
 
 func TestRunningBinaryIsTheTestBinary(t *testing.T) {
 	got, err := RunningBinary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !(OSFiles{}).SameFile(got, os.Args[0]) {
-		t.Errorf("RunningBinary() = %q, want the test binary %q", got, os.Args[0])
-	}
-	if resolvedPath, _ := filepath.EvalSymlinks(got); resolvedPath != got {
-		t.Errorf("RunningBinary() = %q, want it with symlinks resolved (%q)", got, resolvedPath)
-	}
+	require.NoError(t, err)
+	assert.True(t, (OSFiles{}).SameFile(got, os.Args[0]), "RunningBinary() = %q, want the test binary %q", got, os.Args[0])
+	resolvedPath, _ := filepath.EvalSymlinks(got)
+	assert.Equal(t, resolvedPath, got, "want RunningBinary() with symlinks resolved")
 }
 
 func TestResolvedResolvesSymlinks(t *testing.T) {
@@ -148,11 +120,10 @@ func TestResolvedResolvesSymlinks(t *testing.T) {
 	os.Symlink(real, link)
 	want, _ := filepath.EvalSymlinks(real)
 
-	if got, err := resolved(link, nil); got != want || err != nil {
-		t.Errorf("resolved(link) = %q, %v; want %q", got, err, want)
-	}
+	got, err := resolved(link, nil)
+	assert.NoError(t, err)
+	assert.Equal(t, want, got)
 	boom := errors.New("boom")
-	if _, err := resolved("", boom); err != boom {
-		t.Errorf("resolved after an error = %v, want that error", err)
-	}
+	_, err = resolved("", boom)
+	assert.Same(t, boom, err, "resolved after an error should return that error")
 }

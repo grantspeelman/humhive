@@ -15,11 +15,12 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/qrcode"
-	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
@@ -35,17 +36,9 @@ func startStore(t *testing.T) string {
 // joined yet when domain is "".
 func startStoreOn(t *testing.T, domain string) string {
 	t.Helper()
-	db, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
-		fake.NewTailnet(domain))
+	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), fake.NewTailnet(domain))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	url := "http://" + ln.Addr().String()
 	srv := httptest.NewUnstartedServer(web.Loopback(web.NewHandler(service)))
 	srv.Listener.Close()
@@ -70,9 +63,7 @@ func startMCP(t *testing.T, args []string, vars map[string]string) (*mcp.ClientS
 	}()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "claude-code"}, nil).Connect(t.Context(),
 		&mcp.IOTransport{Reader: fromServer, Writer: toServer}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return cs, code, &stderr
 }
 
@@ -81,9 +72,7 @@ func startMCP(t *testing.T, args []string, vars map[string]string) (*mcp.ClientS
 func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
 	t.Helper()
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
+	require.NoError(t, err, name)
 	var text []string
 	for _, c := range res.Content {
 		text = append(text, c.(*mcp.TextContent).Text)
@@ -94,9 +83,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 func writeHTML(t *testing.T, html string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "app.html")
-	if err := os.WriteFile(path, []byte(html), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte(html), 0o600))
 	return path
 }
 
@@ -104,32 +91,28 @@ func TestMCPDeploysAndListsAppsOverStdio(t *testing.T) {
 	store := startStore(t)
 	cs, code, stderr := startMCP(t, []string{"--store", store}, nil)
 
-	if got := cs.InitializeResult().Instructions; !strings.Contains(got, "deploy_app") {
-		t.Errorf("instructions = %q, want how to deploy", got)
-	}
+	assert.Contains(t, cs.InitializeResult().Instructions, "deploy_app", "the instructions should say how to deploy")
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")})
 	link := "https://" + fake.TailnetDomain + "/apps/todo-list/"
-	if isErr || !strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `) || !strings.Contains(text, link) {
-		t.Errorf("deploy_app = %q (error %v), want the app's slug, name and link", text, isErr)
-	}
+	assert.False(t, isErr, "deploy_app = %q, want no tool error", text)
+	assert.True(t, strings.HasPrefix(text, `Deployed "Todo list" (slug todo-list). `),
+		"deploy_app = %q, want it to start with the app's slug and name", text)
+	assert.Contains(t, text, link)
 	text, isErr = callTool(t, cs, "list_apps", nil)
-	if isErr || !strings.Contains(text, `- "Todo list" (slug todo-list): `+link) {
-		t.Errorf("list_apps = %q (error %v), want the app", text, isErr)
-	}
+	assert.False(t, isErr, "list_apps = %q, want no tool error", text)
+	assert.Contains(t, text, `- "Todo list" (slug todo-list): `+link)
 	text, isErr = callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<h1>No title</h1>")})
-	if !isErr || !strings.Contains(text, "the HTML has no <title>: add one") {
-		t.Errorf("deploy_app without a <title> = %q (error %v), want a tool error asking for one", text, isErr)
-	}
+	assert.True(t, isErr, "deploy_app without a <title> = %q, want a tool error", text)
+	assert.Contains(t, text, "the HTML has no <title>: add one")
 
 	// The assistant quitting closes stdin, which ends humhive mcp.
 	cs.Close()
 	select {
 	case c := <-code:
-		if c != 0 || stderr.Len() != 0 {
-			t.Errorf("humhive mcp exited %d, stderr %q; want 0 and nothing", c, stderr)
-		}
+		assert.Equal(t, 0, c, "humhive mcp's exit code")
+		assert.Empty(t, stderr.String(), "humhive mcp's stderr")
 	case <-time.After(10 * time.Second):
-		t.Fatal("humhive mcp didn't stop when stdin closed")
+		require.FailNow(t, "humhive mcp didn't stop when stdin closed")
 	}
 }
 
@@ -142,9 +125,9 @@ func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
 
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title>")})
 	want := "\"Log in to Tailscale\" link at the top of the store page, " + store + " ("
-	if isErr || !strings.Contains(text, "it has no link yet") || !strings.Contains(text, want) {
-		t.Errorf("deploy_app = %q (error %v), want no link and %q", text, isErr, want)
-	}
+	assert.False(t, isErr, "deploy_app = %q, want no tool error", text)
+	assert.Contains(t, text, "it has no link yet")
+	assert.Contains(t, text, want)
 }
 
 // The S4 done check: deploy_app's reply has the app's ts.net link and a QR
@@ -156,43 +139,31 @@ func TestMCPRepliesWithTheTailnetLinkAndAQRCode(t *testing.T) {
 
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "deploy_app",
 		Arguments: map[string]any{"path": writeHTML(t, "<title>Todo list</title><p>hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	link := "https://humhive.tail-test.ts.net/apps/todo-list/"
 	code, err := qrcode.Terminal(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.IsError || len(res.Content) != 2 {
-		t.Fatalf("deploy_app = %+v, want a note for the assistant and a message for the user", res.Content)
-	}
-	if note := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(note, "your answer must include the message for the user below exactly as it is") {
-		t.Errorf("deploy_app's note = %q, want it to tell the assistant to pass the message on as it is", note)
-	}
+	require.NoError(t, err)
+	require.False(t, res.IsError, "deploy_app = %+v, want no tool error", res.Content)
+	require.Len(t, res.Content, 2, "want a note for the assistant and a message for the user")
+	assert.Contains(t, res.Content[0].(*mcp.TextContent).Text, "your answer must include the message for the user below exactly as it is",
+		"deploy_app's note should tell the assistant to pass the message on as it is")
 	msg := res.Content[1].(*mcp.TextContent).Text
-	if !strings.HasPrefix(msg, `**Todo list** is on Humhive. Open it on your laptop or phone: `+link+"\n") || strings.Contains(msg, "localhost") {
-		t.Errorf("deploy_app's message for the user = %q, want it to start with the ts.net link only", msg)
-	}
-	if !strings.Contains(msg, "\n```\n"+code+"```\n") {
-		t.Errorf("deploy_app's message for the user =\n%s\nwant the link's QR code in a code block:\n%s", msg, code)
-	}
-	if !strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n") {
-		t.Errorf("deploy_app's message for the user = %q, want it to end with the store page", msg)
-	}
+	assert.True(t, strings.HasPrefix(msg, `**Todo list** is on Humhive. Open it on your laptop or phone: `+link+"\n"),
+		"deploy_app's message for the user = %q, want it to start with the ts.net link", msg)
+	assert.NotContains(t, msg, "localhost", "deploy_app's message for the user should give the ts.net link only")
+	assert.Contains(t, msg, "\n```\n"+code+"```\n", "want the link's QR code in a code block")
+	assert.True(t, strings.HasSuffix(msg, "The store page lists every app with a QR code to scan: https://humhive.tail-test.ts.net/\n"),
+		"deploy_app's message for the user = %q, want it to end with the store page", msg)
 	for _, host := range []string{"humhive.tail-test.ts.net", "humhive.tail-test.ts.net:443"} {
 		req, _ := http.NewRequest(http.MethodGet, store+"/apps/todo-list/", nil)
 		req.Host = host
 		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "<title>Todo list</title>") {
-			t.Errorf("GET the app with Host %s = %d %q, want the app", host, resp.StatusCode, body)
-		}
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "GET the app with Host %s", host)
+		assert.Contains(t, string(body), "<title>Todo list</title>", "GET the app with Host %s", host)
 	}
 }
 
@@ -200,9 +171,9 @@ func TestMCPFindsTheStoreThroughHUMHIVE_URL(t *testing.T) {
 	cs, _, _ := startMCP(t, nil, map[string]string{"HUMHIVE_URL": startStore(t)})
 	defer cs.Close()
 
-	if text, isErr := callTool(t, cs, "list_apps", nil); isErr || text != "Humhive has no apps yet." {
-		t.Errorf("list_apps = %q (error %v), want the empty store", text, isErr)
-	}
+	text, isErr := callTool(t, cs, "list_apps", nil)
+	assert.False(t, isErr, "list_apps = %q, want no tool error", text)
+	assert.Equal(t, "Humhive has no apps yet.", text)
 }
 
 func TestMCPSaysWhenTheStoreIsntRunning(t *testing.T) {
@@ -214,9 +185,9 @@ func TestMCPSaysWhenTheStoreIsntRunning(t *testing.T) {
 
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>x</title>")})
 
-	if !isErr || !strings.Contains(text, "the Humhive store isn't running at "+url) || !strings.Contains(text, "`humhive serve`") {
-		t.Errorf("deploy_app with no store = %q (error %v), want the not-running error", text, isErr)
-	}
+	assert.True(t, isErr, "deploy_app with no store = %q, want a tool error", text)
+	assert.Contains(t, text, "the Humhive store isn't running at "+url)
+	assert.Contains(t, text, "`humhive serve`")
 }
 
 func TestMCPFlags(t *testing.T) {
@@ -239,9 +210,8 @@ func TestMCPFlags(t *testing.T) {
 
 		code := Run(t.Context(), append([]string{"mcp"}, tt.args...), env(tt.vars), strings.NewReader(""), io.Discard, &stderr)
 
-		if code != tt.code || !strings.Contains(stderr.String(), tt.want) {
-			t.Errorf("mcp %q: exit %d, stderr %q; want exit %d and %q", tt.args, code, &stderr, tt.code, tt.want)
-		}
+		assert.Equal(t, tt.code, code, "mcp %q (env %v) exit code", tt.args, tt.vars)
+		assert.Contains(t, stderr.String(), tt.want, "mcp %q (env %v)", tt.args, tt.vars)
 	}
 }
 
@@ -256,11 +226,9 @@ func TestMCPStopsWhenCancelled(t *testing.T) {
 
 	select {
 	case c := <-code:
-		if c != 0 {
-			t.Errorf("humhive mcp exited %d after cancel, want 0", c)
-		}
+		assert.Equal(t, 0, c, "humhive mcp's exit code after cancel")
 	case <-time.After(10 * time.Second):
-		t.Fatal("humhive mcp didn't stop when cancelled")
+		require.FailNow(t, "humhive mcp didn't stop when cancelled")
 	}
 }
 
@@ -273,7 +241,6 @@ func TestMCPReportsABrokenStdin(t *testing.T) {
 
 	code := Run(t.Context(), []string{"mcp"}, env(nil), failingReader{}, io.Discard, &stderr)
 
-	if code != 1 || !strings.Contains(stderr.String(), "stdin broke") {
-		t.Errorf("humhive mcp on a broken stdin: exit %d, stderr %q; want 1 and the error", code, &stderr)
-	}
+	assert.Equal(t, 1, code, "humhive mcp on a broken stdin's exit code")
+	assert.Contains(t, stderr.String(), "stdin broke")
 }

@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/logtail"
@@ -101,9 +103,7 @@ func (b *syncBuffer) String() string {
 func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: domain},
@@ -114,13 +114,9 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	leaf, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
@@ -196,7 +192,7 @@ func (s *started) wait(t *testing.T) error {
 		s.done <- err
 		return err
 	case <-time.After(30 * time.Second):
-		t.Fatal("Serve didn't return")
+		require.FailNow(t, "Serve didn't return")
 		return nil
 	}
 }
@@ -204,13 +200,7 @@ func (s *started) wait(t *testing.T) error {
 // eventually waits for cond, failing the test with what after 30 s.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	require.Eventually(t, cond, 30*time.Second, 10*time.Millisecond, "timed out waiting for %s", what)
 }
 
 // echoHost answers with the request's Host.
@@ -222,13 +212,20 @@ func TestNewIsTheStoresNode(t *testing.T) {
 	n := New("/state/humhive/tsnet", &out)
 
 	s := n.server
-	if s.Dir != "/state/humhive/tsnet" || s.Hostname != "humhive" || s.Store != nil || s.Ephemeral ||
-		s.ControlURL != "" || s.AuthKey != "" || s.UserLogf == nil || s.Logf != nil {
-		t.Errorf("New's server = %+v, want humhive with its state in the directory and tsnet's logs dropped", s)
-	}
-	if n.certs != nil || n.out != &out || n.Domain() != "" || n.LoginLink() != "" {
-		t.Errorf("New = %+v, want Tailscale's certificates, out and no domain yet", n)
-	}
+	// humhive, with its state in the directory and tsnet's logs dropped.
+	assert.Equal(t, "/state/humhive/tsnet", s.Dir)
+	assert.Equal(t, "humhive", s.Hostname)
+	assert.Nil(t, s.Store)
+	assert.False(t, s.Ephemeral)
+	assert.Empty(t, s.ControlURL)
+	assert.Empty(t, s.AuthKey)
+	assert.NotNil(t, s.UserLogf)
+	assert.Nil(t, s.Logf)
+	// Tailscale's certificates, out and no domain yet.
+	assert.Nil(t, n.certs)
+	assert.Same(t, &out, n.out)
+	assert.Empty(t, n.Domain())
+	assert.Empty(t, n.LoginLink())
 }
 
 // A second node on the tailnet (the phone) opens the store over HTTPS at its
@@ -244,24 +241,17 @@ func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 	// The node has joined by the time it says where the store page is.
 	where := "humhive: on your tailnet; the store page is at https://" + domain + "/\n"
 	eventually(t, "the node to say where it is", func() bool { return strings.HasSuffix(s.out.String(), where) })
-	if node.Domain() != domain {
-		t.Errorf("Domain() = %q once the node said where it is, want %q", node.Domain(), domain)
-	}
+	assert.Equal(t, domain, node.Domain(), "Domain() once the node said where it is")
 	joining := "humhive: joining your tailnet as " + Hostname + " (Tailscale state in " + node.server.Dir + ")\n"
-	if out := s.out.String(); out != joining+where {
-		t.Errorf("the node said %q, want that it's joining, then where it is", out)
-	}
+	assert.Equal(t, joining+where, s.out.String())
 	// The certificate is fetched as soon as the node serves.
 	eventually(t, "the certificate to be fetched", func() bool { return len(certs.fetched()) > 0 })
-	if asked := certs.fetched(); asked[0] != domain {
-		t.Errorf("certificate fetched for %q, want %q", asked[0], domain)
-	}
+	assert.Equal(t, domain, certs.fetched()[0], "the domain the certificate was fetched for")
 
 	phone := testServer(t, url, "phone")
 	defer phone.Close()
-	if _, err := phone.Up(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err := phone.Up(t.Context())
+	require.NoError(t, err)
 	ip4, _ := node.server.TailscaleIPs()
 	// There's no MagicDNS resolver in tests: dial the node's address, and
 	// name it in SNI and Host.
@@ -282,17 +272,11 @@ func TestServesOverHTTPSOnTheTailnet(t *testing.T) {
 		body, _ = io.ReadAll(resp.Body)
 		return true
 	})
-	if string(body) != "host "+domain {
-		t.Errorf("the page = %q, want it served with Host %s", body, domain)
-	}
+	assert.Equal(t, "host "+domain, string(body))
 
 	s.cancel()
-	if err := s.wait(t); !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v after cancel, want context.Canceled", err)
-	}
-	if got := node.Domain(); got != "" {
-		t.Errorf("Domain() after Serve = %q, want none", got)
-	}
+	assert.ErrorIs(t, s.wait(t), context.Canceled, "Serve after cancel")
+	assert.Empty(t, node.Domain(), "Domain() after Serve")
 }
 
 // On a tailnet that needs a login, the owner gets the link, once.
@@ -313,27 +297,19 @@ func TestShowsTheLoginLink(t *testing.T) {
 		}
 		return m != nil
 	})
-	if node.Domain() != "" {
-		t.Errorf("Domain() before the login = %q, want none", node.Domain())
-	}
+	assert.Empty(t, node.Domain(), "Domain() before the login")
 	// The link is printed after it's set, so it's there by now.
-	if got := node.LoginLink(); got != link {
-		t.Errorf("LoginLink() before the login = %q, want %q", got, link)
-	}
-	if !control.CompleteAuth(link) {
-		t.Fatalf("the test control server doesn't know the link %s", link)
-	}
+	assert.Equal(t, link, node.LoginLink(), "LoginLink() before the login")
+	require.True(t, control.CompleteAuth(link), "the test control server doesn't know the link %s", link)
 	where := "humhive: on your tailnet; the store page is at https://" + domain + "/\n"
 	eventually(t, "the node to say where it is", func() bool { return strings.HasSuffix(s.out.String(), where) })
 
 	out := s.out.String()
-	if strings.Count(out, "log in to Tailscale") != 1 || !strings.HasPrefix(out, "humhive: joining your tailnet as ") {
-		t.Errorf("the node said %q, want that it's joining, the login link once, then where it is", out)
-	}
+	assert.Equal(t, 1, strings.Count(out, "log in to Tailscale"), "times the node gave the login link in %q", out)
+	assert.True(t, strings.HasPrefix(out, "humhive: joining your tailnet as "), "the node said %q, want that it's joining first", out)
 	// Joined, so there's no login to wait for.
-	if got := node.LoginLink(); got != "" || node.Domain() != domain {
-		t.Errorf("after the login: LoginLink() = %q, Domain() = %q; want no link, and joined", got, node.Domain())
-	}
+	assert.Empty(t, node.LoginLink(), "LoginLink() after the login")
+	assert.Equal(t, domain, node.Domain(), "Domain() after the login")
 }
 
 // Stopping while waiting for the owner's login clears the login link.
@@ -346,12 +322,8 @@ func TestStoppingBeforeTheLoginClearsTheLink(t *testing.T) {
 
 	s.cancel()
 
-	if err := s.wait(t); !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v after cancel, want context.Canceled", err)
-	}
-	if got := node.LoginLink(); got != "" {
-		t.Errorf("LoginLink() after Serve = %q, want none", got)
-	}
+	assert.ErrorIs(t, s.wait(t), context.Canceled, "Serve after cancel")
+	assert.Empty(t, node.LoginLink(), "LoginLink() after Serve")
 }
 
 func TestTailnetWithoutHTTPSCertificates(t *testing.T) {
@@ -363,27 +335,21 @@ func TestTailnetWithoutHTTPSCertificates(t *testing.T) {
 	s := start(t, node, echoHost)
 
 	err := s.wait(t)
-	if !errors.Is(err, ErrNoCertificates) || !strings.Contains(err.Error(), "turn on MagicDNS and HTTPS certificates in the Tailscale admin console") {
-		t.Errorf("Serve = %v, want ErrNoCertificates", err)
-	}
-	if node.Domain() != "" {
-		t.Errorf("Domain() = %q, want none", node.Domain())
-	}
+	assert.ErrorIs(t, err, ErrNoCertificates)
+	assert.ErrorContains(t, err, "turn on MagicDNS and HTTPS certificates in the Tailscale admin console")
+	assert.Empty(t, node.Domain())
 }
 
 func TestServeFailsWhenTailscaleCantStart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a-file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	// Tailscale's state directory is a file.
 	node := New(file, io.Discard)
 
 	err := node.Serve(t.Context(), echoHost, nil)
 
-	if err == nil || !strings.HasPrefix(err.Error(), "start Tailscale: ") {
-		t.Errorf("Serve = %v, want the start error", err)
-	}
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "start Tailscale: "), "Serve = %v, want the start error", err)
 }
 
 func TestServeFailsWhenItCantJoin(t *testing.T) {
@@ -394,9 +360,8 @@ func TestServeFailsWhenItCantJoin(t *testing.T) {
 
 	err := node.Serve(ctx, echoHost, nil)
 
-	if err == nil || !strings.HasPrefix(err.Error(), "join the tailnet: ") {
-		t.Errorf("Serve = %v, want the join error", err)
-	}
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "join the tailnet: "), "Serve = %v, want the join error", err)
 }
 
 func TestServeFailsWhenItCantListen(t *testing.T) {
@@ -404,17 +369,15 @@ func TestServeFailsWhenItCantListen(t *testing.T) {
 	server := testServer(t, url, Hostname)
 	// Something else on the node has port 443.
 	taken, err := server.Listen("tcp", ":443")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer taken.Close()
 	node := &Node{server: server}
 
 	s := start(t, node, echoHost)
 
-	if err := s.wait(t); err == nil || !strings.HasPrefix(err.Error(), "listen on the tailnet: ") {
-		t.Errorf("Serve = %v, want the listen error", err)
-	}
+	err = s.wait(t)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "listen on the tailnet: "), "Serve = %v, want the listen error", err)
 }
 
 func TestServeStopsWhenItsListenerCloses(t *testing.T) {
@@ -431,9 +394,9 @@ func TestServeStopsWhenItsListenerCloses(t *testing.T) {
 	// Closing the node closes its listeners.
 	node.server.Close()
 
-	if err := s.wait(t); err == nil || !strings.HasPrefix(err.Error(), "serve on the tailnet: ") {
-		t.Errorf("Serve = %v, want the serve error", err)
-	}
+	err := s.wait(t)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "serve on the tailnet: "), "Serve = %v, want the serve error", err)
 }
 
 func TestSaysWhenTheCertificateCantBeFetched(t *testing.T) {
@@ -464,13 +427,11 @@ func TestStoppingEndsACertificateFetch(t *testing.T) {
 	s.cancel()
 	stopped := time.Now()
 	err := s.wait(t)
+	took := time.Since(stopped)
 
-	if !errors.Is(err, context.Canceled) || time.Since(stopped) > 10*time.Second {
-		t.Errorf("Serve = %v %v after cancel, want context.Canceled promptly", err, time.Since(stopped))
-	}
-	if out := s.out.String(); strings.Contains(out, "couldn't get") {
-		t.Errorf("the node said %q, want nothing of the certificate", out)
-	}
+	assert.ErrorIs(t, err, context.Canceled, "Serve after cancel")
+	assert.LessOrEqual(t, took, 10*time.Second, "time Serve took to return after cancel")
+	assert.NotContains(t, s.out.String(), "couldn't get", "the node told of the certificate")
 }
 
 // The log uploader tsnet starts outside tests uploads nothing once New has
@@ -505,11 +466,7 @@ func TestNewTurnsOffTheLogUpload(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if got != 0 {
-		t.Errorf("the log server got %d uploads, want none", got)
-	}
+	assert.Zero(t, got, "uploads the log server got")
 	// No-logs-no-support would stop the node on a tailnet with flow logs.
-	if envknob.NoLogsNoSupport() {
-		t.Error("TS_NO_LOGS_NO_SUPPORT is set, want it left alone")
-	}
+	assert.False(t, envknob.NoLogsNoSupport(), "TS_NO_LOGS_NO_SUPPORT is set, want it left alone")
 }

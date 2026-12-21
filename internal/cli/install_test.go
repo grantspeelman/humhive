@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
@@ -39,9 +41,8 @@ func TestInstallFlags(t *testing.T) {
 
 		code := Run(t.Context(), append([]string{"install"}, tt.args...), env(nil), nil, io.Discard, &stderr)
 
-		if code != tt.code || !strings.Contains(stderr.String(), tt.want) {
-			t.Errorf("install %q: exit %d, stderr %q; want exit %d and %q", tt.args, code, &stderr, tt.code, tt.want)
-		}
+		assert.Equal(t, tt.code, code, "install %q exit code", tt.args)
+		assert.Contains(t, stderr.String(), tt.want, "install %q", tt.args)
 	}
 }
 
@@ -56,15 +57,12 @@ func TestInstallInstalls(t *testing.T) {
 	code := Run(t.Context(), []string{"install"}, env(map[string]string{"HOME": home}), nil, &stdout, &stderr)
 
 	bin := filepath.Join(home, ".local", "bin", "humhive")
-	if code != 0 || !strings.Contains(stdout.String(), "Humhive is installed") {
-		t.Fatalf("install: exit %d, stdout %q, stderr %q; want 0 and the next steps", code, &stdout, &stderr)
-	}
-	if data, err := os.ReadFile(bin); string(data) != "humhive" {
-		t.Errorf("%s = %q (%v), want the running binary", bin, data, err)
-	}
-	if got := commands.Ran(); !slices.Contains(got, "/usr/bin/claude mcp add --scope user humhive -- "+bin+" mcp") {
-		t.Errorf("ran %q, want the MCP server added", got)
-	}
+	require.Equal(t, 0, code, "install's exit code; stderr %q", &stderr)
+	require.Contains(t, stdout.String(), "Humhive is installed")
+	data, err := os.ReadFile(bin)
+	assert.NoError(t, err)
+	assert.Equal(t, "humhive", string(data), "%s should be the running binary", bin)
+	assert.Contains(t, commands.Ran(), "/usr/bin/claude mcp add --scope user humhive -- "+bin+" mcp")
 }
 
 func TestInstallFailureExits1(t *testing.T) {
@@ -74,26 +72,21 @@ func TestInstallFailureExits1(t *testing.T) {
 
 	code := Run(t.Context(), []string{"install"}, env(nil), nil, io.Discard, &stderr)
 
-	if code != 1 || !strings.HasPrefix(stderr.String(), "humhive install: can't find your home directory") {
-		t.Errorf("install without HOME: exit %d, stderr %q; want 1 and the error", code, &stderr)
-	}
+	assert.Equal(t, 1, code, "install without HOME's exit code")
+	assert.True(t, strings.HasPrefix(stderr.String(), "humhive install: can't find your home directory"),
+		"install without HOME: stderr %q, want it to start with the error", &stderr)
 }
 
 func TestInstallUsesTheRealProgramsAndBinary(t *testing.T) {
-	if _, ok := realInstallCommands.(install.ExecCommands); !ok {
-		t.Errorf("installCommands = %#v, want install.ExecCommands", realInstallCommands)
-	}
+	assert.IsType(t, install.ExecCommands{}, realInstallCommands)
 	got, err := installExecutable()
-	if want, _ := install.RunningBinary(); err != nil || got != want {
-		t.Errorf("installExecutable() = %q, %v; want the running binary %q", got, err, want)
-	}
-	if got, want := realInstallUID(), os.Geteuid(); got != want {
-		t.Errorf("installUID() = %d, want the effective user ID %d", got, want)
-	}
+	want, _ := install.RunningBinary()
+	assert.NoError(t, err)
+	assert.Equal(t, want, got, "installExecutable() should be the running binary")
+	assert.Equal(t, os.Geteuid(), realInstallUID(), "installUID() should be the effective user ID")
 	start := time.Now()
-	if realInstallSleep(10 * time.Millisecond); time.Since(start) < 10*time.Millisecond {
-		t.Error("installSleep didn't pause, want time.Sleep")
-	}
+	realInstallSleep(10 * time.Millisecond)
+	assert.GreaterOrEqual(t, time.Since(start), 10*time.Millisecond, "installSleep should pause, as time.Sleep does")
 }
 
 func TestInstallRefusesRoot(t *testing.T) {
@@ -105,7 +98,6 @@ func TestInstallRefusesRoot(t *testing.T) {
 
 	code := Run(t.Context(), []string{"install"}, env(map[string]string{"HOME": t.TempDir()}), nil, io.Discard, &stderr)
 
-	if code != 1 || !strings.Contains(stderr.String(), "humhive install: run humhive install as yourself, not with sudo") {
-		t.Errorf("install as root: exit %d, stderr %q; want 1 and the refusal", code, &stderr)
-	}
+	assert.Equal(t, 1, code, "install as root's exit code")
+	assert.Contains(t, stderr.String(), "humhive install: run humhive install as yourself, not with sudo")
 }

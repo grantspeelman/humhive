@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -55,9 +56,7 @@ func TestFeatures(t *testing.T) {
 			Tags: "~@pending",
 		},
 	}
-	if suite.Run() != 0 {
-		t.Fatal("the feature scenarios failed")
-	}
+	require.Zero(t, suite.Run(), "the feature scenarios failed")
 }
 
 // app is an app as the API lists it.
