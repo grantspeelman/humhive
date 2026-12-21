@@ -31,6 +31,10 @@ export function loopback(): string {
   return url;
 }
 
+// Escapes every RegExp metacharacter in s, backslash included, so s matches
+// only itself inside a RegExp.
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // The address where the family member, Sam, opens the app whose link is
 // link. Each app is at the root of a port of its own, and the link the store
 // gives is the owner's address of it; the local tailnet opens a second
@@ -42,7 +46,7 @@ export function loopback(): string {
 export async function samsAddress(link: string): Promise<string> {
   const home = process.env.HUMHIVE_E2E_HOME;
   if (!home) throw new Error('HUMHIVE_E2E_HOME is not set: run these tests with `rake e2e`');
-  const owner = link.replace(/\/$/, '').replace(/[.]/g, '\\.');
+  const owner = escapeRegExp(link.replace(/\/$/, ''));
   const line = new RegExp(`app port \\d+ is at ${owner}/, and a family member, Sam, has it at (https://127\\.0\\.0\\.1:\\d+/)`, 'g');
   let found = '';
   await expect
