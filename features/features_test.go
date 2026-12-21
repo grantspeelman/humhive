@@ -655,19 +655,32 @@ func (s *store) onLaptop(step func() error) error {
 	return step()
 }
 
+// beforeJoin is what an app's address says while the store hasn't joined
+// the tailnet yet.
+const beforeJoin = "this app opens at its own address on your tailnet, once the store has joined it. Log in to Tailscale from the store page here first."
+
+// pageStatus is the status a page answer that says a message comes with:
+// 503 Service Unavailable before the store has joined the tailnet, else 403
+// Forbidden, a page the store refused.
+var pageStatus = map[string]int{beforeJoin: http.StatusServiceUnavailable}
+
 // told checks that the store answered the last try with the one error
 // message: from the API, exactly that message; on a page it didn't show, an
-// answer that says it.
+// answer with the message's status (pageStatus) that says it.
 func (s *store) told(message string) error {
 	var answer apiErrors
 	if errors.As(s.err, &answer) && len(answer) == 1 && answer[0] == message {
 		return nil
 	}
+	want, ok := pageStatus[message]
+	if !ok {
+		want = http.StatusForbidden
+	}
 	var page pageError
-	if errors.As(s.err, &page) && strings.Contains(page.text, message) {
+	if errors.As(s.err, &page) && page.code == want && strings.Contains(page.text, message) {
 		return nil
 	}
-	return fmt.Errorf("the store said %v, want %q", s.err, message)
+	return fmt.Errorf("the store said %v, want %d %q", s.err, want, message)
 }
 
 // pageError is a page the store refused to show, with what it said.
