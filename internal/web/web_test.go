@@ -398,7 +398,7 @@ func TestOldLinksBeforeJoiningSayWhereTheAppWillBe(t *testing.T) {
 	w := serve(Loopback(NewHandler(service)), r)
 
 	want := "humhive: this app opens at its own address on your tailnet, once the store has joined it. " +
-		"Log in to Tailscale from the store page first.\n"
+		"Log in to Tailscale from the store page here first.\n"
 	if w.Code != http.StatusServiceUnavailable || w.Body.String() != want {
 		t.Errorf("GET /apps/todo/ before joining = %d %q, want 503 %q", w.Code, w.Body, want)
 	}

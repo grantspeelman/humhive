@@ -781,8 +781,8 @@ func TestDeployIsRefusedOnceEveryPortIsGiven(t *testing.T) {
 	if !errors.Is(err, core.ErrNoPortsLeft) {
 		t.Errorf("Deploy() error = %v, want ErrNoPortsLeft", err)
 	}
-	want := "the store has given out every app address it has (ports 8400 to 8999), " +
-		"and an app's address is never given out twice, so it can't add a new app; you can still update an app it has"
+	want := "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, " +
+		"so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app"
 	if got := core.ErrNoPortsLeft.Error(); got != want {
 		t.Errorf("ErrNoPortsLeft = %q, want %q", got, want)
 	}

@@ -370,8 +370,9 @@ type Mutation {
   message: "no app with that slug; omit slug to create one". Once the store
   has given out every app address it has, adding a new app is an error with
   the message: "the store has given out every app address it has (ports 8400
-  to 8999), and an app's address is never given out twice, so it can't add a
-  new app; you can still update an app it has". Updates still work.
+  to 8999) and never gives one out twice, so it can't add a new app, even
+  after removing one; replace an app you no longer need instead, by updating
+  it with the new app". Updates still work.
 
   A new app belongs to whoever adds it (on the store's laptop, the admin). Only
   an app's owner or the admin can update it; anyone else gets an error with the

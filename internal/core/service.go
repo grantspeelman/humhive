@@ -53,8 +53,9 @@ func (s *Service) Deploy(ctx context.Context, doc []byte) (App, error) {
 }
 
 // Update replaces the HTML of the app with the slug, which keeps its slug,
-// its port and so its link, its owner and its place in the list (D12). Only the app's owner
-// or the admin may update it (the family plan's D5); anyone else gets
+// its port and so its link, its owner and its place in the list (D12). Only
+// the app's owner or the admin may update it (the family plan's D5); anyone
+// else gets
 // ErrNotYours, and a caller the store can't tell ErrUnidentified. Its name
 // becomes the new HTML's <title> (ErrNoTitle without one), and the version
 // it replaces is kept for a later restore (D30). An unknown slug is

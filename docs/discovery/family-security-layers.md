@@ -7,7 +7,7 @@ The source is the agreed plan, [Family use: the security layers first](../../pla
 - **Customer:** the owner, running Humhive on their laptop.
 - **End user:** the owner (admin) and the family members invited to the owner's tailnet.
 - **Goal and metric:** a family member, signed in as themselves on their phone, opens a Family app and gets "not shared with you" on a Just me app, and the end-to-end tests show a hostile app can't read another app's data, call the store's API or reach the internet.
-- **Today's workflow:** the skeleton treats every caller as the owner, serves every app on one origin and sets no CSP.
+- **Today's workflow:** before this plan, the skeleton treated every caller as the owner, served every app on one origin and set no CSP; S5 gives each app its own port, and the CSP is still to come.
 - **Systems:** Tailscale (tsnet, WhoIs), SQLite, the GraphQL API, the store page.
 - **Constraints:** no Tailscale API credentials on the laptop unless Spike S4 needs one; the 100% coverage bar; every protection on by default.
 - **Human handoff:** none; the owner is the admin.
@@ -23,7 +23,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 | [`features/who_is_calling.feature`](../../features/who_is_calling.feature) | S1, plus one S2 and one S3 scenario (a caller the store can't identify changing or opening an app) | 8 (6 for S1, two of them outlines with two examples each; an S2 outline; 1 for S3) |
 | [`features/app_owners.feature`](../../features/app_owners.feature) | S2, plus one S1 scenario (apps added before owners) | 8 (7 for S2, 1 for S1) |
 | [`features/sharing.feature`](../../features/sharing.feature) | S3 | 9 |
-| [`features/apps.feature`](../../features/apps.feature) (the five `@s5` scenarios) | S5 | 5 |
+| [`features/apps.feature`](../../features/apps.feature) (the nine `@s5` scenarios) | S5 | 9 |
 | [`features/letting_someone_in.feature`](../../features/letting_someone_in.feature) | S8 | 8 |
 
 ## Assumptions
@@ -32,7 +32,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 2. The wordings "not shared with you" and "the store can't tell who you are" are proposals: S3 and S1 settle the final wording with the store page and the MCP reply, which is why the scenarios that use the last are `@assumed` (check with: owner). S3's page says "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family." and names no one. The owner confirmed "that app isn't yours; only its owner or the admin can change it" on 19 Dec 2026 (see Answered questions).
 3. The admin can open and list every app, Just me ones included (the plan's S3 rule): confirmed by the owner on 19 Dec 2026 (see Answered questions).
 4. S6 (CSP) and S7 (cookies) get no godog scenarios: they are response headers and cookie handling, not business behaviour through the GraphQL API, so the plan proves them with unit and Playwright tests (check with: owner).
-5. The S5 scenarios leave the address shape open until Spike S4 decides: they can't name the address yet, and when S5 is built the two existing scenarios in `apps.feature` that use `/apps/<slug>/` addresses change too (check with: owner).
+5. The S5 scenarios leave the address shape open until Spike S4 decides: they can't name the address yet, and when S5 is built the two existing scenarios in `apps.feature` that use `/apps/<slug>/` addresses change too (check with: owner). Decided: each app is on its own port of the store's address ([ADR 0028](../adr/0028-each-app-is-served-on-its-future-frame-port.md)), and S5 built the scenarios with ports.
 6. `@pending` scenarios are skipped by godog (`Tags: "~@pending"`): a slice removes the tag from its scenarios when it builds them, so nothing pending runs until then (check with: owner).
 7. A tailnet caller WhoIs can't name (a failed lookup, or a tagged device with no login) is refused: the store fails closed rather than treating them as anyone, so they can't update or remove an app either (`who_is_calling.feature`, added in S2 review), nor open one, even a Family app (added in S3 review) (check with: owner).
 8. The feature files go over the guide of about five scenarios a file because each one covers a whole slice; splitting them would scatter a slice across files (check with: owner).
@@ -42,7 +42,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 12. Step (b), showing the family member what they'll see while signing up, is page content with no business behaviour, so it gets a Playwright test in S8, not a godog scenario (check with: owner).
 13. Until someone joins, the walkthrough says the store is waiting for them, with a way to start over for a lost or expired link (unused invite links expire after 30 days): inferred, so that scenario is `@assumed` (check with: owner).
 14. The store can't know whom the owner expects, so it always names exactly who joined, with Tailscale's link to remove them if it wasn't who the owner expected (say, a leaked link was used by someone else): inferred, so that scenario is `@assumed` (check with: owner).
-15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999), and an app's address is never given out twice, so it can't add a new app; you can still update an app it has": S5 chose the wording, so that scenario in `apps.feature` is `@assumed` (check with: owner).
+15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app": S5 chose the wording, so that scenario in `apps.feature` is `@assumed` (check with: owner).
 
 ## Answered questions
 
@@ -88,3 +88,4 @@ The owner decided these in a discussion about making it easier to let family in 
 - 20 Dec 2026: the owner's answers on letting family in recorded (a standard tailnet with the default policy, invites kept, one click, a guided walkthrough, the store page once); `letting_someone_in.feature` written for S8 with eight scenarios, and assumptions 9–14 added.
 - 20 Dec 2026: S3 built the eight `sharing.feature` scenarios unchanged, and its "not shared with you" page wording is in assumption 2. S3 review added a scenario for an owner with no display name (shown by their login) and an `@assumed` one for a caller the store can't identify opening an app (assumption 7).
 - 21 Dec 2026: S5 built the `@s5` scenarios in `apps.feature` with ports as the addresses (assumption 5), and the two existing scenarios there moved to them; S5 added an `@assumed` scenario for a full port range, whose wording is assumption 15.
+- 21 Dec 2026: S5 review added four scenarios for old `/apps/<slug>/` links: to an app not shared with me, to an app the store doesn't have, before the store has joined the tailnet, and on the store's laptop; and reworded assumption 15 with a next step.

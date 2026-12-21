@@ -93,8 +93,10 @@ func appRoutes(service *core.Service, port int) http.Handler {
 
 // notJoinedHelp is the answer to an old app link before the store has
 // joined the tailnet, when the app has no address to send the caller on to.
+// Until then only the loopback listener answers, so the store page is at
+// this same address.
 const notJoinedHelp = "humhive: this app opens at its own address on your tailnet, once the store has joined it. " +
-	"Log in to Tailscale from the store page first."
+	"Log in to Tailscale from the store page here first."
 
 // redirectOldLink sends an old app link, /apps/<slug> or /apps/<slug>/<rest>,
 // on to the app's own address, with the rest of the path and the query: 302

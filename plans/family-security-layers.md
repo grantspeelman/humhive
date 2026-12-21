@@ -22,7 +22,7 @@ As of 16 Dec 2026.
   - Build: `rake build`. Tooling specs: `rake test`.
   - CI: `.github/workflows/ci.yml`, whose `ci` job is the single required check.
 - **Relevant areas today:**
-  - `internal/tailnet`: the tsnet adapter, one node, apps at `https://humhive.<tailnet>.ts.net/apps/<slug>/`.
+  - `internal/tailnet`: the tsnet adapter, one node, apps at `https://humhive.<tailnet>.ts.net/apps/<slug>/` (the layout before S5; S5 moves each app to its own port, `https://humhive.<tailnet>.ts.net:<port>/`).
   - `internal/web`: serves apps, manifests, icons and the store page; the `Host` check and the `X-Humhive` header guard on `/graphql`.
   - `internal/core` and `internal/sqlite`: apps, versions, deploy, update, remove; no owner or sharing yet.
   - `internal/fake`: the fake tailnet (`fake.LocalTailnet` for e2e) and other fakes.

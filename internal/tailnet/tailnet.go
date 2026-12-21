@@ -14,10 +14,10 @@
 // connection's tailnet address (ADR 0024): the login signed in on the
 // device it came from, on 443 and the app ports alike. A request WhoIs
 // can't tell (it fails, or the device is tagged and belongs to no login)
-// gets no caller, and the store turns it away. The Host header plays no part, so a peer naming localhost is still
-// only who WhoIs says. Each time the node comes up, Serve reports the login
-// it joined as (none once it's tagged), so the store records its admin at
-// the first join (D9).
+// gets no caller, and the store turns it away. The Host header plays no
+// part, so a peer naming localhost is still only who WhoIs says. Each time
+// the node comes up, Serve reports the login it joined as (none once it's
+// tagged), so the store records its admin at the first join (D9).
 //
 // Tailscale's log upload to log.tailscale.com is turned off (ADR 0019):
 // Humhive is a private home for the owner's apps.

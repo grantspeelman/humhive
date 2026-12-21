@@ -81,8 +81,8 @@ type Tailnet interface {
 	LoginLink() string
 	// AppHost returns the host and port an app on the port opens at, like
 	// humhive.tail1234.ts.net:8400, or "" until the store has joined the
-	// tailnet. The fake for end-to-end tests maps the port to one of its
-	// own.
+	// tailnet. An adapter may give another host and port than the stored
+	// one.
 	AppHost(port int) string
 	// ServeApp opens a listener for the app on the port, if it has none,
 	// where the node serves that app to the tailnet. Until the node serves,

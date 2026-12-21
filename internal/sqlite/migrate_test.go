@@ -288,3 +288,15 @@ func TestPortsAreUnique(t *testing.T) {
 		t.Error("Add() with a port another app has: no error")
 	}
 }
+
+// The migration's first port, written into 00004_app_ports.sql, is
+// core.AppPorts.First, so the two can't drift apart.
+func TestMigratedPortsStartAtTheAppRange(t *testing.T) {
+	store := opened(t, oldDatabase(t, beforeOwners))
+
+	app, err := store.Get(t.Context(), "todo")
+
+	if err != nil || app.Port != core.AppPorts.First {
+		t.Errorf("Get() = %+v, %v; want port %d, core.AppPorts.First", app, err, core.AppPorts.First)
+	}
+}

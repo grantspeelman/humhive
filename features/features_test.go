@@ -15,10 +15,12 @@
 // decides on the real node (ADR 0028): the store's on the default port, and
 // on an app's port that app's handler (web.NewAppHandler), but only while
 // the fake tailnet serves the port; otherwise nothing is listening there.
-// Apps are never on the loopback listener, so on the store's laptop an
-// app's address is opened over the tailnet, from the laptop's own address,
-// where its Tailscale is signed in as whoever joined the store: Gman, the
-// admin, until a step says otherwise.
+// An address naming localhost or 127.0.0.1 is the loopback listener's, the
+// store's, and reached only on the store's laptop. Any other address is on
+// the tailnet: apps are never on the loopback listener, so on the store's
+// laptop an address by the store's tailnet name is opened over the tailnet,
+// from the laptop's own address, where its Tailscale is signed in as
+// whoever joined the store: Gman, the admin, until a step says otherwise.
 package features
 
 import (
@@ -223,7 +225,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^opening "([^"]*)" at its own address shows "([^"]*)"$`, s.opensAtItsAddress)
 	sc.Then(`^I'm sent on to "([^"]*)" at its own address$`, s.sentOn)
 	sc.When(`^I try to manage the store from "([^"]*)"'s own address$`, s.tryToManageFrom)
-	sc.Then(`^the store isn't found there$`, s.storeNotFound)
+	sc.Then(`^the store isn't found there$`, s.notFound)
 	sc.When(`^I try to remove the app with the slug "([^"]*)"$`, s.tryToRemoveApp)
 	sc.Given(`^"([^"]*)" has added an app titled "([^"]*)"$`, s.addedBy)
 	sc.Then(`^"([^"]*)" is unchanged$`, s.isUnchanged)
@@ -237,6 +239,11 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^"([^"]*)" can be added to the Home Screen as "([^"]*)"$`, s.addsToHomeScreen)
 	sc.Then(`^"([^"]*)" has a (\d+) and a (\d+) pixel icon$`, s.hasIcons)
 	sc.When(`^I open "([^"]*)"$`, s.openAppOrAddress)
+	sc.When(`^I open "([^"]*)" on the store's laptop$`, func(address string) error {
+		return s.onLaptop(func() error { return s.openAddress(address) })
+	})
+	sc.Then(`^I'm not sent on to "([^"]*)"$`, s.notSentOn)
+	sc.Then(`^nothing is found there$`, s.notFound)
 	sc.Then(`^I see "([^"]*)"$`, s.see)
 	sc.Then(`^I can open "([^"]*)"$`, s.canOpen)
 	sc.Then(`^"([^"]*)" can open "([^"]*)"$`, func(name, title string) error {
@@ -468,6 +475,15 @@ func (s *store) sentOn(title string) error {
 	return s.opens(link, title)
 }
 
+// notSentOn checks that the address I last opened didn't send me on to the
+// app titled title, nor anywhere else.
+func (s *store) notSentOn(title string) error {
+	if s.opened == nil || s.opened.Code == http.StatusFound || s.opened.Header().Get("Location") != "" {
+		return fmt.Errorf("I was answered %v, want not sent on to %q", s.opened, title)
+	}
+	return nil
+}
+
 // hasAddressApart checks that the app titled title has an address of its
 // own: another origin than the store's and the other app's.
 func (s *store) hasAddressApart(title, other string) error {
@@ -514,7 +530,7 @@ func (s *store) tryToManageFrom(title string) error {
 	if err != nil {
 		return err
 	}
-	h, app, err := s.listener(u)
+	h, err := s.listener(u)
 	if err != nil {
 		return err
 	}
@@ -522,15 +538,14 @@ func (s *store) tryToManageFrom(title string) error {
 	r.Host = u.Host
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set(web.Header, "1")
-	s.opened = s.send(r, h, app)
+	s.opened = s.send(r, h, true)
 	return nil
 }
 
-// storeNotFound checks that the last try at managing the store found
-// nothing there.
-func (s *store) storeNotFound() error {
+// notFound checks that what I last opened or tried found nothing there.
+func (s *store) notFound() error {
 	if s.opened == nil || s.opened.Code != http.StatusNotFound {
-		return fmt.Errorf("the store answered %v, want 404 Not Found", s.opened)
+		return fmt.Errorf("I was answered %v, want 404 Not Found", s.opened)
 	}
 	return nil
 }
@@ -641,15 +656,15 @@ func (s *store) onLaptop(step func() error) error {
 }
 
 // told checks that the store answered the last try with the one error
-// message: from the API, exactly that message; on a page it refused, a page
-// that says it.
+// message: from the API, exactly that message; on a page it didn't show, an
+// answer that says it.
 func (s *store) told(message string) error {
 	var answer apiErrors
 	if errors.As(s.err, &answer) && len(answer) == 1 && answer[0] == message {
 		return nil
 	}
 	var page pageError
-	if errors.As(s.err, &page) && page.code == http.StatusForbidden && strings.Contains(page.text, message) {
+	if errors.As(s.err, &page) && strings.Contains(page.text, message) {
 		return nil
 	}
 	return fmt.Errorf("the store said %v, want %q", s.err, message)
@@ -786,36 +801,48 @@ func (s *store) hasAddress(name, address string) error {
 // errNothingListening is opening an address on a port nothing listens on.
 var errNothingListening = errors.New("nothing is listening there")
 
-// listener returns the handler of the listener at the address's port, as
-// the node routes by listener: the store's on the default port (or 443),
-// or the app's on its port while the tailnet serves it, and whether it's an
-// app's. Anything else is errNothingListening.
-func (s *store) listener(u *url.URL) (http.Handler, bool, error) {
+// listener returns the handler of the tailnet node's listener at the
+// address's port, as the node routes by listener: the store's on the
+// default port (or 443), or the app's on its port while the tailnet serves
+// it. Anything else is errNothingListening.
+func (s *store) listener(u *url.URL) (http.Handler, error) {
 	port := u.Port()
 	if port == "" || port == "443" {
-		return s.handler, false, nil
+		return s.handler, nil
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || !s.tailnet.Serves(n) {
-		return nil, false, fmt.Errorf("opening %s: %w", u, errNothingListening)
+		return nil, fmt.Errorf("opening %s: %w", u, errNothingListening)
 	}
-	return web.NewAppHandler(s.service, n), true, nil
+	return web.NewAppHandler(s.service, n), nil
 }
 
-// open opens an address on the store, as a browser does, at the listener
-// its port names.
+// onLoopback reports whether the address names the store's laptop itself,
+// which only the loopback listener answers.
+func onLoopback(u *url.URL) bool {
+	return u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+}
+
+// open opens an address on the store, as a browser does: on the loopback
+// listener when it names the store's laptop itself, else on the tailnet, at
+// the listener its port names.
 func (s *store) open(address string) (*httptest.ResponseRecorder, error) {
 	u, err := url.Parse(address)
 	if err != nil {
 		return nil, err
 	}
-	h, app, err := s.listener(u)
+	r := httptest.NewRequest(http.MethodGet, u.RequestURI(), nil)
+	r.Host = u.Host
+	if onLoopback(u) {
+		w := httptest.NewRecorder()
+		web.Loopback(s.handler).ServeHTTP(w, r)
+		return w, nil
+	}
+	h, err := s.listener(u)
 	if err != nil {
 		return nil, err
 	}
-	r := httptest.NewRequest(http.MethodGet, u.RequestURI(), nil)
-	r.Host = u.Host
-	return s.send(r, h, app), nil
+	return s.send(r, h, true), nil
 }
 
 func (s *store) opens(address, title string) error {
@@ -970,12 +997,12 @@ func (s *store) hasIcons(name string, small, large int) error {
 // send sends r to h, a listener's handler, the way I reach it: on the
 // tailnet from my device's address, where the fake tailnet's WhoIs says who
 // I am; or, when I'm on the store's laptop, on the loopback listener
-// (web.Loopback, as humhive serve wires it), but for an app's listener (app
-// set), which is only on the tailnet, so the laptop reaches it from its own
-// tailnet address.
-func (s *store) send(r *http.Request, h http.Handler, app bool) *httptest.ResponseRecorder {
+// (web.Loopback, as humhive serve wires it), but for a listener only on the
+// tailnet (tailnetOnly set), which the laptop reaches from its own tailnet
+// address.
+func (s *store) send(r *http.Request, h http.Handler, tailnetOnly bool) *httptest.ResponseRecorder {
 	from := s.from
-	if from == "" && app {
+	if from == "" && tailnetOnly {
 		from = laptopAddress
 	}
 	if from != "" {
