@@ -62,6 +62,10 @@ type LocalTailnet struct {
 	// apps are the app ports asked for, each with its listeners once open
 	// (nil until then).
 	apps map[int]*appListeners
+	// stopped holds the owner's address of each app port StopApp closed,
+	// which AppHost still gives, as the real node gives a removed app's
+	// address: the store answers a removal with the app as it was.
+	stopped map[int]string
 	// appHandler is the handler of the app on a port, while Serve serves;
 	// nil otherwise, when ServeApp only records the port.
 	appHandler func(port int) http.Handler
@@ -94,7 +98,7 @@ var FamilyMember = core.Person{Login: "sam@example.com", Name: "Sam"}
 // the owner where it serves on out, as the real one does. getenv reads the
 // environment, for LoginEnv.
 func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
-	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1", apps: map[int]*appListeners{}}
+	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1", apps: map[int]*appListeners{}, stopped: map[int]string{}}
 	t.AddPeer("127.0.0.1", Owner)
 	return t
 }
@@ -162,14 +166,15 @@ func (t *LocalTailnet) serveApps(apps func(port int) http.Handler) {
 }
 
 // AppHost returns the owner's address of the app port, 127.0.0.1:<its
-// port>, once it's open, or "" until then.
+// port>, once it's open, or the address it had if StopApp closed it, or ""
+// otherwise.
 func (t *LocalTailnet) AppHost(port int) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if l := t.apps[port]; l != nil {
 		return strings.TrimPrefix(l.owner.URL, "https://")
 	}
-	return ""
+	return t.stopped[port]
 }
 
 // ServeApp opens the app port, while Serve serves, unless it's open already;
@@ -185,11 +190,13 @@ func (t *LocalTailnet) ServeApp(port int) {
 	t.apps[port] = nil
 }
 
-// StopApp closes the app port, if it's open, and forgets it.
+// StopApp closes the app port, if it's open, and forgets it but for the
+// address it had.
 func (t *LocalTailnet) StopApp(port int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if l := t.apps[port]; l != nil {
+		t.stopped[port] = strings.TrimPrefix(l.owner.URL, "https://")
 		l.close()
 	}
 	delete(t.apps, port)

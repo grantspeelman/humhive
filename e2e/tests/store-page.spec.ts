@@ -55,7 +55,11 @@ test('an app goes through the whole loop: deployed, listed, opened, updated and 
 
   // Deployed through GraphQL, as `humhive mcp` does.
   const todo = await deploy(request, `<!doctype html><title>Todo before ${browser}</title><h1>Before</h1>`);
-  expect(todo.link).toBe(`${origin}/apps/${todo.slug}/`);
+  // It's at the root of a port of its own, an origin apart from the store
+  // page's.
+  expect(todo.link).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/$/);
+  const appOrigin = new URL(todo.link).origin;
+  expect(appOrigin).not.toBe(origin);
 
   // The store page lists both apps, and shows who you're signed in as: at
   // the e2e build's local tailnet's address everyone is its owner, Gman.
@@ -87,20 +91,20 @@ test('an app goes through the whole loop: deployed, listed, opened, updated and 
   await after.close();
 
   // A removed app leaves the list after a reload, and its link stops
-  // opening.
+  // opening: its port is closed.
   expect(await remove(request, todo.slug)).toEqual(updated);
 
   await page.reload();
   await expect(page.getByRole('link', { name: `Open ${kept.name}`, exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('link', { name: `Open ${updated.name}`, exact: true })).toHaveCount(0);
-  const gone = await request.get(todo.link);
-  expect(gone.status()).toBe(404);
+  await expect(request.get(todo.link)).rejects.toThrow();
 
-  // Through all of that, nothing went to another host: not CanvasKit from
-  // Google's CDN, not fonts from fonts.gstatic.com.
+  // Through all of that, nothing went to another host than the store and
+  // the app: not CanvasKit from Google's CDN, not fonts from
+  // fonts.gstatic.com.
   const elsewhere = requests.filter((url) => {
     const { protocol } = new URL(url);
-    return protocol !== 'data:' && protocol !== 'blob:' && new URL(url).origin !== origin;
+    return protocol !== 'data:' && protocol !== 'blob:' && ![origin, appOrigin].includes(new URL(url).origin);
   });
   expect(elsewhere).toEqual([]);
   // The one CanvasKit the store ships, the full one, which the iPhone's

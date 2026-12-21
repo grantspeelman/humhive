@@ -303,7 +303,7 @@ func getApp(t *testing.T, address string) string {
 }
 
 // Each app port asked for gets a loopback port for the owner and one for
-// the family member, opened once it serves, closed when stopped.
+// the family member, opened once it serves, closed when stopped (keeping the address it had).
 func TestLocalTailnetServesEachAppPortForTheOwnerAndTheFamily(t *testing.T) {
 	var out syncBuffer
 	node := NewLocalTailnet(&out, noEnv)
@@ -337,9 +337,10 @@ func TestLocalTailnetServesEachAppPortForTheOwnerAndTheFamily(t *testing.T) {
 		t.Errorf("app port 8401 was opened %d times, want once", n)
 	}
 
+	// A stopped port keeps the address it had, for the removed app's link.
 	node.StopApp(8400)
-	if got := node.AppHost(8400); got != "" {
-		t.Errorf("AppHost(8400) once stopped = %q, want none", got)
+	if got := node.AppHost(8400); got != owner {
+		t.Errorf("AppHost(8400) once stopped = %q, want the address it had, %s", got, owner)
 	}
 	for _, address := range []string{owner, family} {
 		if got := getApp(t, address); !strings.HasPrefix(got, "error: ") {

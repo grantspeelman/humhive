@@ -74,6 +74,27 @@ func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	}
 }
 
+// The store page is at the root of the store's name on the tailnet, which
+// the store gives once it has joined.
+func TestDomainAgainstTheRealStore(t *testing.T) {
+	if domain, err := realStore(t).Domain(t.Context()); err != nil || domain != fake.TailnetDomain {
+		t.Errorf("Domain = %q, %v; want %q", domain, err, fake.TailnetDomain)
+	}
+	if domain, err := realStoreOn(t, fake.NewTailnet("")).Domain(t.Context()); err != nil || domain != "" {
+		t.Errorf("Domain before joining = %q, %v; want none", domain, err)
+	}
+}
+
+func TestDomainPassesOnErrors(t *testing.T) {
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"boom"}]}`))
+	})
+
+	if domain, err := c.Domain(t.Context()); err == nil || domain != "" || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("Domain = %q, %v; want the store's error", domain, err)
+	}
+}
+
 func TestUpdateAndRemoveAgainstTheRealStore(t *testing.T) {
 	c := realStore(t)
 	if _, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), ""); err != nil {

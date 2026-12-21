@@ -71,6 +71,17 @@ func TestStoreAPIHasNoLinksBeforeJoiningTheTailnet(t *testing.T) {
 	if err != nil || app != want || len(apps) != 1 || apps[0] != want {
 		t.Errorf("Deploy = %+v, %v; Apps = %+v; want %+v without a link", app, err, apps, want)
 	}
+	if domain, err := store.Domain(t.Context()); err != nil || domain != "" {
+		t.Errorf("Domain = %q, %v; want none", domain, err)
+	}
+}
+
+func TestStoreAPIDomain(t *testing.T) {
+	var store fake.StoreAPI
+
+	if domain, err := store.Domain(t.Context()); err != nil || domain != fake.TailnetDomain {
+		t.Errorf("Domain = %q, %v; want %q", domain, err, fake.TailnetDomain)
+	}
 }
 
 func TestStoreAPIFailsWithErr(t *testing.T) {
@@ -85,6 +96,9 @@ func TestStoreAPIFailsWithErr(t *testing.T) {
 	}
 	if _, err := store.Remove(t.Context(), "app-1"); err != boom {
 		t.Errorf("Remove = %v, want Err", err)
+	}
+	if _, err := store.Domain(t.Context()); err != boom {
+		t.Errorf("Domain = %v, want Err", err)
 	}
 	if len(store.Deployed) != 0 {
 		t.Errorf("Deployed = %q, want nothing", store.Deployed)

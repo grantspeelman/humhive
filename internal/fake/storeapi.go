@@ -118,6 +118,20 @@ func (s *StoreAPI) Remove(_ context.Context, slug string) (mcpserver.App, error)
 	return s.linked(stored), nil
 }
 
+// Domain returns the store's name on the tailnet, TailnetDomain, or ""
+// while it hasn't joined, or returns Err.
+func (s *StoreAPI) Domain(context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return "", s.Err
+	}
+	if s.NotJoined {
+		return "", nil
+	}
+	return TailnetDomain, nil
+}
+
 // Versions returns every HTML file deployed as the app with the slug,
 // oldest first (the last is the one it has now), or nil for an unknown
 // slug.

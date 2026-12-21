@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
-import { deploy, emptyStore, familyStorePage, storePage } from './store';
+import { deploy, emptyStore, familyStorePage, samsAddress, storePage } from './store';
 
 // Two people on one store (the family plan's S3): the owner, Gman, the
 // admin, on the local tailnet's address, and a family member, Sam, on its
@@ -24,9 +24,9 @@ test('a Just me app is closed to the family until its owner shares it', async ({
   test.setTimeout(120_000);
   const name = `Chores ${testInfo.project.name}`;
   const chores = await deploy(request, `<!doctype html><title>${name}</title><h1>Chores</h1>`);
-  // Sam opens the app at its path on Sam's own address: the link the store
+  // Sam opens the app at Sam's own address of its port: the link the store
   // gives leads to Gman's.
-  const forSam = new URL(`/apps/${chores.slug}/`, familyStorePage()).href;
+  const forSam = await samsAddress(chores.link);
 
   const sam = await samsPage(browser, testInfo);
 

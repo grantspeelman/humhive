@@ -45,10 +45,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Todo'), findsOneWidget);
-    expect(
-      find.text('https://humhive.tail-test.ts.net/apps/todo/'),
-      findsOneWidget,
-    );
+    expect(find.text('https://humhive.tail-test.ts.net:8400/'), findsOneWidget);
     expect(find.bySemanticsLabel('Open Todo'), findsOneWidget);
     expect(find.bySemanticsLabel('QR code for Todo'), findsOneWidget);
     expect(find.text('Budget'), findsOneWidget);
@@ -59,8 +56,8 @@ void main() {
     // qr_flutter keeps the encoded data private, so the page keys each QR
     // code by the data it encodes.
     expect(tester.widgetList(find.byType(QrImageView)).map((qr) => qr.key), [
-      const ValueKey('https://humhive.tail-test.ts.net/apps/todo/'),
-      const ValueKey('https://humhive.tail-test.ts.net/apps/budget/'),
+      const ValueKey('https://humhive.tail-test.ts.net:8400/'),
+      const ValueKey('https://humhive.tail-test.ts.net:8401/'),
     ]);
   });
 
@@ -76,7 +73,7 @@ void main() {
     );
     expect(
       link.getSemanticsData().linkUrl,
-      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+      Uri.parse('https://humhive.tail-test.ts.net:8400/'),
     );
   });
 
@@ -89,7 +86,7 @@ void main() {
     // so the browser opens the app in a new tab and leaves the store's tab
     // where it is.
     final link = tester.widget<Link>(find.byType(Link));
-    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'));
+    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net:8400/'));
     expect(link.target, LinkTarget.blank);
   });
 
@@ -101,7 +98,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(launched(), ['https://humhive.tail-test.ts.net/apps/todo/']);
+    expect(launched(), ['https://humhive.tail-test.ts.net:8400/']);
   });
 
   testWidgets('opens an app link through its semantics action', (tester) async {
@@ -112,7 +109,7 @@ void main() {
     tester.semantics.tap(find.semantics.byLabel('Open Todo'));
     await tester.pumpAndSettle();
 
-    expect(launched(), ['https://humhive.tail-test.ts.net/apps/todo/']);
+    expect(launched(), ['https://humhive.tail-test.ts.net:8400/']);
   });
 
   testWidgets('shows a malformed link as plain text, with its QR code', (
@@ -174,20 +171,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chores'), findsOneWidget);
-    expect(
-      find.text('https://humhive.tail-test.ts.net/apps/todo/'),
-      findsOneWidget,
-    );
+    expect(find.text('https://humhive.tail-test.ts.net:8400/'), findsOneWidget);
     // The renamed app's link goes to the same address, in a new tab.
     final link = tester.widget<Link>(find.byType(Link));
-    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'));
+    expect(link.uri, Uri.parse('https://humhive.tail-test.ts.net:8400/'));
     expect(link.target, LinkTarget.blank);
     expect(
       tester
           .getSemantics(find.bySemanticsLabel('Open Chores'))
           .getSemanticsData()
           .linkUrl,
-      Uri.parse('https://humhive.tail-test.ts.net/apps/todo/'),
+      Uri.parse('https://humhive.tail-test.ts.net:8400/'),
     );
     expect(find.text('Todo'), findsNothing);
     expect(find.bySemanticsLabel('Open Todo'), findsNothing);

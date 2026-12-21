@@ -60,7 +60,7 @@ void main() {
             '__typename': 'App',
             'slug': 'todo',
             'name': 'Todo',
-            'link': 'https://humhive.tail-test.ts.net/apps/todo/',
+            'link': 'https://humhive.tail-test.ts.net:8400/',
             'owner': {
               '__typename': 'Person',
               'login': 'sam@example.com',
@@ -72,7 +72,7 @@ void main() {
             '__typename': 'App',
             'slug': 'budget',
             'name': 'Budget',
-            'link': 'https://humhive.tail-test.ts.net/apps/budget/',
+            'link': 'https://humhive.tail-test.ts.net:8401/',
             'owner': null,
             'sharing': 'FAMILY',
           },
@@ -93,7 +93,7 @@ void main() {
     expect(store.me.admin, isFalse);
     expect(apps.map((a) => a.slug), ['todo', 'budget']);
     expect(apps.first.name, 'Todo');
-    expect(apps.first.link, 'https://humhive.tail-test.ts.net/apps/todo/');
+    expect(apps.first.link, 'https://humhive.tail-test.ts.net:8400/');
     expect(apps.first.owner?.name, 'Sam');
     expect(apps.first.sharing, Enum$Sharing.JUST_ME);
     expect(apps.last.owner, isNull);

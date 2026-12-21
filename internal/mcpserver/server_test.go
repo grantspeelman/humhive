@@ -527,3 +527,30 @@ func TestServeStopsWhenCancelled(t *testing.T) {
 		t.Fatal("Serve didn't stop when cancelled")
 	}
 }
+
+// noDomain is the fake store, but it can't say its name on the tailnet.
+type noDomain struct{ *fake.StoreAPI }
+
+func (noDomain) Domain(context.Context) (string, error) { return "", errors.New("the store stopped") }
+
+// The store page's address comes from the store's API, not from an app's
+// link. A deploy, list or removal that worked still replies when the store
+// can't give that address, without it.
+func TestRepliesLeaveOutAStorePageTheStoreCantGive(t *testing.T) {
+	cs := connect(t, noDomain{&fake.StoreAPI{}})
+
+	_, deployed := call(t, cs, "deploy_app", map[string]any{"path": writeFile(t, "<title>Todo</title>")})
+	listRes, listed := call(t, cs, "list_apps", nil)
+	removeRes, removed := call(t, cs, "remove_app", map[string]any{"slug": "app-1"})
+
+	if !strings.Contains(deployed, "https://humhive.tail-test.ts.net:8400/") || strings.Contains(deployed, "store page") {
+		t.Errorf("deploy_app = %q, want the link and no store page", deployed)
+	}
+	if want := "Humhive has 1 app(s), oldest first:\n" +
+		`- "App 1" (slug app-1): https://humhive.tail-test.ts.net:8400/`; listRes.IsError || listed != want {
+		t.Errorf("list_apps = %q (error %v), want %q", listed, listRes.IsError, want)
+	}
+	if want := `Removed "App 1" (slug app-1). It's gone from Humhive and its link no longer opens.`; removeRes.IsError || removed != want {
+		t.Errorf("remove_app = %q (error %v), want %q", removed, removeRes.IsError, want)
+	}
+}

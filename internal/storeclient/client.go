@@ -46,6 +46,7 @@ const (
 	deployMutation = `mutation($file: Upload!, $slug: String) { deployApp(file: $file, slug: $slug) { slug name link } }`
 	appsQuery      = `{ apps { slug name link } }`
 	removeMutation = `mutation($slug: String!) { removeApp(slug: $slug) { slug name link } }`
+	domainQuery    = `{ tailnet { domain } }`
 )
 
 // Client talks to the store at one URL.
@@ -134,6 +135,20 @@ func (c *Client) Apps(ctx context.Context) ([]mcpserver.App, error) {
 	}
 	err := c.do(ctx, "application/json", strings.NewReader(encode(request{Query: appsQuery})), &data)
 	return data.Apps, err
+}
+
+// Domain returns the store's name on the tailnet, like
+// humhive.tail1234.ts.net, or "" until the store has joined it (the API's
+// null).
+func (c *Client) Domain(ctx context.Context) (string, error) {
+	var data struct {
+		Tailnet struct {
+			// A null domain leaves it "".
+			Domain string `json:"domain"`
+		} `json:"tailnet"`
+	}
+	err := c.do(ctx, "application/json", strings.NewReader(encode(request{Query: domainQuery})), &data)
+	return data.Tailnet.Domain, err
 }
 
 // do sends one GraphQL request and decodes the answer's data into data.

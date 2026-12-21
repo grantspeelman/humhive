@@ -10,9 +10,14 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
+/// The port each test app's link has: every app is at the root of a port
+/// of its own on the store's name.
+const _ports = {'todo': 8400, 'budget': 8401, 'chores': 8402, 'bad': 8403};
+
 /// An app as the `apps` query returns it: Gman's by default, and Just me
-/// unless [sharing] says otherwise. `copyWith(link: ...)` gives it another
-/// link, or none.
+/// unless [sharing] says otherwise, at the root of its own port, like
+/// https://humhive.tail-test.ts.net:8400/. `copyWith(link: ...)` gives it
+/// another link, or none.
 Query$Apps$apps app(
   String slug,
   String name, {
@@ -21,7 +26,7 @@ Query$Apps$apps app(
 }) => Query$Apps$apps(
   slug: slug,
   name: name,
-  link: 'https://humhive.tail-test.ts.net/apps/$slug/',
+  link: 'https://humhive.tail-test.ts.net:${_ports[slug]}/',
   owner: owner ?? ownedBy('Gman'),
   sharing: sharing,
 );
