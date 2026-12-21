@@ -100,14 +100,18 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	if !regexp.MustCompile(`^127\.0\.0\.1:\d+$`).MatchString(domain) {
 		t.Fatalf("Domain() = %q, want 127.0.0.1:<port>", domain)
 	}
-	want := "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale\n" +
-		"humhive: on the local test tailnet; the store page is at https://" + domain + "/\n"
-	for out.String() != want && time.Now().Before(deadline) {
+	// Then the family member's address, on a port of its own.
+	lines := regexp.MustCompile(`^humhive: joining a local test tailnet on 127\.0\.0\.1 \(the e2e build\), not Tailscale\n` +
+		`humhive: on the local test tailnet; the store page is at https://` + regexp.QuoteMeta(domain) + `/\n` +
+		`humhive: on the local test tailnet; a family member, Sam, has the store page at https://(127\.0\.0\.1:\d+)/\n$`)
+	for !lines.MatchString(out.String()) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if out.String() != want {
-		t.Errorf("output = %q, want %q", out.String(), want)
+	m := lines.FindStringSubmatch(out.String())
+	if m == nil || m[1] == domain {
+		t.Fatalf("output = %q, want where the store page is for the owner and, on another port, for Sam", out.String())
 	}
+	family := m[1]
 
 	// A client that doesn't trust the certificate makes a handshake error,
 	// which isn't logged.
@@ -116,17 +120,36 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	}
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
-	res, err := client.Get("https://" + domain + "/")
-	if err != nil {
-		t.Fatal(err)
+	get := func(address, host string) string {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+address+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Host = host
+		res, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		return string(body)
 	}
-	body, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	// Every caller on its address is Owner, the login it joined as, and on
+	// the family member's, Sam, whatever Host either names.
+	if got := get(domain, domain); got != "hello from "+domain+" to gman@example.com <nil>" {
+		t.Errorf("GET / = %q, want the handler's reply to Owner", got)
+	}
+	if got := get(family, family); got != "hello from "+family+" to sam@example.com <nil>" {
+		t.Errorf("GET / on the family member's address = %q, want the handler's reply to Sam", got)
+	}
+	if got := get(family, domain); got != "hello from "+domain+" to sam@example.com <nil>" {
+		t.Errorf("GET / on the family member's address, naming the owner's = %q, want the handler's reply to Sam", got)
+	}
+	if got := get(domain, family); got != "hello from "+family+" to gman@example.com <nil>" {
+		t.Errorf("GET / naming the family member's address = %q, want the handler's reply to Owner", got)
+	}
 	client.CloseIdleConnections()
-	// Every caller on it is Owner, the login it joined as.
-	if string(body) != "hello from "+domain+" to gman@example.com <nil>" {
-		t.Errorf("GET / = %q, want the handler's reply to Owner", body)
-	}
 	if owner, _ := joinedAs.Load("owner"); owner != Owner || node.Owner() != Owner {
 		t.Errorf("joined as %+v, Owner() = %+v; want %+v", owner, node.Owner(), Owner)
 	}
@@ -198,7 +221,9 @@ func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 		t.Errorf("LoginLink() after joining = %q, want none", got)
 	}
 	where := "humhive: on the local test tailnet; the store page is at https://" + node.Domain() + "/\n"
-	waitFor(t, "where the store page is", func() bool { return out.String() == want+where })
+	waitFor(t, "where the store page is", func() bool {
+		return strings.HasPrefix(out.String(), want+where) && strings.Contains(out.String(), "a family member, Sam, has the store page")
+	})
 	// The login page stays up, and a second visit is harmless.
 	res, err = http.Get(link)
 	if err != nil {

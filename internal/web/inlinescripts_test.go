@@ -233,7 +233,7 @@ func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Deploy(%s): %v", sample, err)
 		}
-		page, err := service.Page(t.Context(), app.Slug)
+		page, err := service.Page(onLaptop(t), app.Slug)
 		if err != nil {
 			t.Fatal(err)
 		}

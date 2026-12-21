@@ -38,10 +38,11 @@ type DirectiveRoot struct {
 
 type ComplexityRoot struct {
 	App struct {
-		Link  func(childComplexity int) int
-		Name  func(childComplexity int) int
-		Owner func(childComplexity int) int
-		Slug  func(childComplexity int) int
+		Link    func(childComplexity int) int
+		Name    func(childComplexity int) int
+		Owner   func(childComplexity int) int
+		Sharing func(childComplexity int) int
+		Slug    func(childComplexity int) int
 	}
 
 	Me struct {
@@ -53,6 +54,7 @@ type ComplexityRoot struct {
 	Mutation struct {
 		DeployApp func(childComplexity int, file graphql.Upload, slug *string) int
 		RemoveApp func(childComplexity int, slug string) int
+		ShareApp  func(childComplexity int, slug string, with core.Sharing) int
 	}
 
 	Person struct {
@@ -86,6 +88,7 @@ type MeResolver interface {
 type MutationResolver interface {
 	DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error)
 	RemoveApp(ctx context.Context, slug string) (*core.App, error)
+	ShareApp(ctx context.Context, slug string, with core.Sharing) (*core.App, error)
 }
 type QueryResolver interface {
 	Me(ctx context.Context) (*core.Me, error)
@@ -129,6 +132,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.App.Owner(childComplexity), true
+	case "App.sharing":
+		if e.ComplexityRoot.App.Sharing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.App.Sharing(childComplexity), true
 	case "App.slug":
 		if e.ComplexityRoot.App.Slug == nil {
 			break
@@ -177,6 +186,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveApp(childComplexity, args["slug"].(string)), true
+	case "Mutation.shareApp":
+		if e.ComplexityRoot.Mutation.ShareApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_shareApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ShareApp(childComplexity, args["slug"].(string), args["with"].(core.Sharing)), true
 
 	case "Person.login":
 		if e.ComplexityRoot.Person.Login == nil {
@@ -324,7 +344,10 @@ scalar Upload
 type Query {
   "Who is calling, and whether they're the store's admin."
   me: Me!
-  "Every app in the store, oldest first."
+  """
+  The apps the caller can open, oldest first: their own, those shared with
+  the family, and, for the admin, every app (Just me ones included).
+  """
   apps: [App!]!
   """
   The store's node on the owner's tailnet: whether it has joined, and the
@@ -364,6 +387,18 @@ type Mutation {
   app stays.
   """
   removeApp(slug: String!): App!
+
+  """
+  Shares the app with the slug with the family (FAMILY: everyone on the
+  owner's tailnet can open it and sees it in apps) or takes it back to
+  JUST_ME (only its owner and the admin can), and returns it. Every new app is
+  JUST_ME until it's shared. A slug no app has is an error with the message:
+  "no app with that slug". Only the app's owner or the admin can change who
+  it's shared with; anyone else gets an error with the message:
+  "that app isn't yours; only its owner or the admin can change it", and the
+  app's sharing stays as it was.
+  """
+  shareApp(slug: String!, with: Sharing!): App!
 }
 
 "An app in the store."
@@ -385,6 +420,20 @@ type App {
   store joins; until then, this is null.
   """
   owner: Person
+  """
+  Who the app is shared with: JUST_ME (every new app) or FAMILY. Its owner
+  and the admin can always open it. Opening an app that isn't shared with you
+  gives a page saying "not shared with you".
+  """
+  sharing: Sharing!
+}
+
+"Who can open an app, besides its owner and the admin."
+enum Sharing {
+  "No one else: only its owner and the admin."
+  JUST_ME
+  "Everyone on the owner's tailnet."
+  FAMILY
 }
 
 "Who is calling the store."
@@ -453,6 +502,8 @@ func (ec *executionContext) childFields_App(ctx context.Context, field graphql.C
 		return ec.fieldContext_App_link(ctx, field)
 	case "owner":
 		return ec.fieldContext_App_owner(ctx, field)
+	case "sharing":
+		return ec.fieldContext_App_sharing(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type App", field.Name)
 }
@@ -638,6 +689,28 @@ func (ec *executionContext) field_Mutation_removeApp_args(ctx context.Context, r
 		return nil, err
 	}
 	args["slug"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_shareApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "slug",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["slug"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "with",
+		func(ctx context.Context, v any) (core.Sharing, error) {
+			return ec.unmarshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["with"] = arg1
 	return args, nil
 }
 
@@ -830,6 +903,29 @@ func (ec *executionContext) fieldContext_App_owner(_ context.Context, field grap
 	return fc, nil
 }
 
+func (ec *executionContext) _App_sharing(ctx context.Context, field graphql.CollectedField, obj *core.App) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_App_sharing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Sharing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v core.Sharing) graphql.Marshaler {
+			return ec.marshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_App_sharing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("App", field, false, false, "Sharing")
+}
+
 func (ec *executionContext) _Me_login(ctx context.Context, field graphql.CollectedField, obj *core.Me) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -981,6 +1077,50 @@ func (ec *executionContext) fieldContext_Mutation_removeApp(ctx context.Context,
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_removeApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_shareApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_shareApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ShareApp(ctx, fc.Args["slug"].(string), fc.Args["with"].(core.Sharing))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.App) graphql.Marshaler {
+			return ec.marshalNApp2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_shareApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_App(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_shareApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -2365,6 +2505,11 @@ func (ec *executionContext) _App(ctx context.Context, sel ast.SelectionSet, obj 
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._App_owner(ctx, field, obj)
 				})
+		case "sharing":
+			out.Values[i] = ec._App_sharing(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -2455,6 +2600,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "removeApp":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_removeApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "shareApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_shareApp(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -3031,6 +3183,32 @@ func (ec *executionContext) marshalNMe2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhive
 	}
 	return ec._Me(ctx, sel, v)
 }
+
+func (ec *executionContext) unmarshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing(ctx context.Context, v any) (core.Sharing, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing(ctx context.Context, sel ast.SelectionSet, v core.Sharing) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "Sharing!")
+	}
+	return res
+}
+
+var (
+	unmarshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing = map[string]core.Sharing{
+		"JUST_ME": core.JustMe,
+		"FAMILY":  core.Family,
+	}
+	marshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing = map[core.Sharing]string{
+		core.JustMe: "JUST_ME",
+		core.Family: "FAMILY",
+	}
+)
 
 func (ec *executionContext) unmarshalNString2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)

@@ -1,5 +1,7 @@
-// Helpers the specs share: the store's address, and deploying and removing
-// apps through its GraphQL API.
+// Helpers the store's end-to-end tests share: the addresses Playwright got
+// from `humhive serve` (see playwright.config.ts), and the GraphQL calls
+// `humhive mcp` makes. Every call here goes to the owner's address, so the
+// store takes it as the owner, Gman, the admin.
 import { expect, type APIRequestContext } from '@playwright/test';
 
 // The store page's address on the local tailnet, like https://127.0.0.1:41234/
@@ -10,21 +12,31 @@ export function storePage(): string {
   return url;
 }
 
+// The store page's address for a family member, Sam, like
+// https://127.0.0.1:41235/: the local tailnet's second address, where every
+// caller is Sam (fake.LocalTailnet).
+export function familyStorePage(): string {
+  const url = process.env.HUMHIVE_FAMILY_STORE;
+  if (!url) throw new Error('HUMHIVE_FAMILY_STORE is not set: did humhive serve start?');
+  return url;
+}
+
 export type App = { slug: string; name: string; link: string };
 
-// Sends a request to the store's GraphQL API with the X-Humhive header, as
-// `humhive mcp` does, and returns its data, failing the test on an error.
-async function graphql(request: APIRequestContext, body: { data: object } | { multipart: Record<string, unknown> }) {
+// Sends a GraphQL request (body, a JSON one or a multipart upload) to the
+// API with the X-Humhive header, as `humhive mcp` does, and returns its
+// data, failing the test on an error.
+async function graphql(request: APIRequestContext, body: NonNullable<Parameters<APIRequestContext['post']>[1]>) {
   const response = await request.post(new URL('/graphql', storePage()).href, { headers: { 'X-Humhive': '1' }, ...body });
   expect(response.ok(), await response.text()).toBeTruthy();
-  const result = await response.json();
-  expect(result.errors).toBeUndefined();
-  return result.data;
+  const reply = await response.json();
+  expect(reply.errors).toBeUndefined();
+  return reply.data;
 }
 
 // Deploys an app through the GraphQL API, as `humhive mcp` does: a
-// multipart upload with the X-Humhive header. Given a slug, it updates that
-// app instead of adding one.
+// multipart upload. Given a slug, it updates that app instead of adding
+// one.
 export async function deploy(request: APIRequestContext, html: string, slug?: string) {
   const data = await graphql(request, {
     multipart: {
@@ -50,8 +62,10 @@ export async function remove(request: APIRequestContext, slug: string) {
   return data.removeApp as App;
 }
 
-// Removes every app in the store, so a test starts with an empty one.
-export async function removeAll(request: APIRequestContext) {
+// Removes every app, so a test starts with an empty store, whichever test
+// or browser ran before it on the same store. The owner is the admin, so
+// sees and may remove every app, Sam's included.
+export async function emptyStore(request: APIRequestContext) {
   const data = await graphql(request, { data: { query: '{ apps { slug } }' } });
   for (const { slug } of data.apps as { slug: string }[]) await remove(request, slug);
 }

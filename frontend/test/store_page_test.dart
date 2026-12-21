@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humhive/graphql/apps.graphql.dart';
+import 'package:humhive/graphql/schema.graphql.dart';
 import 'package:humhive/src/app.dart';
 import 'package:humhive/src/store_page.dart';
 import 'package:material_ui/material_ui.dart';
@@ -117,7 +120,7 @@ void main() {
   ) async {
     await showPage(tester);
     source.calls.single.complete(
-      store([Query$Apps$apps(slug: 'bad', name: 'Bad', link: 'http://[oops/')]),
+      store([app('bad', 'Bad').copyWith(link: 'http://[oops/')]),
     );
     await tester.pumpAndSettle();
 
@@ -138,7 +141,7 @@ void main() {
     await showPage(tester);
     source.calls.single.complete(
       store([
-        Query$Apps$apps(slug: 'todo', name: 'Todo', link: null),
+        app('todo', 'Todo').copyWith(link: null),
       ], on: tailnet(domain: null)),
     );
     await tester.pumpAndSettle();
@@ -213,7 +216,7 @@ void main() {
     expect(find.text('Signed in as Sam'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Signed in as Sam')).dy,
-      lessThan(tester.getTopLeft(find.text('Todo')).dy),
+      lessThan(tester.getTopLeft(find.text('Todo, by Gman')).dy),
     );
   });
 
@@ -252,7 +255,7 @@ void main() {
     final line = tester.widget<Text>(find.text('Signed in as $name'));
     expect(line.maxLines, 2);
     expect(line.overflow, TextOverflow.ellipsis);
-    expect(find.text('Todo'), findsOneWidget);
+    expect(find.text('Todo, by Gman'), findsOneWidget);
   });
 
   testWidgets("doesn't say who is signed in when the apps can't load", (
@@ -297,9 +300,7 @@ void main() {
     testWidgets('shows the login link in a banner at the top', (tester) async {
       await showPage(tester);
       source.calls.single.complete(
-        store([
-          Query$Apps$apps(slug: 'todo', name: 'Todo', link: null),
-        ], on: waitingForLogin),
+        store([app('todo', 'Todo').copyWith(link: null)], on: waitingForLogin),
       );
       await tester.pumpAndSettle();
 
@@ -354,9 +355,7 @@ void main() {
         'then drops the banner and shows the links', (tester) async {
       await showPage(tester);
       source.calls.single.complete(
-        store([
-          Query$Apps$apps(slug: 'todo', name: 'Todo', link: null),
-        ], on: waitingForLogin),
+        store([app('todo', 'Todo').copyWith(link: null)], on: waitingForLogin),
       );
       // The spinner keeps frames coming, so one pump shows the answer.
       await tester.pump();
@@ -371,9 +370,7 @@ void main() {
 
       // Still waiting for the login.
       source.calls.last.complete(
-        store([
-          Query$Apps$apps(slug: 'todo', name: 'Todo', link: null),
-        ], on: waitingForLogin),
+        store([app('todo', 'Todo').copyWith(link: null)], on: waitingForLogin),
       );
       await tester.pumpAndSettle();
       await tester.pump(joinPollInterval);
@@ -492,6 +489,271 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('who owns an app and who it is shared with', () {
+    /// The switch that shares an app with the family.
+    Finder shareSwitch() => find.byType(SwitchListTile);
+
+    /// Whether the switch is on (Family) and can be flipped.
+    (bool, bool) switchState(WidgetTester tester) {
+      final tile = tester.widget<SwitchListTile>(shareSwitch());
+      return (tile.value, tile.onChanged != null);
+    }
+
+    /// Shows the page with [reply], by default Gman looking at his own Todo,
+    /// Just me.
+    Future<void> showStore(WidgetTester tester, [Query$Apps? reply]) async {
+      await showPage(tester);
+      source.calls.single.complete(reply ?? store([app('todo', 'Todo')]));
+      await tester.pumpAndSettle();
+    }
+
+    /// Shows the page with [reply] (as [showStore]) and flips the one
+    /// switch, and returns the share it asked for, still unanswered.
+    Future<(String, Enum$Sharing, Completer<void>)> flip(
+      WidgetTester tester, [
+      Query$Apps? reply,
+    ]) async {
+      await showStore(tester, reply);
+      await tester.tap(shareSwitch());
+      await tester.pump();
+      return source.shares.single;
+    }
+
+    /// Answers the share, then the reload it asks for with [reply].
+    Future<void> shareThenReload(
+      WidgetTester tester,
+      Completer<void> share,
+      Query$Apps reply,
+    ) async {
+      share.complete();
+      await tester.pump();
+      expect(source.calls, hasLength(2));
+      source.calls.last.complete(reply);
+      await tester.pumpAndSettle();
+    }
+
+    /// Fails the share with [error], and returns the snack bar's text.
+    Future<String> failShare(
+      WidgetTester tester,
+      Completer<void> share,
+      Object error,
+    ) async {
+      share.completeError(error);
+      await tester.pumpAndSettle();
+      return tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(SnackBar),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+    }
+
+    testWidgets("shows whose app it is beside someone else's app", (
+      tester,
+    ) async {
+      await showStore(
+        tester,
+        store([
+          app('chores', 'Chores', sharing: Enum$Sharing.FAMILY),
+        ], me: signedIn('Sam')),
+      );
+
+      expect(find.text('Chores, by Gman'), findsOneWidget);
+      // Sam doesn't own it and isn't the admin: no switch.
+      expect(shareSwitch(), findsNothing);
+      expect(find.text('Share with the family'), findsNothing);
+    });
+
+    testWidgets('shows an owner name with markup in it as plain text', (
+      tester,
+    ) async {
+      const name = '<b>Sam</b><script>x</script>';
+      await showStore(
+        tester,
+        store([
+          app(
+            'chores',
+            'Chores',
+            owner: ownedBy(name, login: 'sam@example.com'),
+            sharing: Enum$Sharing.FAMILY,
+          ),
+        ]),
+      );
+
+      expect(find.text('Chores, by $name'), findsOneWidget);
+      expect(find.text('Chores, by Sam'), findsNothing);
+    });
+
+    testWidgets("doesn't say whose your own app is", (tester) async {
+      await showStore(tester);
+
+      expect(find.text('Todo'), findsOneWidget);
+      expect(find.textContaining(', by '), findsNothing);
+    });
+
+    testWidgets('gives the owner a switch, off for a Just me app', (
+      tester,
+    ) async {
+      await showStore(tester);
+
+      expect(switchState(tester), (false, true));
+      expect(find.text('Share with the family'), findsOneWidget);
+      expect(
+        find.text('Just me: only its owner and the admin can open it.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(shareSwitch()),
+        isSemantics(hasToggledState: true, isToggled: false),
+      );
+    });
+
+    testWidgets('shares an app with the family, then shows it shared', (
+      tester,
+    ) async {
+      final (slug, sharing, share) = await flip(tester);
+
+      expect((slug, sharing), ('todo', Enum$Sharing.FAMILY));
+      // It waits for the store, and can't be flipped again meanwhile.
+      expect(switchState(tester), (false, false));
+
+      await shareThenReload(
+        tester,
+        share,
+        store([app('todo', 'Todo', sharing: Enum$Sharing.FAMILY)]),
+      );
+
+      expect(switchState(tester), (true, true));
+      expect(
+        find.text('Family: everyone on the tailnet can open it.'),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('takes a family app back to Just me', (tester) async {
+      final (slug, sharing, share) = await flip(
+        tester,
+        store([app('todo', 'Todo', sharing: Enum$Sharing.FAMILY)]),
+      );
+
+      expect((slug, sharing), ('todo', Enum$Sharing.JUST_ME));
+      await shareThenReload(tester, share, store([app('todo', 'Todo')]));
+      expect(switchState(tester), (false, true));
+    });
+
+    testWidgets("gives the admin a switch on someone else's app", (
+      tester,
+    ) async {
+      await showStore(
+        tester,
+        store([
+          app('budget', 'Budget', owner: ownedBy('Sam')),
+        ], me: signedIn('Gman', admin: true)),
+      );
+
+      expect(find.text('Budget, by Sam'), findsOneWidget);
+      expect(switchState(tester), (false, true));
+    });
+
+    testWidgets('gives the admin on the laptop a switch before the store has '
+        'joined', (tester) async {
+      await showStore(
+        tester,
+        store(
+          [app('todo', 'Todo').copyWith(link: null, owner: null)],
+          on: tailnet(domain: null),
+          me: laptopOwner,
+        ),
+      );
+
+      expect(find.text('Todo'), findsOneWidget);
+      expect(switchState(tester), (false, true));
+    });
+
+    testWidgets("shows the store's refusal as it is, and keeps the app", (
+      tester,
+    ) async {
+      final (_, _, share) = await flip(tester);
+
+      final said = await failShare(
+        tester,
+        share,
+        const StoreRefusal('<b>no</b> that app is not yours'),
+      );
+
+      expect(
+        said,
+        "Couldn't change who Todo is shared with: "
+        '<b>no</b> that app is not yours',
+      );
+      // No reload, and the switch can be tried again.
+      expect(source.calls, hasLength(1));
+      expect(switchState(tester), (false, true));
+    });
+
+    testWidgets("says so when it can't reach the store", (tester) async {
+      final (_, _, share) = await flip(tester);
+
+      final said = await failShare(
+        tester,
+        share,
+        Exception('connection refused'),
+      );
+
+      expect(
+        said,
+        "Couldn't change who Todo is shared with: Is Humhive running?",
+      );
+      expect(switchState(tester), (false, true));
+    });
+
+    testWidgets('ignores an answer that comes after the page is gone', (
+      tester,
+    ) async {
+      final (_, _, share) = await flip(tester);
+
+      await tester.pumpWidget(const SizedBox());
+      share.complete();
+      await tester.pumpAndSettle();
+
+      expect(source.calls, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ignores a reload that ends after the page is gone', (
+      tester,
+    ) async {
+      final (_, _, share) = await flip(tester);
+      share.complete();
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox());
+      source.calls.last.complete(store([app('todo', 'Todo')]));
+      await tester.pumpAndSettle();
+
+      expect(source.calls, hasLength(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a reload after sharing replaces a waiting ask', (
+      tester,
+    ) async {
+      final (_, _, share) = await flip(
+        tester,
+        store([app('todo', 'Todo').copyWith(link: null)], on: waitingForLogin),
+      );
+
+      await shareThenReload(tester, share, store([app('todo', 'Todo')]));
+
+      // Joined by then: the ask that was waiting doesn't come.
+      await tester.pump(joinPollInterval * 10);
+      expect(source.calls, hasLength(2));
     });
   });
 }

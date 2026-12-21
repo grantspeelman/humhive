@@ -18,16 +18,22 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 | `rake e2e` | Builds the page and humhive with `-tags e2e`, then runs the Playwright tests in `e2e/` against it, in Chromium and WebKit (`rake "e2e[chromium]"` for Chromium only) |
 
 - `lib/graphql/schema.graphql` is a symlink to the repository's one
-  `schema.graphql`; the query the page sends is `lib/graphql/apps.graphql`.
-- The page gets who you're signed in as (the `me` query), the apps, and the
-  store's state on the tailnet, through one port, `AppsSource` (the GraphQL
-  client), declared in `lib/src/store_page.dart`, and shows "Signed in as
-  <name>" above the apps. While the store waits for the owner's Tailscale
-  login, a banner gives the login link, and the page asks again every 3
-  seconds until the store has joined (D39). Each app's link is url_launcher's
-  `Link` with `LinkTarget.blank`, so the app opens in a new tab and the
-  store's tab stays put (D34). The widget tests use the fakes in
-  `test/fakes.dart`, including one for url_launcher's platform side.
+  `schema.graphql`; the query the page sends is `lib/graphql/apps.graphql`,
+  and its one mutation is `lib/graphql/share_app.graphql`.
+- The page gets who you're signed in as (the `me` query), the apps you can
+  open and the store's state on the tailnet, and shares an app, through one
+  port, `AppsSource` (the GraphQL client), declared in
+  `lib/src/store_page.dart`, and shows "Signed in as <name>" above the apps.
+  Someone else's app shows whose it is ("Chores, by Gman"), as plain text.
+  Each app you own, or every app if you're the admin, has a switch that
+  shares it with the family or takes it back to Just me; a refusal from the
+  store shows in a snack bar, worded as the store worded it. While the store
+  waits for the owner's Tailscale login, a banner gives the login link, and
+  the page asks again every 3 seconds until the store has joined (D39). Each
+  app's link is url_launcher's `Link` with `LinkTarget.blank`, so the app
+  opens in a new tab and the store's tab stays put (D34). The widget tests
+  use the fakes in `test/fakes.dart`, including one for url_launcher's
+  platform side.
 - `web/flutter_bootstrap.js` loads the page without a service worker, tells
   every browser to use the full CanvasKit (the only one the store ships), and
   points Flutter's fallback fonts at the store instead of

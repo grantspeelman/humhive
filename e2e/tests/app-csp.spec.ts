@@ -21,7 +21,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deploy, removeAll } from './store';
+import { deploy, emptyStore } from './store';
 
 // An outside server, on another port of 127.0.0.1 and so another origin
 // than the store's, that counts what reaches it. It answers everything with
@@ -69,7 +69,7 @@ test.afterAll(async () => {
 
 // Each test starts with an empty store and nothing reached.
 test.beforeEach(async ({ request, context, browserName }) => {
-  await removeAll(request);
+  await emptyStore(request);
   reached.length = 0;
   // Chromium's Local Network Access asks before a page that isn't served
   // from loopback (as one fulfilled by page.route below isn't) reaches a

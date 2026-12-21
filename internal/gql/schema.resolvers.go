@@ -65,6 +65,15 @@ func (r *mutationResolver) RemoveApp(ctx context.Context, slug string) (*core.Ap
 	return &app, nil
 }
 
+// ShareApp is the resolver for the shareApp field.
+func (r *mutationResolver) ShareApp(ctx context.Context, slug string, with core.Sharing) (*core.App, error) {
+	app, err := r.service.Share(ctx, slug, with)
+	if err != nil {
+		return nil, err
+	}
+	return &app, nil
+}
+
 // Me is the resolver for the me field.
 func (r *queryResolver) Me(ctx context.Context) (*core.Me, error) {
 	me, err := r.service.Me(ctx)

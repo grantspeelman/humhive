@@ -1,6 +1,38 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // graphql_codegen writes this from lib/graphql/*.graphql.
 // ignore_for_file: type=lint
+enum Enum$Sharing {
+  JUST_ME,
+  FAMILY,
+  $unknown;
+
+  factory Enum$Sharing.fromJson(String value) => fromJson$Enum$Sharing(value);
+
+  String toJson() => toJson$Enum$Sharing(this);
+}
+
+String toJson$Enum$Sharing(Enum$Sharing e) {
+  switch (e) {
+    case Enum$Sharing.JUST_ME:
+      return r'JUST_ME';
+    case Enum$Sharing.FAMILY:
+      return r'FAMILY';
+    case Enum$Sharing.$unknown:
+      return r'$unknown';
+  }
+}
+
+Enum$Sharing fromJson$Enum$Sharing(String value) {
+  switch (value) {
+    case r'JUST_ME':
+      return Enum$Sharing.JUST_ME;
+    case r'FAMILY':
+      return Enum$Sharing.FAMILY;
+    default:
+      return Enum$Sharing.$unknown;
+  }
+}
+
 enum Enum$__TypeKind {
   SCALAR,
   OBJECT,

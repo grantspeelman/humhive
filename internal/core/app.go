@@ -28,7 +28,27 @@ type App struct {
 	// the store joined the tailnet, have none until the admin is known,
 	// then go to the admin. Updates keep it.
 	Owner Person
+	// Sharing is who else may open the app: no one (JustMe, every new
+	// app's, the family plan's D10) or everyone on the tailnet (Family).
+	// Its owner and the admin may always open it (Me.MayOpen). Updates keep
+	// it.
+	Sharing Sharing
 }
+
+// Sharing is who an app is shared with.
+type Sharing string
+
+// The two ways an app can be shared. The values are what the store keeps.
+const (
+	// JustMe is an app only its owner and the admin may open: every new
+	// app's sharing (the family plan's D10).
+	JustMe Sharing = "just_me"
+	// Family is an app everyone on the owner's tailnet may open.
+	Family Sharing = "family"
+)
+
+// ErrNoSuchSharing is returned for a sharing other than JustMe or Family.
+var ErrNoSuchSharing = errors.New("an app is shared with Just me or Family")
 
 // ErrNoTitle is returned for HTML without a <title>, or with an empty one.
 // Its message is written for the assistant that built the app.
@@ -47,6 +67,11 @@ var ErrNoAppToUpdate = fmt.Errorf("%w; omit slug to create one", ErrNotFound)
 // admin tries to update or remove it (the family plan's D5). Nothing
 // changes. Its wording is the owner's.
 var ErrNotYours = errors.New("that app isn't yours; only its owner or the admin can change it")
+
+// ErrNotShared is returned when someone tries to open an app that isn't
+// shared with them: a Just me app that isn't theirs, for anyone but the
+// admin (the family plan's S3). It names no one, not even the owner.
+var ErrNotShared = errors.New("that app is not shared with you")
 
 // ErrSlugTaken is returned by Store.Add when another app has the slug.
 var ErrSlugTaken = errors.New("slug already taken")

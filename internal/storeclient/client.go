@@ -125,7 +125,9 @@ func (c *Client) checked(app mcpserver.App) (mcpserver.App, error) {
 	return app, nil
 }
 
-// Apps lists every app, oldest first.
+// Apps lists the apps the caller may open, oldest first. The client calls
+// as whoever is on the store's laptop, who is the admin, so that's every
+// app.
 func (c *Client) Apps(ctx context.Context) ([]mcpserver.App, error) {
 	var data struct {
 		Apps []mcpserver.App `json:"apps"`

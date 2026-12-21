@@ -25,7 +25,7 @@ func memory(t *testing.T) *Store {
 }
 
 func todo(id, slug string) core.App {
-	return core.App{ID: id, Slug: slug, Name: "Todo", HTML: []byte("<title>Todo</title>"), CreatedAt: when}
+	return core.App{ID: id, Slug: slug, Name: "Todo", HTML: []byte("<title>Todo</title>"), CreatedAt: when, Sharing: core.JustMe}
 }
 
 func TestAddThenGet(t *testing.T) {
@@ -153,6 +153,9 @@ func TestClosedStoreErrors(t *testing.T) {
 	}
 	if _, err := store.Remove(t.Context(), "todo", admin); err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove() on a closed store: error = %v, want a database error", err)
+	}
+	if _, err := store.Share(t.Context(), "todo", core.Family, admin); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Share() on a closed store: error = %v, want a database error", err)
 	}
 }
 
@@ -446,6 +449,9 @@ func TestReplaceAndRemoveReportAnOwnerTheyCantRead(t *testing.T) {
 	if _, err := store.Remove(t.Context(), "todo", admin); err == nil || errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Remove() error = %v, want a database error", err)
 	}
+	if _, err := store.Share(t.Context(), "todo", core.Family, admin); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Share() error = %v, want a database error", err)
+	}
 	var n int
 	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM apps`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("apps = %d, %v; want the app still there", n, err)
@@ -459,26 +465,29 @@ func owned(id, slug string, p core.Person) core.App {
 	return app
 }
 
-func TestAppsKeepTheirOwner(t *testing.T) {
+func TestAppsKeepTheirOwnerAndSharing(t *testing.T) {
 	store := memory(t)
-	if err := store.Add(t.Context(), owned("id-1", "todo", sam)); err != nil {
+	samsFamilyTodo := owned("id-1", "todo", sam)
+	samsFamilyTodo.Sharing = core.Family
+	if err := store.Add(t.Context(), samsFamilyTodo); err != nil {
 		t.Fatal(err)
 	}
 
 	got, err := store.Get(t.Context(), "todo")
-	if err != nil || got.Owner != sam {
-		t.Errorf("Get() = %+v, %v; want it owned by Sam", got, err)
+	if err != nil || got.Owner != sam || got.Sharing != core.Family {
+		t.Errorf("Get() = %+v, %v; want it owned by Sam, shared with the family", got, err)
 	}
-	if apps, err := store.List(t.Context()); err != nil || len(apps) != 1 || apps[0].Owner != sam {
-		t.Errorf("List() = %+v, %v; want it owned by Sam", apps, err)
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 1 || apps[0].Owner != sam || apps[0].Sharing != core.Family {
+		t.Errorf("List() = %+v, %v; want it owned by Sam, shared with the family", apps, err)
 	}
-	// An update keeps the owner, whoever's name is on the new version.
+	// An update keeps the owner and the sharing, whatever the new version
+	// says.
 	updated, err := store.Replace(t.Context(), owned("", "todo", gman), when, admin)
-	if err != nil || updated.Owner != sam {
-		t.Errorf("Replace() = %+v, %v; want it still owned by Sam", updated, err)
+	if err != nil || updated.Owner != sam || updated.Sharing != core.Family {
+		t.Errorf("Replace() = %+v, %v; want it still owned by Sam, shared with the family", updated, err)
 	}
-	if removed, err := store.Remove(t.Context(), "todo", admin); err != nil || removed.Owner != sam {
-		t.Errorf("Remove() = %+v, %v; want it owned by Sam", removed, err)
+	if removed, err := store.Remove(t.Context(), "todo", admin); err != nil || removed.Owner != sam || removed.Sharing != core.Family {
+		t.Errorf("Remove() = %+v, %v; want it owned by Sam, shared with the family", removed, err)
 	}
 }
 
@@ -581,4 +590,73 @@ func withTodoAnd(t *testing.T, statements string) *Store {
 		t.Fatal(err)
 	}
 	return store
+}
+
+// The sharing column takes only Just me and Family: an app without either
+// isn't saved.
+func TestAddRefusesAnUnknownSharing(t *testing.T) {
+	store := memory(t)
+	for _, sharing := range []core.Sharing{"", "everyone"} {
+		app := todo("id-1", "todo")
+		app.Sharing = sharing
+
+		if err := store.Add(t.Context(), app); err == nil || errors.Is(err, core.ErrSlugTaken) {
+			t.Errorf("Add() shared with %q: error = %v, want the database's", sharing, err)
+		}
+	}
+	if apps, err := store.List(t.Context()); err != nil || len(apps) != 0 {
+		t.Errorf("List() = %+v, %v; want nothing saved", apps, err)
+	}
+}
+
+func TestOnlyTheOwnerOrTheAdminSharesAnApp(t *testing.T) {
+	store := memory(t)
+	if err := store.Add(t.Context(), owned("id-1", "todo", sam)); err != nil {
+		t.Fatal(err)
+	}
+	sharing := func() core.Sharing {
+		t.Helper()
+		app, err := store.Get(t.Context(), "todo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.Sharing
+	}
+
+	// Someone else changes nothing.
+	if _, err := store.Share(t.Context(), "todo", core.Family, asGman); !errors.Is(err, core.ErrNotYours) {
+		t.Errorf("Share() by Gman: error = %v, want ErrNotYours", err)
+	}
+	if got := sharing(); got != core.JustMe {
+		t.Errorf("sharing after Gman's try = %q, want Just me", got)
+	}
+	// An unknown slug is ErrNotFound for anyone.
+	if _, err := store.Share(t.Context(), "nope", core.Family, admin); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Share(nope) by the admin: error = %v, want ErrNotFound", err)
+	}
+
+	// The owner shares it with the family, and the admin takes it back.
+	got, err := store.Share(t.Context(), "todo", core.Family, asSam)
+	if err != nil || got.Slug != "todo" || got.Sharing != core.Family || got.Owner != sam || got.HTML != nil {
+		t.Errorf("Share() by Sam = %+v, %v; want todo shared with the family, still Sam's, without its HTML", got, err)
+	}
+	if got := sharing(); got != core.Family {
+		t.Errorf("sharing after Sam shared it = %q, want Family", got)
+	}
+	if got, err := store.Share(t.Context(), "todo", core.JustMe, admin); err != nil || got.Sharing != core.JustMe {
+		t.Errorf("Share() by the admin = %+v, %v; want todo Just me", got, err)
+	}
+	if got := sharing(); got != core.JustMe {
+		t.Errorf("sharing after the admin took it back = %q, want Just me", got)
+	}
+}
+
+func TestShareReportsAFailedUpdate(t *testing.T) {
+	store := withTodoAnd(t, `CREATE TRIGGER no_updates BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT, 'no updates'); END`)
+
+	_, err := store.Share(t.Context(), "todo", core.Family, admin)
+
+	if err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Share() error = %v, want a database error", err)
+	}
 }

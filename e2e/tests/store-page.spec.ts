@@ -1,12 +1,10 @@
 import { test, expect, type BrowserContext, type Frame, type Locator, type Page } from '@playwright/test';
-import { deploy, remove, removeAll, storePage } from './store';
+import { deploy, emptyStore, remove, storePage } from './store';
 
 // Each test starts with an empty store, whichever browser ran before it on
 // the same store: the page builds only the cards near the screen, so on the
 // iPhone's small screen an app far down the list has no link to find yet.
-test.beforeEach(async ({ request }) => {
-  await removeAll(request);
-});
+test.beforeEach(async ({ request }) => emptyStore(request));
 
 // Clicks an app's link on the store page and returns the app's new tab,
 // once it has loaded the app's address.
@@ -59,8 +57,8 @@ test('an app goes through the whole loop: deployed, listed, opened, updated and 
   const todo = await deploy(request, `<!doctype html><title>Todo before ${browser}</title><h1>Before</h1>`);
   expect(todo.link).toBe(`${origin}/apps/${todo.slug}/`);
 
-  // The store page lists both apps, and shows who you're signed in as: on
-  // the e2e build's local tailnet everyone is its owner, Gman.
+  // The store page lists both apps, and shows who you're signed in as: at
+  // the e2e build's local tailnet's address everyone is its owner, Gman.
   await page.goto(storePage());
   await expect(page.getByText('Signed in as Gman', { exact: true })).toBeVisible({ timeout: 30_000 });
   const link = page.getByRole('link', { name: `Open ${todo.name}`, exact: true });
