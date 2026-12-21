@@ -54,7 +54,9 @@ const appLockedCSP = "default-src 'none'; frame-ancestors 'none'"
 // because without it a worker falls back to script-src 'self': an app could
 // register one of its own __inline/ files as a service worker, then
 // navigate into its scope to pages the worker makes up, with no CSP at all
-// (serveInlineScript refuses worker fetches too). manifest-src is for the
+// (serveInlineScript refuses worker fetches too). worker-src 'none' blocks
+// every kind of worker, dedicated and shared ones as well as service
+// workers, so an app can't start any. manifest-src is for the
 // Home Screen tags' manifest link (core's injectHomeScreenTags); their
 // apple-touch-icon is an image of the app's own. frame-ancestors is 'none',
 // with no report-uri, until the wrapper and a report endpoint arrive (D16).

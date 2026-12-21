@@ -388,8 +388,8 @@ test('without the CSP, __inline/ still refuses to be a worker, and without that 
   const refused = await tryAWorker(page, app);
   // Chromium's error names the 404; WebKit's only says the script's "load
   // failed", which could as well be its certificate. The direct check above
-  // shows the 404 in both, and that no worker answers in its scope, below,
-  // that the registration failed.
+  // shows the 404 in both browsers, and the zero registrations and the 404
+  // in the scope below show that the registration failed.
   expect(refused.registered).toMatch(/^refused .*(404|load failed)/);
   expect(refused.status).toBe(404);
   expect(refused.registrations).toBe(0);

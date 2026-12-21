@@ -254,7 +254,7 @@ Origin-Agent-Cluster: ?1
 - `'self'` stays in `script-src` for vendored libraries and for scripts the store injects. An injected script should be an external file; an inline one needs its own hash.
 - No `'unsafe-eval'` (nothing in the sample needed it) and no `'unsafe-hashes'`.
 
-Since [ADR 0031](adr/0031-inline-scripts-are-served-as-same-origin-files.md) the store sends no hash sources: it moves each inline script into a same-origin file, `__inline/<sha256>.js`, as it serves the page, and `script-src` is `'self'` only. The newline rule above still holds for the files' text. The spike's headers are kept above as it served them.
+Since [ADR 0031](adr/0031-inline-scripts-are-served-as-same-origin-files.md) the store sends no hash sources: it moves each inline script into a same-origin file, `__inline/<sha256>.js`, as it serves the page, and `script-src` is `'self'` only. The store's app CSP also adds `worker-src 'none'` (ADR 0031). The newline rule above still holds for the files' text. The spike's headers are kept above as it served them.
 
 ### Wrapper page headers
 
