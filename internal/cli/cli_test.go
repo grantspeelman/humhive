@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
@@ -95,9 +98,9 @@ func TestUsage(t *testing.T) {
 		if tt.toStdout {
 			out = stdout.String()
 		}
-		if code != tt.code || !strings.Contains(out, "humhive serve") || !strings.Contains(out, "humhive mcp") ||
-			!strings.Contains(out, "humhive install") {
-			t.Errorf("humhive %q: exit %d, stdout %q, stderr %q; want exit %d and the usage", tt.args, code, &stdout, &stderr, tt.code)
+		assert.Equal(t, tt.code, code, "humhive %q exit code", tt.args)
+		for _, want := range []string{"humhive serve", "humhive mcp", "humhive install"} {
+			assert.Contains(t, out, want, "humhive %q: want the usage (stdout %v)", tt.args, tt.toStdout)
 		}
 	}
 }
@@ -117,9 +120,8 @@ func TestServeFlags(t *testing.T) {
 
 		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(nil), nil, io.Discard, &stderr)
 
-		if code != tt.code || !strings.Contains(stderr.String(), tt.want) {
-			t.Errorf("serve %q: exit %d, stderr %q; want exit %d and %q", tt.args, code, &stderr, tt.code, tt.want)
-		}
+		assert.Equal(t, tt.code, code, "serve %q exit code", tt.args)
+		assert.Contains(t, stderr.String(), tt.want, "serve %q", tt.args)
 	}
 }
 
@@ -133,23 +135,19 @@ func TestServeOnlyListensOnLoopback(t *testing.T) {
 
 		code := Run(t.Context(), []string{"serve", "--listen", addr}, env(nil), nil, io.Discard, &stderr)
 
-		if code != 2 || !strings.Contains(stderr.String(), "only listens on this machine") {
-			t.Errorf("serve --listen %s: exit %d, stderr %q; want 2 and the loopback error", addr, code, &stderr)
-		}
+		assert.Equal(t, 2, code, "serve --listen %s exit code", addr)
+		assert.Contains(t, stderr.String(), "only listens on this machine", "serve --listen %s", addr)
 	}
 
 	var stderr bytes.Buffer
-	if code := Run(t.Context(), []string{"serve", "--listen", "4747"}, env(nil), nil, io.Discard, &stderr); code != 2 ||
-		!strings.Contains(stderr.String(), "missing port") {
-		t.Errorf("serve --listen 4747: exit %d, stderr %q; want 2 and the address error", code, &stderr)
-	}
+	code := Run(t.Context(), []string{"serve", "--listen", "4747"}, env(nil), nil, io.Discard, &stderr)
+	assert.Equal(t, 2, code, "serve --listen 4747 exit code")
+	assert.Contains(t, stderr.String(), "missing port")
 }
 
 func TestLoopbackAddressesAreAllowed(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:4747", "localhost:4747", "LocalHost:0", "[::1]:4747"} {
-		if err := loopbackOnly(addr); err != nil {
-			t.Errorf("loopbackOnly(%q) = %v, want nil", addr, err)
-		}
+		assert.NoError(t, loopbackOnly(addr), "loopbackOnly(%q)", addr)
 	}
 }
 
@@ -169,15 +167,12 @@ func TestXDGDirs(t *testing.T) {
 	for _, tt := range tests {
 		got, err := xdgDir(env(tt.vars), tt.kind, tt.variable, tt.fallback)
 
-		if err != nil || got != tt.want {
-			t.Errorf("xdgDir(%v, %s) = %q, %v; want %q", tt.vars, tt.variable, got, err, tt.want)
-		}
+		assert.NoError(t, err, "xdgDir(%v, %s)", tt.vars, tt.variable)
+		assert.Equal(t, tt.want, got, "xdgDir(%v, %s)", tt.vars, tt.variable)
 	}
 	for _, vars := range []map[string]string{nil, {"HOME": "relative"}} {
 		_, err := xdgDir(env(vars), "state", "XDG_STATE_HOME", ".local/state")
-		if err == nil || err.Error() != "can't find the state directory: set XDG_STATE_HOME or HOME to an absolute path" {
-			t.Errorf("xdgDir(%v) error = %v, want the state directory error", vars, err)
-		}
+		assert.EqualError(t, err, "can't find the state directory: set XDG_STATE_HOME or HOME to an absolute path", "xdgDir(%v)", vars)
 	}
 }
 
@@ -190,9 +185,7 @@ func TestServeFailures(t *testing.T) {
 	os.MkdirAll(filepath.Join(dbIsDir, "humhive", "humhive.db"), 0o700)
 	// A port that's taken.
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer taken.Close()
 
 	tests := []struct {
@@ -212,9 +205,8 @@ func TestServeFailures(t *testing.T) {
 
 		code := Run(t.Context(), append([]string{"serve"}, tt.args...), env(tt.vars), nil, io.Discard, &stderr)
 
-		if code != 1 || !strings.Contains(stderr.String(), tt.want) {
-			t.Errorf("%s: exit %d, stderr %q; want exit 1 and %q", tt.name, code, &stderr, tt.want)
-		}
+		assert.Equal(t, 1, code, "%s: exit code", tt.name)
+		assert.Contains(t, stderr.String(), tt.want, tt.name)
 	}
 }
 
@@ -248,29 +240,20 @@ func TestServeServesUntilCancelled(t *testing.T) {
 		case line := <-stderr.ch:
 			lines = append(lines, line)
 		case <-time.After(10 * time.Second):
-			t.Fatal("serve didn't start")
+			require.FailNow(t, "serve didn't start")
 		}
 	}
 	m := regexp.MustCompile(`serving on (http://localhost:\d+) \(apps stored in (.*)\)`).FindStringSubmatch(lines[0])
-	if m == nil || m[2] != filepath.Join(data, "humhive", "humhive.db") {
-		t.Fatalf("serve said %q, want its address and the database path", lines[0])
-	}
-	if log.Writer() != io.Discard {
-		t.Error("serve left the standard logger's output on, want it discarded (Tailscale's diagnostics)")
-	}
+	require.NotNil(t, m, "serve said %q, want its address and the database path", lines[0])
+	require.Equal(t, filepath.Join(data, "humhive", "humhive.db"), m[2], "the database path serve said")
+	assert.Equal(t, io.Discard, log.Writer(), "serve should discard the standard logger's output (Tailscale's diagnostics)")
 	tsState := filepath.Join(state, "humhive", "tsnet")
 	// The node says how it joins (the fake says nothing).
-	if *stateDir != tsState {
-		t.Errorf("serve gave the node its state in %q, want %q", *stateDir, tsState)
-	}
+	assert.Equal(t, tsState, *stateDir, "the node's state directory")
 	resp, err := http.Get(m[1] + "/apps/nope/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("GET an unknown app = %d, want 404", resp.StatusCode)
-	}
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "GET an unknown app")
 	// The node gets each app port's handler: an app's, where the API isn't
 	// found.
 	apps := <-node.apps
@@ -279,44 +262,36 @@ func TestServeServesUntilCancelled(t *testing.T) {
 	r.Header.Set("X-Humhive", "1")
 	w := httptest.NewRecorder()
 	web.Loopback(apps(8400)).ServeHTTP(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Errorf("POST /graphql on an app port = %d %q, want 404", w.Code, w.Body)
-	}
+	assert.Equal(t, http.StatusNotFound, w.Code, "POST /graphql on an app port: %q", w.Body)
 	// The node reported who it joined as, so the store has its admin, and a
 	// caller on the loopback listener is that admin.
+	want := `{"data":{"me":{"login":"gman@example.com","admin":true}}}`
 	var me string
 	deadline := time.Now().Add(10 * time.Second)
-	for me != `{"data":{"me":{"login":"gman@example.com","admin":true}}}` && time.Now().Before(deadline) {
+	for me != want && time.Now().Before(deadline) {
 		me = askMe(t, m[1])
 	}
-	if want := `{"data":{"me":{"login":"gman@example.com","admin":true}}}`; me != want {
-		t.Errorf("me on the loopback listener = %s, want %s", me, want)
-	}
+	assert.Equal(t, want, me, "me on the loopback listener")
 
 	cancel()
 	select {
 	case code := <-done:
-		if code != 0 {
-			t.Errorf("serve exited %d after cancel, want 0", code)
-		}
+		assert.Equal(t, 0, code, "serve's exit code after cancel")
 	case <-time.After(10 * time.Second):
-		t.Fatal("serve didn't stop when cancelled")
+		require.FailNow(t, "serve didn't stop when cancelled")
 	}
 }
 
 func TestRunReportsAServeFailure(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	ln.Close()
 	var stderr bytes.Buffer
 
 	code := run(t.Context(), ln, http.NotFoundHandler(), nil, fake.NewTailnet(""), nil, &stderr)
 
-	if code != 1 || !strings.Contains(stderr.String(), "closed") {
-		t.Errorf("run on a closed listener: exit %d, stderr %q; want 1 and the error", code, &stderr)
-	}
+	assert.Equal(t, 1, code, "run on a closed listener's exit code")
+	assert.Contains(t, stderr.String(), "closed")
 }
 
 func TestServeStopsWhenTheTailnetFails(t *testing.T) {
@@ -327,9 +302,8 @@ func TestServeStopsWhenTheTailnetFails(t *testing.T) {
 
 	code := Run(t.Context(), []string{"serve", "--listen", "127.0.0.1:0"}, env(vars), nil, io.Discard, &stderr)
 
-	if code != 1 || !strings.Contains(stderr.String(), "humhive serve: on the tailnet: "+tailnet.ErrNoCertificates.Error()) {
-		t.Errorf("serve with a failing tailnet: exit %d, stderr %q; want 1 and the error", code, &stderr)
-	}
+	assert.Equal(t, 1, code, "serve with a failing tailnet's exit code")
+	assert.Contains(t, stderr.String(), "humhive serve: on the tailnet: "+tailnet.ErrNoCertificates.Error())
 }
 
 // askMe asks the store at url who is calling.
@@ -339,9 +313,7 @@ func askMe(t *testing.T, url string) string {
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Humhive", "1")
 	resp, err := http.DefaultClient.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	return string(body)

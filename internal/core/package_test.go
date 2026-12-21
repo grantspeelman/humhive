@@ -7,9 +7,10 @@ import (
 	"image/color"
 	"image/png"
 	"math"
-	"reflect"
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestInjectHomeScreenTags(t *testing.T) {
@@ -46,12 +47,8 @@ func TestInjectHomeScreenTags(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			doc := []byte(tt.doc)
 			got := injectHomeScreenTags(doc)
-			if string(got) != tt.want {
-				t.Errorf("injectHomeScreenTags(%q) =\n%q, want\n%q", tt.doc, got, tt.want)
-			}
-			if string(doc) != tt.doc {
-				t.Errorf("injectHomeScreenTags changed its argument to %q", doc)
-			}
+			assert.Equal(t, tt.want, string(got))
+			assert.Equal(t, tt.doc, string(doc), "injectHomeScreenTags changed its argument")
 		})
 	}
 }
@@ -72,18 +69,14 @@ func TestShortName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shortName(tt.in); got != tt.want {
-				t.Errorf("shortName(%q) = %q, want %q", tt.in, got, tt.want)
-			}
+			assert.Equal(t, tt.want, shortName(tt.in))
 		})
 	}
 }
 
 func TestAppManifest(t *testing.T) {
 	var m manifest
-	if err := json.Unmarshal(appManifest(App{Slug: "budget", Name: "Monthly Budget Tracker"}), &m); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal(appManifest(App{Slug: "budget", Name: "Monthly Budget Tracker"}), &m))
 
 	color := hexColor(iconColor("budget"))
 	want := manifest{
@@ -100,9 +93,7 @@ func TestAppManifest(t *testing.T) {
 			{Src: "icon-512.png", Sizes: "512x512", Type: "image/png"},
 		},
 	}
-	if !reflect.DeepEqual(m, want) {
-		t.Errorf("manifest = %+v, want %+v", m, want)
-	}
+	assert.Equal(t, want, m)
 }
 
 // contrast is the WCAG contrast ratio of c against white.
@@ -120,44 +111,30 @@ func contrast(c color.RGBA) float64 {
 
 func TestPaletteIsDarkEnoughForWhiteText(t *testing.T) {
 	for _, c := range iconPalette {
-		if r := contrast(c); r < 4.5 {
-			t.Errorf("%s has a contrast of %.2f:1 with white, want at least 4.5:1", hexColor(c), r)
-		}
+		assert.GreaterOrEqual(t, contrast(c), 4.5, "%s's contrast with white", hexColor(c))
 	}
 	// The low branch of the sRGB curve, which no palette colour reaches.
-	if r := contrast(color.RGBA{0, 0, 0, 0xff}); math.Abs(r-21) > 0.01 {
-		t.Errorf("black's contrast with white = %.2f, want 21", r)
-	}
+	assert.InDelta(t, 21, contrast(color.RGBA{0, 0, 0, 0xff}), 0.01, "black's contrast with white")
 }
 
 func TestIconColorIsPickedBySlug(t *testing.T) {
-	if iconColor("budget") != iconColor("budget") {
-		t.Error("the same slug got two colours")
-	}
+	assert.Equal(t, iconColor("budget"), iconColor("budget"), "the same slug got two colours")
 	seen := map[color.RGBA]bool{}
 	for _, slug := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "todo", "budget", "notes", "app"} {
 		c := iconColor(slug)
-		if !slices.Contains(iconPalette, c) {
-			t.Errorf("iconColor(%q) = %v, not in the palette", slug, c)
-		}
+		assert.Contains(t, iconPalette, c, "iconColor(%q)", slug)
 		seen[c] = true
 	}
-	if len(seen) < 3 {
-		t.Errorf("12 slugs got only %d colours, want them spread over the palette", len(seen))
-	}
+	assert.GreaterOrEqual(t, len(seen), 3, "colours for 12 slugs, want them spread over the palette")
 }
 
 func TestHexColor(t *testing.T) {
-	if got := hexColor(color.RGBA{0x1d, 0x4e, 0x08, 0xff}); got != "#1d4e08" {
-		t.Errorf("hexColor = %q, want #1d4e08", got)
-	}
+	assert.Equal(t, "#1d4e08", hexColor(color.RGBA{0x1d, 0x4e, 0x08, 0xff}))
 }
 
 func TestIconLetter(t *testing.T) {
 	for slug, want := range map[string]string{"todo": "T", "app": "A", "2048-game": "2"} {
-		if got := iconLetter(slug); got != want {
-			t.Errorf("iconLetter(%q) = %q, want %q", slug, got, want)
-		}
+		assert.Equal(t, want, iconLetter(slug), "iconLetter(%q)", slug)
 	}
 }
 
@@ -165,17 +142,11 @@ func TestIcon(t *testing.T) {
 	for _, size := range iconSizes {
 		for _, slug := range []string{"todo", "monthly-budget", "2048"} {
 			img, err := png.Decode(bytes.NewReader(icon(slug, size)))
-			if err != nil {
-				t.Fatalf("icon(%q, %d) isn't a PNG: %v", slug, size, err)
-			}
-			if b := img.Bounds(); b != image.Rect(0, 0, size, size) {
-				t.Errorf("icon(%q, %d) is %v, want %dx%d", slug, size, b, size, size)
-			}
+			require.NoError(t, err, "icon(%q, %d) isn't a PNG", slug, size)
+			assert.Equal(t, image.Rect(0, 0, size, size), img.Bounds(), "icon(%q, %d)", slug, size)
 			bg := iconColor(slug)
 			for _, p := range []image.Point{{0, 0}, {size - 1, 0}, {0, size - 1}, {size - 1, size - 1}} {
-				if got := color.RGBAModel.Convert(img.At(p.X, p.Y)); got != bg {
-					t.Errorf("icon(%q, %d) at %v = %v, want the background %v", slug, size, p, got, bg)
-				}
+				assert.Equal(t, bg, color.RGBAModel.Convert(img.At(p.X, p.Y)), "icon(%q, %d) at %v, want the background", slug, size, p)
 			}
 			checkLetter(t, img, slug, size)
 		}
@@ -194,16 +165,14 @@ func checkLetter(t *testing.T, img image.Image, slug string, size int) {
 			}
 		}
 	}
-	if ink.Empty() {
-		t.Fatalf("icon(%q, %d) has no white", slug, size)
-	}
-	if h := float64(ink.Dy()) / float64(size); h < 0.5 || h > 0.65 {
-		t.Errorf("icon(%q, %d): the letter is %.0f%% high, want about %.0f%%", slug, size, h*100, letterHeight*100)
-	}
+	require.False(t, ink.Empty(), "icon(%q, %d) has no white", slug, size)
+	h := float64(ink.Dy()) / float64(size)
+	assert.GreaterOrEqual(t, h, 0.5, "icon(%q, %d): the letter's height, as a share of the icon's (about %.2f)", slug, size, letterHeight)
+	assert.LessOrEqual(t, h, 0.65, "icon(%q, %d): the letter's height, as a share of the icon's (about %.2f)", slug, size, letterHeight)
 	c := ink.Min.Add(ink.Max).Div(2)
-	if d := c.Sub(image.Pt(size/2, size/2)); abs(d.X) > size/50+1 || abs(d.Y) > size/50+1 {
-		t.Errorf("icon(%q, %d): the letter's centre is %v, want about the middle", slug, size, c)
-	}
+	d := c.Sub(image.Pt(size/2, size/2))
+	assert.LessOrEqual(t, abs(d.X), size/50+1, "icon(%q, %d): the letter's centre %v is off the middle across", slug, size, c)
+	assert.LessOrEqual(t, abs(d.Y), size/50+1, "icon(%q, %d): the letter's centre %v is off the middle down", slug, size, c)
 }
 
 func abs(n int) int { return max(n, -n) }

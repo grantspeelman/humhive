@@ -12,22 +12,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/sqlite"
+	"github.com/grantspeelman/humhive/internal/storetest"
 )
 
 const appsQuery = `{"query":"{ apps { slug } }"}`
 
 func newStore(t *testing.T) (*core.Service, *sqlite.Store) {
 	t.Helper()
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	return core.NewService(store, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
-		fake.NewTailnet(fake.TailnetDomain)), store
+	return storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), fake.NewTailnet(fake.TailnetDomain))
 }
 
 func newHandler(t *testing.T) (http.Handler, *core.Service) {
@@ -40,9 +38,7 @@ func newHandler(t *testing.T) (http.Handler, *core.Service) {
 func deploy(t *testing.T, service *core.Service, doc string) {
 	t.Helper()
 	_, err := service.Deploy(onLaptop(t), []byte(doc))
-	if err != nil {
-		t.Fatalf("Deploy(%q): %v", doc, err)
-	}
+	require.NoError(t, err, "Deploy(%q)", doc)
 }
 
 // onLaptop is the test's context with a caller on the store's laptop.
@@ -73,25 +69,19 @@ func TestAllowedHosts(t *testing.T) {
 		"localhost", "localhost:4747", "LocalHost:4747", "127.0.0.1", "127.0.0.1:4747", "127.0.0.1:9999",
 		domain, domain + ":443", "HumHive.Tail-Test.ts.net",
 	} {
-		if !allowedHost(host, domain) {
-			t.Errorf("allowedHost(%q, %q) = false, want true", host, domain)
-		}
+		assert.True(t, allowedHost(host, domain), "allowedHost(%q, %q)", host, domain)
 	}
 	for _, host := range []string{
 		"", "evil.example", "evil.example:4747", "localhost.evil.example", "127.0.0.1.nip.io:4747",
 		"[::1]:4747", "0.0.0.0:4747", "192.168.1.10:4747", "humhive.other.ts.net", "humhive",
 		domain + ".evil.example", "evil." + domain, domain + ".", ":443",
 	} {
-		if allowedHost(host, domain) {
-			t.Errorf("allowedHost(%q, %q) = true, want false", host, domain)
-		}
+		assert.False(t, allowedHost(host, domain), "allowedHost(%q, %q)", host, domain)
 	}
 	// Before the store has joined the tailnet it has no name there, and an
 	// empty Host mustn't match it.
 	for _, host := range []string{"", ":443", domain} {
-		if allowedHost(host, "") {
-			t.Errorf("allowedHost(%q, \"\") = true, want false", host)
-		}
+		assert.False(t, allowedHost(host, ""), "allowedHost(%q, \"\")", host)
 	}
 }
 
@@ -100,9 +90,8 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 	for _, host := range []string{"localhost", "localhost:4747", "127.0.0.1", "127.0.0.1:4747"} {
 		w := serve(h, apiRequest(host, true))
 
-		if w.Code != http.StatusOK || w.Body.String() != `{"data":{"apps":[]}}` {
-			t.Errorf("Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
-		}
+		assert.Equal(t, http.StatusOK, w.Code, "Host %q", host)
+		assert.Equal(t, `{"data":{"apps":[]}}`, w.Body.String(), "Host %q", host)
 	}
 }
 
@@ -112,32 +101,24 @@ func TestAPIAndAppsAcceptTheTailnetName(t *testing.T) {
 	service := samsTodo(t)
 	h, app := as(sam, storeHandler(service, testPage)), as(sam, NewAppHandler(service, 8400))
 	for _, host := range []string{domain, domain + ":443"} {
-		if w := serve(h, apiRequest(host, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
-			t.Errorf("API with Host %q: %d %q, want 200 and the apps", host, w.Code, w.Body)
-		}
+		w := serve(h, apiRequest(host, true))
+		assert.Equal(t, http.StatusOK, w.Code, "API with Host %q", host)
+		assert.Contains(t, w.Body.String(), `"slug":"todo"`, "API with Host %q", host)
 	}
 	for _, host := range []string{domain, domain + ":8400"} {
 		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
-		if w := serve(app, r); w.Code != http.StatusOK {
-			t.Errorf("GET https://%s/ on the app's port = %d, want 200", host, w.Code)
-		}
+		assert.Equal(t, http.StatusOK, serve(app, r).Code, "GET https://%s/ on the app's port", host)
 	}
 }
 
 func TestTheTailnetNameIsRejectedBeforeJoining(t *testing.T) {
 	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 	h := Loopback(NewHandler(core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet(""))))
 
-	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusMisdirectedRequest {
-		t.Errorf("Host %q before joining: %d, want 421", domain, w.Code)
-	}
-	if w := serve(h, apiRequest("localhost:4747", true)); w.Code != http.StatusOK {
-		t.Errorf("Host localhost:4747 before joining: %d, want 200", w.Code)
-	}
+	assert.Equal(t, http.StatusMisdirectedRequest, serve(h, apiRequest(domain, true)).Code, "Host %q before joining", domain)
+	assert.Equal(t, http.StatusOK, serve(h, apiRequest("localhost:4747", true)).Code, "Host localhost:4747 before joining")
 }
 
 func TestAPIRejectsOtherHosts(t *testing.T) {
@@ -150,9 +131,7 @@ func TestAPIRejectsOtherHosts(t *testing.T) {
 	} {
 		w := serve(h, apiRequest(host, true))
 
-		if w.Code != http.StatusMisdirectedRequest {
-			t.Errorf("Host %q: %d, want 421", host, w.Code)
-		}
+		assert.Equal(t, http.StatusMisdirectedRequest, w.Code, "Host %q", host)
 	}
 }
 
@@ -167,9 +146,8 @@ func TestAPIRejectsAMissingOrWrongHeader(t *testing.T) {
 	} {
 		w := serve(h, r)
 
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "X-Humhive: 1") {
-			t.Errorf("%s header: %d %q, want 403 naming the header", name, w.Code, w.Body)
-		}
+		assert.Equal(t, http.StatusForbidden, w.Code, "%s header", name)
+		assert.Contains(t, w.Body.String(), "X-Humhive: 1", "%s header", name)
 	}
 }
 
@@ -189,12 +167,9 @@ func TestUploadWithoutTheHeaderIsRejected(t *testing.T) {
 
 	w := serve(h, r)
 
-	if w.Code != http.StatusForbidden {
-		t.Errorf("upload without the header: %d, want 403", w.Code)
-	}
-	if apps, _ := service.Apps(t.Context()); len(apps) != 0 {
-		t.Errorf("the upload added %+v", apps)
-	}
+	assert.Equal(t, http.StatusForbidden, w.Code, "upload without the header")
+	apps, _ := service.Apps(t.Context())
+	assert.Empty(t, apps, "the upload added apps")
 }
 
 // appPaths are the paths an app's own listener serves.
@@ -207,17 +182,14 @@ func TestAppsGetTheHostCheckToo(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "evil.example:8400"
 
-		if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
-			t.Errorf("GET %s with Host evil.example: %d, want 421", path, w.Code)
-		}
+		assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "GET %s with Host evil.example", path)
 	}
 }
 
 func TestServesAnAppAtTheRootOfItsPort(t *testing.T) {
 	service, _ := newStore(t)
-	if _, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>"))
+	require.NoError(t, err)
 	h := as(sam, NewAppHandler(service, 8400))
 
 	w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400/", nil))
@@ -225,17 +197,14 @@ func TestServesAnAppAtTheRootOfItsPort(t *testing.T) {
 	// The page, with the Home Screen tags injected.
 	want := `<!doctype html><link rel="manifest" href="manifest.webmanifest">` +
 		`<link rel="apple-touch-icon" href="icon-192.png"><title>Todo</title><h1>Todo</h1>`
-	if w.Code != http.StatusOK || w.Body.String() != want {
-		t.Errorf("GET / = %d %q, want 200 and %q", w.Code, w.Body, want)
-	}
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, want, w.Body.String())
 	for k, want := range map[string]string{
 		"Content-Type":           "text/html; charset=utf-8",
 		"X-Content-Type-Options": "nosniff",
 		"Cache-Control":          "no-cache",
 	} {
-		if got := w.Header().Get(k); got != want {
-			t.Errorf("%s = %q, want %q", k, got, want)
-		}
+		assert.Equal(t, want, w.Header().Get(k), k)
 	}
 }
 
@@ -250,18 +219,13 @@ func TestAnAppsPortServesNothingElse(t *testing.T) {
 	} {
 		r := httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil)
 
-		if w := serve(h, r); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s on the app's port = %d, want 404", path, w.Code)
-		}
+		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s on the app's port", path)
 	}
 	// The API can't be used there, header or not.
-	api := apiRequest(domain+":8400", true)
-	if w := serve(h, api); w.Code != http.StatusNotFound {
-		t.Errorf("POST /graphql on the app's port = %d %q, want 404", w.Code, w.Body)
-	}
-	if w := serve(h, httptest.NewRequest(http.MethodPost, "https://"+domain+":8400/", nil)); w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST / on the app's port = %d, want 405", w.Code)
-	}
+	w := serve(h, apiRequest(domain+":8400", true))
+	assert.Equal(t, http.StatusNotFound, w.Code, "POST /graphql on the app's port: %q", w.Body)
+	w = serve(h, httptest.NewRequest(http.MethodPost, "https://"+domain+":8400/", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code, "POST / on the app's port")
 }
 
 // A port finds its app by the port, never by a slug: once the app is
@@ -269,32 +233,26 @@ func TestAnAppsPortServesNothingElse(t *testing.T) {
 func TestAPortWhoseAppWasRemovedServesNothing(t *testing.T) {
 	service := samsTodo(t)
 	sams := core.WithCaller(t.Context(), sam)
-	if _, err := service.Remove(sams, "todo"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.Deploy(sams, []byte("<title>Todo</title><p>again")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Remove(sams, "todo")
+	require.NoError(t, err)
+	_, err = service.Deploy(sams, []byte("<title>Todo</title><p>again"))
+	require.NoError(t, err)
 
 	for _, path := range appPaths {
 		r := httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil)
-		if w := serve(as(sam, NewAppHandler(service, 8400)), r); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s on the removed app's port = %d, want 404", path, w.Code)
-		}
+		w := serve(as(sam, NewAppHandler(service, 8400)), r)
+		assert.Equal(t, http.StatusNotFound, w.Code, "GET %s on the removed app's port", path)
 	}
 	w := serve(as(sam, NewAppHandler(service, 8401)), httptest.NewRequest(http.MethodGet, "https://"+domain+":8401/", nil))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<p>again") {
-		t.Errorf("GET / on the new app's port = %d %q, want the new app", w.Code, w.Body)
-	}
+	assert.Equal(t, http.StatusOK, w.Code, "GET / on the new app's port")
+	assert.Contains(t, w.Body.String(), "<p>again", "GET / on the new app's port, want the new app")
 }
 
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	service := samsTodo(t)
 	h := as(sam, NewAppHandler(service, 8400))
 	manifest, err := service.Manifest(core.WithCaller(t.Context(), sam), 8400)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	for path, want := range map[string]struct {
 		contentType, cacheControl string
@@ -307,28 +265,22 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	} {
 		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil))
 
-		if w.Code != http.StatusOK {
-			t.Errorf("GET %s = %d, want 200", path, w.Code)
-		}
+		assert.Equal(t, http.StatusOK, w.Code, "GET %s", path)
 		for k, v := range map[string]string{
 			"Content-Type":           want.contentType,
 			"X-Content-Type-Options": "nosniff",
 			"Cache-Control":          want.cacheControl,
 		} {
-			if got := w.Header().Get(k); got != v {
-				t.Errorf("GET %s: %s = %q, want %q", path, k, got, v)
-			}
+			assert.Equal(t, v, w.Header().Get(k), "GET %s: %s", path, k)
 		}
 		if want.size == 0 {
-			if w.Body.String() != string(manifest) {
-				t.Errorf("GET %s = %q, want %q", path, w.Body, manifest)
-			}
+			assert.Equal(t, string(manifest), w.Body.String(), "GET %s", path)
 			continue
 		}
 		cfg, err := png.DecodeConfig(w.Body)
-		if err != nil || cfg.Width != want.size || cfg.Height != want.size {
-			t.Errorf("GET %s = a %dx%d PNG, %v; want %dx%d", path, cfg.Width, cfg.Height, err, want.size, want.size)
-		}
+		assert.NoError(t, err, "GET %s", path)
+		assert.Equal(t, want.size, cfg.Width, "GET %s", path)
+		assert.Equal(t, want.size, cfg.Height, "GET %s", path)
 	}
 }
 
@@ -341,15 +293,11 @@ func TestStoreFailureIs500(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
-		if w := serve(app, r); w.Code != http.StatusInternalServerError {
-			t.Errorf("GET %s with a closed store = %d, want 500", path, w.Code)
-		}
+		assert.Equal(t, http.StatusInternalServerError, serve(app, r).Code, "GET %s with a closed store", path)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost"
-	if w := serve(h, r); w.Code != http.StatusInternalServerError {
-		t.Errorf("GET /apps/todo/ with a closed store = %d, want 500", w.Code)
-	}
+	assert.Equal(t, http.StatusInternalServerError, serve(h, r).Code, "GET /apps/todo/ with a closed store")
 }
 
 // Old app links on the store's listener send the caller on to the app's own
@@ -368,40 +316,30 @@ func TestOldLinksRedirectToTheAppsOwnAddress(t *testing.T) {
 
 		w := serve(h, r)
 
-		if w.Code != http.StatusFound || w.Header().Get("Location") != want || w.Header().Get("Cache-Control") != "no-store" {
-			t.Errorf("GET %s = %d to %q (Cache-Control %q), want 302 to %q, no-store", path, w.Code,
-				w.Header().Get("Location"), w.Header().Get("Cache-Control"), want)
-		}
+		assert.Equal(t, http.StatusFound, w.Code, "GET %s", path)
+		assert.Equal(t, want, w.Header().Get("Location"), "GET %s", path)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), "GET %s", path)
 	}
 	for _, path := range []string{"/apps/nope/", "/apps/nope", "/apps/nope/manifest.webmanifest", "/apps/"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
-		if w := serve(h, r); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", path, w.Code)
-		}
+		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s", path)
 	}
 }
 
 // Before the store has joined the tailnet, an old link has nowhere to go.
 func TestOldLinksBeforeJoiningSayWhereTheAppWillBe(t *testing.T) {
-	store, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	service := core.NewService(store, &fake.Clock{}, &fake.IDs{}, fake.NewTailnet(""))
+	service, _ := storetest.NewService(t, time.Time{}, fake.NewTailnet(""))
 	deploy(t, service, "<title>Todo</title>")
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost:4747"
 
 	w := serve(Loopback(NewHandler(service)), r)
 
-	want := "humhive: this app opens at its own address on your tailnet, once the store has joined it. " +
-		"Log in to Tailscale from the store page here first.\n"
-	if w.Code != http.StatusServiceUnavailable || w.Body.String() != want {
-		t.Errorf("GET /apps/todo/ before joining = %d %q, want 503 %q", w.Code, w.Body, want)
-	}
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, "GET /apps/todo/ before joining")
+	assert.Equal(t, "humhive: this app opens at its own address on your tailnet, once the store has joined it. "+
+		"Log in to Tailscale from the store page here first.\n", w.Body.String(), "GET /apps/todo/ before joining")
 }
 
 // as returns next with every request's caller set to c, as the tailnet node
@@ -426,11 +364,10 @@ func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
 		h, app := wrap(storeHandler(service, testPage)), wrap(NewAppHandler(service, 8400))
 		for _, host := range []string{"localhost:4747", "127.0.0.1", domain} {
 			api := serve(h, apiRequest(host, true))
-			if api.Code != http.StatusForbidden || api.Header().Get("Content-Type") != "application/json" ||
-				api.Body.String() != `{"errors":[{"message":"the store can't tell who you are"}]}`+"\n" {
-				t.Errorf("%s, Host %s: API = %d %s %q, want 403 and the GraphQL error", name, host, api.Code,
-					api.Header().Get("Content-Type"), api.Body)
-			}
+			assert.Equal(t, http.StatusForbidden, api.Code, "%s, Host %s: API", name, host)
+			assert.Equal(t, "application/json", api.Header().Get("Content-Type"), "%s, Host %s: API", name, host)
+			assert.Equal(t, `{"errors":[{"message":"the store can't tell who you are"}]}`+"\n", api.Body.String(),
+				"%s, Host %s: API, want the GraphQL error", name, host)
 			for _, route := range []struct {
 				h    http.Handler
 				path string
@@ -441,10 +378,10 @@ func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
 				r := httptest.NewRequest(http.MethodGet, route.path, nil)
 				r.Host = host
 				w := serve(route.h, r)
-				if w.Code != http.StatusForbidden || w.Body.String() != "humhive: the store can't tell who you are. "+
-					"Sign in to Tailscale on this device as yourself, or ask the store's admin.\n" {
-					t.Errorf("%s, Host %s: GET %s = %d %q, want 403 saying so", name, host, route.path, w.Code, w.Body)
-				}
+				assert.Equal(t, http.StatusForbidden, w.Code, "%s, Host %s: GET %s", name, host, route.path)
+				assert.Equal(t, "humhive: the store can't tell who you are. "+
+					"Sign in to Tailscale on this device as yourself, or ask the store's admin.\n", w.Body.String(),
+					"%s, Host %s: GET %s", name, host, route.path)
 			}
 		}
 	}
@@ -460,9 +397,8 @@ var (
 func samsTodo(t *testing.T) *core.Service {
 	t.Helper()
 	service, _ := newStore(t)
-	if _, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>"))
+	require.NoError(t, err)
 	return service
 }
 
@@ -472,13 +408,13 @@ func TestATailnetCallerGetsTheStore(t *testing.T) {
 	service := samsTodo(t)
 	h := as(sam, storeHandler(service, testPage))
 
-	if w := serve(h, apiRequest(domain, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"slug":"todo"`) {
-		t.Errorf("API = %d %q, want 200 and the apps", w.Code, w.Body)
-	}
+	w := serve(h, apiRequest(domain, true))
+	assert.Equal(t, http.StatusOK, w.Code, "API")
+	assert.Contains(t, w.Body.String(), `"slug":"todo"`, "API, want the apps")
 	r := httptest.NewRequest(http.MethodGet, "https://"+domain+"/apps/todo/", nil)
-	if w := serve(h, r); w.Code != http.StatusFound || w.Header().Get("Location") != "https://"+domain+":8400/" {
-		t.Errorf("GET /apps/todo/ = %d to %q, want 302 to the app's port", w.Code, w.Header().Get("Location"))
-	}
+	w = serve(h, r)
+	assert.Equal(t, http.StatusFound, w.Code, "GET /apps/todo/")
+	assert.Equal(t, "https://"+domain+":8400/", w.Header().Get("Location"), "GET /apps/todo/, want the app's port")
 }
 
 func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
@@ -488,9 +424,8 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 
 	serve(h, httptest.NewRequest(http.MethodGet, "/", nil))
 
-	if err != nil || got != (core.Caller{Loopback: true}) {
-		t.Errorf("caller = %+v, %v; want the laptop's", got, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, core.Caller{Loopback: true}, got, "caller, want the laptop's")
 }
 
 // An app that isn't shared with the caller is a plain 403 that says so, and
@@ -514,27 +449,22 @@ func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 		w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil))
 
 		want := "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family.\n"
-		if w.Code != http.StatusForbidden || w.Body.String() != want {
-			t.Errorf("GET %s as Kim = %d %q, want 403 %q", route.address, w.Code, w.Body, want)
-		}
+		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s as Kim", route.address)
+		assert.Equal(t, want, w.Body.String(), "GET %s as Kim", route.address)
 		for k, v := range map[string]string{
 			"Content-Type":           "text/plain; charset=utf-8",
 			"X-Content-Type-Options": "nosniff",
 			"Cache-Control":          "no-store",
 		} {
-			if got := w.Header().Get(k); got != v {
-				t.Errorf("GET %s as Kim: %s = %q, want %q", route.address, k, got, v)
-			}
+			assert.Equal(t, v, w.Header().Get(k), "GET %s as Kim: %s", route.address, k)
 		}
 	}
 
-	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
+	require.NoError(t, err)
 	for _, route := range routes[:4] {
-		if w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil)); w.Code != http.StatusOK {
-			t.Errorf("GET %s as Kim once shared = %d %q, want 200", route.address, w.Code, w.Body)
-		}
+		w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil))
+		assert.Equal(t, http.StatusOK, w.Code, "GET %s as Kim once shared: %q", route.address, w.Body)
 	}
 }
 
@@ -543,17 +473,15 @@ func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 // store can tell, not anyone at all.
 func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
 	service := samsTodo(t)
-	if _, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
+	require.NoError(t, err)
 	h := as(core.Caller{}, NewAppHandler(service, 8400))
 
 	for _, path := range appPaths {
 		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil))
 
 		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
-		if w.Code != http.StatusForbidden || w.Body.String() != want {
-			t.Errorf("GET %s unidentified = %d %q, want 403 %q", path, w.Code, w.Body, want)
-		}
+		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s unidentified", path)
+		assert.Equal(t, want, w.Body.String(), "GET %s unidentified", path)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // These test deployReply directly, for cases the store never gives; the
@@ -18,18 +20,14 @@ func TestDeployReplyLeavesOutTheQRCodeForATooLongLink(t *testing.T) {
 
 	result := deployReply(t.Context(), domainStore{domain: "h.ts.net"}, App{Slug: "a", Name: "A", Link: link}, false, "")
 
-	if len(result.Content) != 2 {
-		t.Fatalf("deployReply with a 5000-character link has %d blocks, want a note and a message", len(result.Content))
-	}
+	require.Len(t, result.Content, 2, "want a note and a message")
 	note := result.Content[0].(*mcp.TextContent).Text
 	msg := result.Content[1].(*mcp.TextContent).Text
-	if strings.Contains(note, "QR") || !strings.Contains(note, "Copy it whole, from its first line to its last. Paste it as Markdown") {
-		t.Errorf("deployReply's note = %q, want no mention of a QR code", note)
-	}
-	if want := "**A** is on Humhive. Open it on your laptop or phone: " + link + "\n\n" +
-		"The store page lists every app with a QR code to scan: https://h.ts.net/\n"; msg != want {
-		t.Errorf("deployReply's message = %q, want %q: the link and store page, no QR code", msg, want)
-	}
+	assert.NotContains(t, note, "QR")
+	assert.Contains(t, note, "Copy it whole, from its first line to its last. Paste it as Markdown")
+	assert.Equal(t, "**A** is on Humhive. Open it on your laptop or phone: "+link+"\n\n"+
+		"The store page lists every app with a QR code to scan: https://h.ts.net/\n", msg,
+		"want the link and store page, no QR code")
 }
 
 // A <title> can have quotes and Markdown characters: the message for the
@@ -39,7 +37,5 @@ func TestDeployReplyEscapesMarkdownInTheAppsName(t *testing.T) {
 
 	msg := result.Content[1].(*mcp.TextContent).Text
 	want := `**Say "hi" \*now\* \[x\]\_y\_ ` + "\\`z\\` \\<b\\> a\\|b \\~c\\~ \\\\** is updated, at the same link: https://h.ts.net:8400/\n"
-	if !strings.HasPrefix(msg, want) {
-		t.Errorf("deployReply's message = %q, want it to start %q", msg, want)
-	}
+	assert.True(t, strings.HasPrefix(msg, want), "deployReply's message = %q, want it to start %q", msg, want)
 }

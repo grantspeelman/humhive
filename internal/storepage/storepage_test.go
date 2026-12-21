@@ -3,14 +3,13 @@ package storepage
 import (
 	"io/fs"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFilesAreTheBuildDirectory(t *testing.T) {
 	body, err := fs.ReadFile(Files(), Placeholder)
-	if err != nil {
-		t.Fatalf("the placeholder isn't at the build's root: %v", err)
-	}
-	if len(body) == 0 {
-		t.Error("the placeholder is empty")
-	}
+	require.NoError(t, err, "the placeholder isn't at the build's root")
+	assert.NotEmpty(t, body, "the placeholder")
 }

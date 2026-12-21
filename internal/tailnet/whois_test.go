@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -56,9 +58,8 @@ func up(t *testing.T, url, hostname string, tags ...string) *tsnet.Server {
 	device := testServer(t, url, hostname)
 	device.AdvertiseTags = tags
 	t.Cleanup(func() { device.Close() })
-	if _, err := device.Up(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err := device.Up(t.Context())
+	require.NoError(t, err)
 	return device
 }
 
@@ -72,36 +73,26 @@ func TestCallersAreWhoWhoIsSays(t *testing.T) {
 	s := start(t, node, echoCaller)
 
 	// The node reports the login it joined as.
-	owner := <-s.owners
-	if want := (core.Person{Login: "user-1@fake-control.example.net", Name: "User 1"}); owner != want {
-		t.Errorf("joined as %+v, want %+v", owner, want)
-	}
+	assert.Equal(t, core.Person{Login: "user-1@fake-control.example.net", Name: "User 1"}, <-s.owners, "joined as")
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
 
 	phone := up(t, url, "phone")
 	phoneIs := `login "user-2@fake-control.example.net", loopback false, <nil>`
-	if got := get(t, phone, node, ""); got != "host "+domain+": "+phoneIs {
-		t.Errorf("the phone: %q, want it to be its own login", got)
-	}
+	assert.Equal(t, "host "+domain+": "+phoneIs, get(t, phone, node, ""), "the phone, want it to be its own login")
 	// Naming the store's laptop as its address makes no difference: the
 	// caller is still whoever WhoIs says, never the laptop's.
 	for _, host := range []string{"localhost", "127.0.0.1:4747"} {
-		if got := get(t, phone, node, host); got != "host "+host+": "+phoneIs {
-			t.Errorf("the phone naming %s: %q, want it to be its own login", host, got)
-		}
+		assert.Equal(t, "host "+host+": "+phoneIs, get(t, phone, node, host), "the phone naming %s, want it to be its own login", host)
 	}
 
 	// A tagged device belongs to no login, so the store can't tell who it
 	// is.
 	tagged := up(t, url, "tagged", "tag:shared")
-	if !slices.ContainsFunc(control.AllNodes(), func(n *tailcfg.Node) bool {
+	require.True(t, slices.ContainsFunc(control.AllNodes(), func(n *tailcfg.Node) bool {
 		return strings.HasPrefix(n.Name, "tagged.") && n.IsTagged()
-	}) {
-		t.Fatal("the test control server didn't tag the device")
-	}
-	if got, want := get(t, tagged, node, "localhost"), `host localhost: login "", loopback false, the store can't tell who you are`; got != want {
-		t.Errorf("a tagged device: %q, want %q", got, want)
-	}
+	}), "the test control server didn't tag the device")
+	assert.Equal(t, `host localhost: login "", loopback false, the store can't tell who you are`, get(t, tagged, node, "localhost"),
+		"a tagged device")
 }
 
 // A tagged node belongs to no login, so it reports joining as no one.
@@ -115,9 +106,7 @@ func TestATaggedNodeJoinsAsNoOne(t *testing.T) {
 
 	s := start(t, node, echoCaller)
 
-	if owner := <-s.owners; owner != (core.Person{}) {
-		t.Errorf("joined as %+v, want no one", owner)
-	}
+	assert.Zero(t, <-s.owners, "joined as, want no one")
 }
 
 // Serve records who joined before it listens; when that fails, it stops.
@@ -128,9 +117,8 @@ func TestServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
 
 	err := node.Serve(t.Context(), echoCaller, echoApp, func(context.Context, core.Person) error { return boom })
 
-	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "record who joined the store: ") {
-		t.Errorf("Serve = %v, want the joined error", err)
-	}
+	assert.ErrorIs(t, err, boom)
+	assert.EqualError(t, err, "record who joined the store: boom")
 }
 
 func TestOwner(t *testing.T) {
@@ -150,9 +138,7 @@ func TestOwner(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := owner(&ipnstate.Status{Self: tt.self, User: users}); got != tt.want {
-				t.Errorf("owner() = %+v, want %+v", got, tt.want)
-			}
+			assert.Equal(t, tt.want, owner(&ipnstate.Status{Self: tt.self, User: users}))
 		})
 	}
 }
@@ -177,9 +163,10 @@ func TestPerson(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, ok := person(tt.who, tt.err); got != tt.want || ok != tt.ok {
-				t.Errorf("person() = %+v, %v; want %+v, %v", got, ok, tt.want, tt.ok)
-			}
+			got, ok := person(tt.who, tt.err)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.ok, ok)
 		})
 	}
 }
@@ -201,7 +188,5 @@ func TestARequestWhoIsCantPlaceGetsNoCaller(t *testing.T) {
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
 	phone := up(t, url, "phone")
 
-	if got, want := get(t, phone, node, "localhost"), `host localhost: login "", loopback false, the store can't tell who you are`; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
+	assert.Equal(t, `host localhost: login "", loopback false, the store can't tell who you are`, get(t, phone, node, "localhost"))
 }

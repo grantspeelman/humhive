@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"tailscale.com/tsnet"
 )
 
@@ -65,64 +67,45 @@ func TestServesEachAppOnItsOwnPort(t *testing.T) {
 	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert}}
 	// Asked for before the node serves: it's opened once it does.
 	node.ServeApp(8400)
-	if got := node.AppHost(8400); got != "" {
-		t.Errorf("AppHost(8400) before joining = %q, want none", got)
-	}
+	assert.Empty(t, node.AppHost(8400), "AppHost(8400) before joining")
 
 	s := start(t, node, echoCaller)
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
-	if got, want := node.AppHost(8400), domain+":8400"; got != want {
-		t.Errorf("AppHost(8400) = %q, want %q", got, want)
-	}
+	assert.Equal(t, domain+":8400", node.AppHost(8400))
 	phone := up(t, url, "phone")
 	phoneIs := `"user-2@fake-control.example.net", <nil>`
-	if got := appPage(t, phone, node, 8400); got != "app 8400 to "+phoneIs {
-		t.Errorf("app port 8400 = %q, want the app's handler, to the phone's login", got)
-	}
+	assert.Equal(t, "app 8400 to "+phoneIs, appPage(t, phone, node, 8400), "app port 8400, want the app's handler, to the phone's login")
 	// Port 443 is still the store's handler, not an app's.
-	if got := get(t, phone, node, ""); !strings.HasPrefix(got, "host "+domain+": ") {
-		t.Errorf("port 443 = %q, want the store's handler", got)
-	}
+	got := get(t, phone, node, "")
+	assert.True(t, strings.HasPrefix(got, "host "+domain+": "), "port 443 = %q, want the store's handler", got)
 
 	// A port asked for while it serves opens at once; asking twice opens it
 	// once.
 	node.ServeApp(8401)
 	node.ServeApp(8401)
-	if got := appPage(t, phone, node, 8401); got != "app 8401 to "+phoneIs {
-		t.Errorf("app port 8401 = %q, want the app's handler", got)
-	}
+	assert.Equal(t, "app 8401 to "+phoneIs, appPage(t, phone, node, 8401), "app port 8401, want the app's handler")
 
 	// A stopped port closes.
 	node.StopApp(8400)
 	node.StopApp(8999)
-	if body, err := getApp(t, phone, node, 8400); err == nil {
-		t.Errorf("app port 8400 once stopped = %q, want nothing listening", body)
-	}
+	body, err := getApp(t, phone, node, 8400)
+	assert.Error(t, err, "app port 8400 once stopped = %q, want nothing listening", body)
 
 	// A port something else holds is told, and the rest serve on.
 	taken, err := node.server.Listen("tcp", ":8402")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer taken.Close()
 	node.ServeApp(8402)
-	want := "humhive: couldn't open the app port 8402 on the tailnet ("
-	if out := s.out.String(); !strings.Contains(out, want) || !strings.Contains(out, "it's tried again at the next start\n") {
-		t.Errorf("the node said %q, want %q...", out, want)
-	}
-	if got := appPage(t, phone, node, 8401); got != "app 8401 to "+phoneIs {
-		t.Errorf("app port 8401 after the failure = %q, want the app's handler", got)
-	}
+	out := s.out.String()
+	assert.Contains(t, out, "humhive: couldn't open the app port 8402 on the tailnet (")
+	assert.Contains(t, out, "it's tried again at the next start\n")
+	assert.Equal(t, "app 8401 to "+phoneIs, appPage(t, phone, node, 8401), "app port 8401 after the failure, want the app's handler")
 
 	s.cancel()
 	s.wait(t)
-	if got := node.AppHost(8401); got != "" {
-		t.Errorf("AppHost(8401) after Serve = %q, want none", got)
-	}
+	assert.Empty(t, node.AppHost(8401), "AppHost(8401) after Serve")
 	// The ports still asked for are kept, not open, for the next Serve.
 	node.mu.Lock()
 	defer node.mu.Unlock()
-	if len(node.apps) != 2 || node.apps[8401] != nil || node.apps[8402] != nil {
-		t.Errorf("apps after Serve = %v, want 8401 and 8402, neither open", node.apps)
-	}
+	assert.Equal(t, map[int]*http.Server{8401: nil, 8402: nil}, node.apps, "apps after Serve, want 8401 and 8402, neither open")
 }

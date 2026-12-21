@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // domainStore is a Store whose Domain answers domain, or err; nothing else
@@ -28,17 +30,11 @@ func TestStorePage(t *testing.T) {
 		{domainStore{}, ""},
 		{domainStore{err: errors.New("the store isn't running")}, ""},
 	} {
-		if got := storePage(t.Context(), tt.store); got != tt.want {
-			t.Errorf("storePage with domain %q and error %v = %q, want %q", tt.store.domain, tt.store.err, got, tt.want)
-		}
+		assert.Equal(t, tt.want, storePage(t.Context(), tt.store), "storePage with domain %q and error %v", tt.store.domain, tt.store.err)
 	}
 }
 
 func TestStorePageNote(t *testing.T) {
-	if got := storePageNote(t.Context(), domainStore{domain: "h.ts.net"}, "page %s."); got != "page https://h.ts.net/." {
-		t.Errorf("storePageNote with a domain = %q", got)
-	}
-	if got := storePageNote(t.Context(), domainStore{}, "page %s."); got != "" {
-		t.Errorf("storePageNote without an address = %q, want nothing", got)
-	}
+	assert.Equal(t, "page https://h.ts.net/.", storePageNote(t.Context(), domainStore{domain: "h.ts.net"}, "page %s."))
+	assert.Empty(t, storePageNote(t.Context(), domainStore{}, "page %s."))
 }

@@ -2,12 +2,14 @@ package sqlite
 
 import (
 	"database/sql"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/core"
 )
@@ -28,15 +30,10 @@ func oldDatabase(t *testing.T, statements string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ExecContext(t.Context(), statements); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	_, err = old.ExecContext(t.Context(), statements)
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
 	return path
 }
 
@@ -44,9 +41,7 @@ func oldDatabase(t *testing.T, statements string) string {
 func dbVersion(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	var v int
-	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM goose_db_version").Scan(&v); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM goose_db_version").Scan(&v))
 	return v
 }
 
@@ -54,10 +49,8 @@ func dbVersion(t *testing.T, db *sql.DB) int {
 func hasColumn(t *testing.T, db *sql.DB, column string) bool {
 	t.Helper()
 	var has bool
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT count(*) > 0 FROM pragma_table_info('apps') WHERE name = ?`, column).Scan(&has); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT count(*) > 0 FROM pragma_table_info('apps') WHERE name = ?`, column).Scan(&has))
 	return has
 }
 
@@ -66,9 +59,7 @@ func hasColumn(t *testing.T, db *sql.DB, column string) bool {
 func opened(t *testing.T, path string) *Store {
 	t.Helper()
 	store, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	return store
 }
@@ -77,9 +68,7 @@ func opened(t *testing.T, path string) *Store {
 // run on a database that has had them.
 func reopened(t *testing.T, store *Store, path string) *Store {
 	t.Helper()
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Close())
 	return opened(t, path)
 }
 
@@ -88,21 +77,12 @@ func TestOpenMigratesANewDatabase(t *testing.T) {
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 4 {
-		t.Errorf("version = %d, want 4", v)
-	}
-	if !hasColumn(t, store.db, "owner_login") || !hasColumn(t, store.db, "owner_name") {
-		t.Error("apps has no owner columns")
-	}
-	if !hasColumn(t, store.db, "sharing") {
-		t.Error("apps has no sharing column")
-	}
-	if !hasColumn(t, store.db, "port") {
-		t.Error("apps has no port column")
-	}
-	if v := dbVersion(t, reopened(t, store, path).db); v != 4 {
-		t.Errorf("version after reopening = %d, want 4", v)
-	}
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
+	assert.True(t, hasColumn(t, store.db, "owner_login"), "apps has no owner_login column")
+	assert.True(t, hasColumn(t, store.db, "owner_name"), "apps has no owner_name column")
+	assert.True(t, hasColumn(t, store.db, "sharing"), "apps has no sharing column")
+	assert.True(t, hasColumn(t, store.db, "port"), "apps has no port column")
+	assert.Equal(t, 4, dbVersion(t, reopened(t, store, path).db), "version after reopening")
 }
 
 // A database made before apps had owners gets the owner columns and the
@@ -111,22 +91,19 @@ func TestOpenUpgradesADatabaseFromBeforeOwners(t *testing.T) {
 	path := oldDatabase(t, beforeOwners)
 
 	store := opened(t, path)
-	if v := dbVersion(t, store.db); v != 4 {
-		t.Errorf("version = %d, want 4", v)
-	}
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
 	// It's Just me, as every app is until its owner shares it.
-	if app, err := store.Get(t.Context(), "todo"); err != nil || app.Owner != (core.Person{}) || app.Sharing != core.JustMe {
-		t.Errorf("Get(todo) = %+v, %v; want it without an owner yet, Just me", app, err)
-	}
-	if _, err := store.RecordAdmin(t.Context(), gman); err != nil {
-		t.Fatal(err)
-	}
+	app, err := store.Get(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Zero(t, app.Owner, "Get(todo), want it without an owner yet")
+	assert.Equal(t, core.JustMe, app.Sharing, "Get(todo) sharing")
+	_, err = store.RecordAdmin(t.Context(), gman)
+	require.NoError(t, err)
 
 	// Opening it again runs no migration twice, and keeps the owner.
-	again := reopened(t, store, path)
-	if app, err := again.Get(t.Context(), "todo"); err != nil || app.Owner != gman {
-		t.Errorf("Get(todo) after reopening = %+v, %v; want it Gman's", app, err)
-	}
+	app, err = reopened(t, store, path).Get(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Equal(t, gman, app.Owner, "Get(todo) after reopening")
 }
 
 // A database the hand-written migration (before goose) brought to
@@ -148,21 +125,19 @@ PRAGMA user_version = 1`)
 
 	store := opened(t, path)
 
-	if v := dbVersion(t, store.db); v != 4 {
-		t.Errorf("version = %d, want 4", v)
-	}
-	if admin, err := store.Admin(t.Context()); err != nil || admin != gman {
-		t.Errorf("Admin() = %+v, %v; want Gman kept", admin, err)
-	}
-	if app, err := store.Get(t.Context(), "notes"); err != nil || app.Owner != sam || app.Sharing != core.JustMe {
-		t.Errorf("Get(notes) = %+v, %v; want it still Sam's, Just me", app, err)
-	}
-	if _, err := store.RecordAdmin(t.Context(), core.Person{}); err != nil {
-		t.Fatal(err)
-	}
-	if app, err := reopened(t, store, path).Get(t.Context(), "todo"); err != nil || app.Owner != gman {
-		t.Errorf("Get(todo) = %+v, %v; want it the admin's", app, err)
-	}
+	assert.Equal(t, 4, dbVersion(t, store.db), "version")
+	admin, err := store.Admin(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, gman, admin, "Admin(), want Gman kept")
+	app, err := store.Get(t.Context(), "notes")
+	require.NoError(t, err)
+	assert.Equal(t, sam, app.Owner, "Get(notes), want it still Sam's")
+	assert.Equal(t, core.JustMe, app.Sharing, "Get(notes) sharing")
+	_, err = store.RecordAdmin(t.Context(), core.Person{})
+	require.NoError(t, err)
+	app, err = reopened(t, store, path).Get(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Equal(t, gman, app.Owner, "Get(todo), want it the admin's")
 }
 
 // A database from a newer humhive, with migrations this one doesn't know,
@@ -170,14 +145,11 @@ PRAGMA user_version = 1`)
 func TestOpenLeavesANewerDatabaseAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	store := opened(t, path)
-	if _, err := store.db.ExecContext(t.Context(),
-		`INSERT INTO goose_db_version (version_id, is_applied) VALUES (99, 1)`); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.db.ExecContext(t.Context(),
+		`INSERT INTO goose_db_version (version_id, is_applied) VALUES (99, 1)`)
+	require.NoError(t, err)
 
-	if v := dbVersion(t, reopened(t, store, path).db); v != 99 {
-		t.Errorf("version = %d, want 99 left alone", v)
-	}
+	assert.Equal(t, 99, dbVersion(t, reopened(t, store, path).db), "version, want 99 left alone")
 }
 
 // A migration that fails changes nothing, and the store doesn't open.
@@ -186,56 +158,42 @@ func TestOpenFailsWhenAMigrationFails(t *testing.T) {
 	path := oldDatabase(t, beforeOwners+`;
 CREATE INDEX admin ON versions (app_id)`)
 
-	store, err := Open(t.Context(), path)
+	_, err := Open(t.Context(), path)
 
-	if err == nil || !strings.HasPrefix(err.Error(), "update the database: ") {
-		t.Errorf("Open() = %v, %v; want the migration's error", store, err)
+	if assert.Error(t, err, "Open(), want the migration's error") {
+		assert.True(t, strings.HasPrefix(err.Error(), "update the database: "), "got %q", err)
 	}
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer db.Close()
-	if v := dbVersion(t, db); v != 1 {
-		t.Errorf("version after the failed migration = %d, want 1", v)
-	}
-	if hasColumn(t, db, "owner_login") {
-		t.Error("apps has owner_login; want migration 2 rolled back")
-	}
+	assert.Equal(t, 1, dbVersion(t, db), "version after the failed migration")
+	assert.False(t, hasColumn(t, db, "owner_login"), "apps has owner_login; want migration 2 rolled back")
 }
 
 // Migrations goose can't read (an SQL one with the Go one's number) run
 // nothing.
 func TestMigrateFailsOnMigrationsItCantRead(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer db.Close()
 
 	err = migrate(t.Context(), db, fstest.MapFS{"00002_clash.sql": {Data: []byte("-- +goose Up\nSELECT 1;")}})
 
-	if err == nil || !strings.HasPrefix(err.Error(), "read the database's migrations: ") {
-		t.Errorf("migrate() = %v, want the error reading the migrations", err)
-	}
+	require.Error(t, err, "migrate(), want the error reading the migrations")
+	assert.True(t, strings.HasPrefix(err.Error(), "read the database's migrations: "), "got %q", err)
 }
 
 // addOwners reports a failed look at the apps table's columns.
 func TestAddOwnersReportsAFailedLook(t *testing.T) {
 	store := memory(t)
 	tx, err := store.db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Rollback(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, tx.Rollback())
 
 	err = addOwners(t.Context(), tx)
 
-	if err == nil || !strings.HasPrefix(err.Error(), "look for apps.owner_login: ") {
-		t.Errorf("addOwners() = %v, want the error looking for the column", err)
-	}
+	require.Error(t, err, "addOwners(), want the error looking for the column")
+	assert.True(t, strings.HasPrefix(err.Error(), "look for apps.owner_login: "), "got %q", err)
 }
 
 // A database from before apps had ports (version 3) gives its apps ports
@@ -249,21 +207,16 @@ INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-4', 'twin', 'Twi
 	store := opened(t, path)
 
 	apps, err := store.List(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	ports := map[string]int{}
 	for _, app := range apps {
 		ports[app.Slug] = app.Port
 	}
 	// Two added at the same time go in the order they were written.
-	if want := map[string]int{"todo": 8400, "middle": 8401, "newest": 8402, "twin": 8403}; !maps.Equal(ports, want) {
-		t.Errorf("ports = %v, want %v", ports, want)
-	}
+	assert.Equal(t, map[string]int{"todo": 8400, "middle": 8401, "newest": 8402, "twin": 8403}, ports)
 	added, err := store.Add(t.Context(), todo("id-5", "later"), core.AppPorts)
-	if err != nil || added.Port != 8404 {
-		t.Errorf("Add() = %+v, %v; want the next port, 8404", added, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 8404, added.Port, "Add(), want the next port")
 }
 
 // A database with no apps gives the first app the range's first port.
@@ -273,9 +226,8 @@ DELETE FROM apps`))
 
 	added, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
 
-	if err != nil || added.Port != 8400 {
-		t.Errorf("Add() = %+v, %v; want port 8400", added, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 8400, added.Port)
 }
 
 // Two apps can't have the same port.
@@ -284,9 +236,7 @@ func TestPortsAreUnique(t *testing.T) {
 
 	_, err := store.Add(t.Context(), todo("id-2", "other"), core.AppPorts)
 
-	if err == nil {
-		t.Error("Add() with a port another app has: no error")
-	}
+	assert.Error(t, err, "Add() with a port another app has")
 }
 
 // The migration's first port, written into 00004_app_ports.sql, is
@@ -296,7 +246,6 @@ func TestMigratedPortsStartAtTheAppRange(t *testing.T) {
 
 	app, err := store.Get(t.Context(), "todo")
 
-	if err != nil || app.Port != core.AppPorts.First {
-		t.Errorf("Get() = %+v, %v; want port %d, core.AppPorts.First", app, err, core.AppPorts.First)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, core.AppPorts.First, app.Port, "want core.AppPorts.First")
 }
