@@ -2,11 +2,9 @@ package tailnet
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,13 +32,7 @@ var echoCaller = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 // address, with the Host given (the domain when "").
 func get(t *testing.T, device *tsnet.Server, node *Node, host string) string {
 	t.Helper()
-	ip4, _ := node.server.TailscaleIPs()
-	client := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return device.Dial(ctx, network, net.JoinHostPort(ip4.String(), "443"))
-		},
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-	}}
+	client := clientOf(device, node, 443)
 	defer client.CloseIdleConnections()
 	var body []byte
 	// The first request can race the nodes' connection to DERP.
@@ -123,7 +115,7 @@ func TestServeFailsWhenItCantRecordWhoJoined(t *testing.T) {
 	node := &Node{server: testServer(t, url, Hostname), out: io.Discard}
 	boom := errors.New("boom")
 
-	err := node.Serve(t.Context(), echoCaller, func(context.Context, core.Person) error { return boom })
+	err := node.Serve(t.Context(), echoCaller, echoApp, func(context.Context, core.Person) error { return boom })
 
 	assert.ErrorIs(t, err, boom)
 	assert.EqualError(t, err, "record who joined the store: boom")

@@ -8,14 +8,23 @@ import (
 // Store keeps the apps. The real one is SQLite (internal/sqlite), with an
 // in-memory mode for tests.
 type Store interface {
-	// Add saves a new app, with its sharing. It returns ErrSlugTaken, and
-	// saves nothing, when another app already has the slug.
-	Add(ctx context.Context, app App) error
+	// Add saves a new app, with its sharing, and gives it the next port
+	// in ports that no app has ever had, in the same step, so two apps
+	// added at once never get the same one. It keeps the highest port it
+	// has given, so a removed app's port is never given again (ADR 0025).
+	// It returns the app as saved, with its port. It returns ErrSlugTaken
+	// when another app already has the slug, and ErrNoPortsLeft once every
+	// port in ports has been given, and then saves nothing and gives no
+	// port.
+	Add(ctx context.Context, app App, ports PortRange) (App, error)
 	// List returns every app, oldest first, without their HTML. Who may
 	// see which is the Service's to decide.
 	List(ctx context.Context) ([]App, error)
 	// Get returns the app with the slug, HTML included, or ErrNotFound.
 	Get(ctx context.Context, slug string) (App, error)
+	// GetByPort returns the app with the port, HTML included, or
+	// ErrNotFound.
+	GetByPort(ctx context.Context, port int) (App, error)
 	// Replace gives the app with app.Slug app's name and HTML, keeping the
 	// version it replaces, with the time it was replaced (at), for a later
 	// restore (D30), its owner and its sharing. It does so only if
@@ -57,8 +66,9 @@ type IDs interface {
 }
 
 // Tailnet is the store's node on the owner's tailnet, which the apps' links
-// lead to (ADR 0013). The real one is internal/tailnet (tsnet); the fake is
-// internal/fake.
+// lead to: the store page on port 443, and each app on a port of its own
+// (ADRs 0025 and 0028). The real one is internal/tailnet (tsnet); the fakes
+// are internal/fake's.
 type Tailnet interface {
 	// Domain returns the store's name on the tailnet, like
 	// humhive.tail1234.ts.net, or "" until the store has joined it (the
@@ -69,6 +79,21 @@ type Tailnet interface {
 	// waits for that login, or "" when it isn't waiting for one (it has
 	// joined, or is still starting).
 	LoginLink() string
+	// AppHost returns the host and port an app on the port opens at, like
+	// humhive.tail1234.ts.net:8400, or "" until the store has joined the
+	// tailnet. An adapter may give another host and port than the stored
+	// one.
+	AppHost(port int) string
+	// ServeApp opens a listener for the app on the port, if it has none,
+	// where the node serves that app to the tailnet. Until the node serves,
+	// it only records the port, and opens it once it does. A listener that
+	// can't be opened is reported on the node's output rather than here:
+	// the app is in the store all the same, and opens again at the next
+	// start.
+	ServeApp(port int)
+	// StopApp closes the app's listener on the port, if it has one, and
+	// forgets the port, so it isn't opened at the next join.
+	StopApp(port int)
 }
 
 // Who is calling (the identity port) comes with each request instead of

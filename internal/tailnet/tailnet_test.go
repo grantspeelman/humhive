@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -176,7 +177,7 @@ func start(t *testing.T, node *Node, handler http.Handler) *started {
 		s.owners <- p
 		return nil
 	}
-	go func() { s.done <- node.Serve(ctx, handler, joined) }()
+	go func() { s.done <- node.Serve(ctx, handler, echoApp, joined) }()
 	t.Cleanup(func() {
 		cancel()
 		s.wait(t)
@@ -201,6 +202,15 @@ func (s *started) wait(t *testing.T) error {
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	require.Eventually(t, cond, 30*time.Second, 10*time.Millisecond, "timed out waiting for %s", what)
+}
+
+// echoApp is the handler of the app on the port: it answers with the port
+// and who is calling.
+func echoApp(port int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := core.CallerOf(r.Context())
+		fmt.Fprintf(w, "app %d to %q, %v", port, c.Login, err)
+	})
 }
 
 // echoHost answers with the request's Host.
@@ -346,7 +356,7 @@ func TestServeFailsWhenTailscaleCantStart(t *testing.T) {
 	// Tailscale's state directory is a file.
 	node := New(file, io.Discard)
 
-	err := node.Serve(t.Context(), echoHost, nil)
+	err := node.Serve(t.Context(), echoHost, echoApp, nil)
 
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "start Tailscale: "), "Serve = %v, want the start error", err)
@@ -358,7 +368,7 @@ func TestServeFailsWhenItCantJoin(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := node.Serve(ctx, echoHost, nil)
+	err := node.Serve(ctx, echoHost, echoApp, nil)
 
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "join the tailnet: "), "Serve = %v, want the join error", err)

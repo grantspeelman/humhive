@@ -17,11 +17,13 @@ import (
 // LocalTailnet is the tailnet of the end-to-end test build (`go build -tags
 // e2e`, D29 in plans/first-workflow-skeleton.md): a fake Tailnet whose Serve
 // really serves, over HTTPS on a port of 127.0.0.1 with httptest's
-// self-signed certificate, and joins as that address (127.0.0.1:<port>). The
-// apps' links are then https://127.0.0.1:<port>/apps/<slug>/, which a
-// browser on this machine can open (ignoring the certificate), as the
-// owner's phone opens the ts.net ones. The Host check accepts 127.0.0.1 with
-// any port.
+// self-signed certificate, and joins as that address (127.0.0.1:<port>).
+// Each app port the store asks for (ServeApp) gets a free port of 127.0.0.1
+// of its own, served the same way with that app's handler, so the apps'
+// links are https://127.0.0.1:<its port>/, which a browser on this machine
+// can open (ignoring the certificate), as the owner's phone opens the
+// ts.net ones: AppHost maps the stored port to it. The Host check accepts
+// 127.0.0.1 with any port.
 //
 // Only the e2e build uses it (internal/cli/tailnet_e2e.go), so a released
 // humhive, which doesn't import this package, can't be pointed at it. It
@@ -46,14 +48,39 @@ import (
 // HTTPS on a second free port of 127.0.0.1, where every caller is
 // FamilyMember, as if WhoIs had found them on their phone. The listener a
 // request arrives on decides who it's from, as on the real node; neither
-// the Host header nor the address does. The apps' links still lead to the
-// owner's address, so a test opens an app as FamilyMember at its path on
-// the family member's address.
+// the Host header nor the address does. Each app port has a second
+// listener too, where every caller is FamilyMember. The apps' links lead to
+// the owner's listeners, so it prints both addresses of each app port as it
+// opens them (appLine), and a test opens an app as FamilyMember at the
+// family member's address of its port.
 type LocalTailnet struct {
 	*Tailnet
 	out        io.Writer
 	needsLogin bool
+
+	mu sync.Mutex
+	// apps are the app ports asked for, each with its listeners once open
+	// (nil until then).
+	apps map[int]*appListeners
+	// stopped holds the owner's address of each app port StopApp closed,
+	// which AppHost still gives, as the real node gives a removed app's
+	// address: the store answers a removal with the app as it was.
+	stopped map[int]string
+	// appHandler is the handler of the app on a port, while Serve serves;
+	// nil otherwise, when ServeApp only records the port.
+	appHandler func(port int) http.Handler
 }
+
+// appListeners are an app port's two listeners: the owner's, and the
+// family member's.
+type appListeners struct {
+	owner, family *httptest.Server
+}
+
+// appLine is the line Serve prints for each app port it opens: the port as
+// stored, the owner's address of it, the family member's name and their
+// address of it.
+const appLine = "humhive: on the local test tailnet; app port %d is at %s/, and a family member, %s, has it at %s/\n"
 
 // LoginEnv is the environment variable that, set to 1, makes the local
 // tailnet wait for a login on a fake login page before it joins.
@@ -71,7 +98,7 @@ var FamilyMember = core.Person{Login: "sam@example.com", Name: "Sam"}
 // the owner where it serves on out, as the real one does. getenv reads the
 // environment, for LoginEnv.
 func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
-	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1"}
+	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1", apps: map[int]*appListeners{}, stopped: map[int]string{}}
 	t.AddPeer("127.0.0.1", Owner)
 	return t
 }
@@ -80,10 +107,13 @@ func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
 // real one, it says how it joins, waits for the login if it needs one,
 // reports that it joined as Owner to joined (failing with joined's error),
 // then joins, then says where the store page is, for Owner and for
-// FamilyMember. Each request's caller on the owner's address is who WhoIs
-// finds at its address (Identify), and on the family member's address
-// FamilyMember.
-func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler, joined func(context.Context, core.Person) error) error {
+// FamilyMember, then opens the app ports asked for, with apps' handlers.
+// Each request's caller on the owner's addresses is who WhoIs finds at its
+// address (Identify), and on the family member's addresses FamilyMember.
+// When it returns, it closes the app ports, but remembers them for the
+// next Serve.
+func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler, apps func(port int) http.Handler,
+	joined func(context.Context, core.Person) error) error {
 	fmt.Fprintln(t.out, "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale")
 	if t.needsLogin {
 		login, opened := loginPage()
@@ -112,8 +142,83 @@ func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler, joined f
 	defer family.Close()
 	fmt.Fprintf(t.out, "humhive: on the local test tailnet; a family member, %s, has the store page at %s/\n",
 		FamilyMember.Name, family.URL)
+	t.serveApps(apps)
+	defer t.serveApps(nil)
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// serveApps opens every app port asked for with apps' handlers, or, with
+// nil, closes them all, keeping the ports for the next time.
+func (t *LocalTailnet) serveApps(apps func(port int) http.Handler) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.appHandler = apps
+	for port, l := range t.apps {
+		if apps == nil {
+			// Every port is open while Serve serves.
+			l.close()
+			t.apps[port] = nil
+		} else {
+			t.openApp(port)
+		}
+	}
+}
+
+// AppHost returns the owner's address of the app port, 127.0.0.1:<its
+// port>, once it's open, or the address it had if StopApp closed it, or ""
+// otherwise.
+func (t *LocalTailnet) AppHost(port int) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if l := t.apps[port]; l != nil {
+		return strings.TrimPrefix(l.owner.URL, "https://")
+	}
+	return t.stopped[port]
+}
+
+// ServeApp opens the app port, while Serve serves, unless it's open already;
+// otherwise it records it for Serve to open.
+func (t *LocalTailnet) ServeApp(port int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.appHandler != nil {
+		t.openApp(port)
+		return
+	}
+	// Nothing is open while Serve doesn't serve.
+	t.apps[port] = nil
+}
+
+// StopApp closes the app port, if it's open, and forgets it but for the
+// address it had.
+func (t *LocalTailnet) StopApp(port int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if l := t.apps[port]; l != nil {
+		t.stopped[port] = strings.TrimPrefix(l.owner.URL, "https://")
+		l.close()
+	}
+	delete(t.apps, port)
+}
+
+// openApp opens the app port's two listeners, with its handler, unless
+// they're open already, and prints where they are. It's called with mu held,
+// while Serve serves.
+func (t *LocalTailnet) openApp(port int) {
+	if t.apps[port] != nil {
+		return
+	}
+	app := t.appHandler(port)
+	l := &appListeners{owner: t.serveTLS(t.Identify(app)), family: t.serveTLS(as(FamilyMember, app))}
+	t.apps[port] = l
+	fmt.Fprintf(t.out, appLine, port, l.owner.URL, FamilyMember.Name, l.family.URL)
+}
+
+// close closes both listeners.
+func (l *appListeners) close() {
+	l.owner.Close()
+	l.family.Close()
 }
 
 // serveTLS starts serving handler over HTTPS on a free port of 127.0.0.1,

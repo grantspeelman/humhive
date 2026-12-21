@@ -12,8 +12,8 @@ import (
 
 // homeScreenTags are the tags injected into every app's page when it's
 // served, so a phone can add it to the Home Screen with its own name and
-// icon (D4). The addresses are relative, so they resolve under
-// /apps/<slug>/.
+// icon (D4). The addresses are relative to the page, at the root of the
+// app's own port.
 const homeScreenTags = `<link rel="manifest" href="manifest.webmanifest">` +
 	`<link rel="apple-touch-icon" href="icon-192.png">`
 
@@ -95,11 +95,12 @@ type manifestIcon struct {
 	Type  string `json:"type"`
 }
 
-// appManifest returns the web manifest of the app, as JSON. The icons'
-// addresses are relative, so they resolve against the manifest's own,
-// /apps/<slug>/manifest.webmanifest.
+// appManifest returns the web manifest of the app, as JSON. The app is the
+// whole of its own origin (its own port), so it starts at, and its scope
+// is, the root. The icons' addresses are relative, so they resolve against
+// the manifest's own, /manifest.webmanifest.
 func appManifest(app App) []byte {
-	path := "/apps/" + app.Slug + "/"
+	const path = "/"
 	color := hexColor(iconColor(app.Slug))
 	m := manifest{
 		ID:              path,

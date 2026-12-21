@@ -96,16 +96,18 @@ func TestAPIAcceptsLocalHostsWithTheHeader(t *testing.T) {
 }
 
 // The store's name on the tailnet is a Host it answers to, with or without
-// the port, once it has joined (S4).
+// the port, once it has joined (S4), on the store's listener and an app's.
 func TestAPIAndAppsAcceptTheTailnetName(t *testing.T) {
-	h, service := newHandler(t)
-	deploy(t, service, "<title>Todo</title>")
+	service := samsTodo(t)
+	h, app := as(sam, storeHandler(service, testPage)), as(sam, NewAppHandler(service, 8400))
 	for _, host := range []string{domain, domain + ":443"} {
 		w := serve(h, apiRequest(host, true))
 		assert.Equal(t, http.StatusOK, w.Code, "API with Host %q", host)
 		assert.Contains(t, w.Body.String(), `"slug":"todo"`, "API with Host %q", host)
-		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/apps/todo/", nil)
-		assert.Equal(t, http.StatusOK, serve(h, r).Code, "GET https://%s/apps/todo/", host)
+	}
+	for _, host := range []string{domain, domain + ":8400"} {
+		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+		assert.Equal(t, http.StatusOK, serve(app, r).Code, "GET https://%s/ on the app's port", host)
 	}
 }
 
@@ -170,22 +172,27 @@ func TestUploadWithoutTheHeaderIsRejected(t *testing.T) {
 	assert.Empty(t, apps, "the upload added apps")
 }
 
-func TestAppsGetTheHostCheckToo(t *testing.T) {
-	h, service := newHandler(t)
-	deploy(t, service, "<title>Todo</title>")
-	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
-	r.Host = "evil.example"
+// appPaths are the paths an app's own listener serves.
+var appPaths = []string{"/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"}
 
-	assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "app with Host evil.example")
+func TestAppsGetTheHostCheckToo(t *testing.T) {
+	service := samsTodo(t)
+	h := as(sam, NewAppHandler(service, 8400))
+	for _, path := range appPaths {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "evil.example:8400"
+
+		assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "GET %s with Host evil.example", path)
+	}
 }
 
-func TestServesAnApp(t *testing.T) {
-	h, service := newHandler(t)
-	deploy(t, service, "<!doctype html><title>Todo</title><h1>Todo</h1>")
-	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
-	r.Host = "localhost:4747"
+func TestServesAnAppAtTheRootOfItsPort(t *testing.T) {
+	service, _ := newStore(t)
+	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<!doctype html><title>Todo</title><h1>Todo</h1>"))
+	require.NoError(t, err)
+	h := as(sam, NewAppHandler(service, 8400))
 
-	w := serve(h, r)
+	w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400/", nil))
 
 	// The page, with the Home Screen tags injected.
 	want := `<!doctype html><link rel="manifest" href="manifest.webmanifest">` +
@@ -201,34 +208,50 @@ func TestServesAnApp(t *testing.T) {
 	}
 }
 
-func TestAppWithoutTheSlashRedirects(t *testing.T) {
-	h, _ := newHandler(t)
-	r := httptest.NewRequest(http.MethodGet, "/apps/todo", nil)
-	r.Host = "localhost"
+// An app's port serves the app and nothing else: not the store page, not
+// the API, not another app's old path.
+func TestAnAppsPortServesNothingElse(t *testing.T) {
+	service := samsTodo(t)
+	h := as(sam, NewAppHandler(service, 8400))
+	for _, path := range []string{
+		"/graphql", "/main.dart.js", "/index.html", "/nope", "/other.js", "/icon-180.png",
+		"/apps/todo/", "/apps/todo", "/manifest.webmanifest/", "/__inline/x.js",
+	} {
+		r := httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil)
 
-	w := serve(h, r)
-
-	assert.Equal(t, http.StatusMovedPermanently, w.Code)
-	assert.Equal(t, "/apps/todo/", w.Header().Get("Location"))
+		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s on the app's port", path)
+	}
+	// The API can't be used there, header or not.
+	w := serve(h, apiRequest(domain+":8400", true))
+	assert.Equal(t, http.StatusNotFound, w.Code, "POST /graphql on the app's port: %q", w.Body)
+	w = serve(h, httptest.NewRequest(http.MethodPost, "https://"+domain+":8400/", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code, "POST / on the app's port")
 }
 
-func TestNotFound(t *testing.T) {
-	h, _ := newHandler(t)
-	for _, path := range []string{
-		"/apps/nope/", "/apps/nope/other.js", "/apps/",
-		"/apps/nope/manifest.webmanifest", "/apps/nope/icon-192.png", "/apps/nope/icon-512.png", "/apps/nope/icon-180.png",
-	} {
-		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.Host = "localhost"
+// A port finds its app by the port, never by a slug: once the app is
+// removed its port serves nothing, even when a new app has its slug.
+func TestAPortWhoseAppWasRemovedServesNothing(t *testing.T) {
+	service := samsTodo(t)
+	sams := core.WithCaller(t.Context(), sam)
+	_, err := service.Remove(sams, "todo")
+	require.NoError(t, err)
+	_, err = service.Deploy(sams, []byte("<title>Todo</title><p>again"))
+	require.NoError(t, err)
 
-		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s", path)
+	for _, path := range appPaths {
+		r := httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil)
+		w := serve(as(sam, NewAppHandler(service, 8400)), r)
+		assert.Equal(t, http.StatusNotFound, w.Code, "GET %s on the removed app's port", path)
 	}
+	w := serve(as(sam, NewAppHandler(service, 8401)), httptest.NewRequest(http.MethodGet, "https://"+domain+":8401/", nil))
+	assert.Equal(t, http.StatusOK, w.Code, "GET / on the new app's port")
+	assert.Contains(t, w.Body.String(), "<p>again", "GET / on the new app's port, want the new app")
 }
 
 func TestServesAnAppsManifestAndIcons(t *testing.T) {
-	h, service := newHandler(t)
-	deploy(t, service, "<title>Todo</title>")
-	manifest, err := service.Manifest(onLaptop(t), "todo")
+	service := samsTodo(t)
+	h := as(sam, NewAppHandler(service, 8400))
+	manifest, err := service.Manifest(core.WithCaller(t.Context(), sam), 8400)
 	require.NoError(t, err)
 
 	for path, want := range map[string]struct {
@@ -236,14 +259,11 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 		size                      int // of the icon; 0 for the manifest
 	}{
 		// The manifest follows the app's name; the icons only its slug.
-		"/apps/todo/manifest.webmanifest": {"application/manifest+json", "no-cache", 0},
-		"/apps/todo/icon-192.png":         {"image/png", "public, max-age=604800", 192},
-		"/apps/todo/icon-512.png":         {"image/png", "public, max-age=604800", 512},
+		"/manifest.webmanifest": {"application/manifest+json", "no-cache", 0},
+		"/icon-192.png":         {"image/png", "public, max-age=604800", 192},
+		"/icon-512.png":         {"image/png", "public, max-age=604800", 512},
 	} {
-		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.Host = "localhost:4747"
-
-		w := serve(h, r)
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil))
 
 		assert.Equal(t, http.StatusOK, w.Code, "GET %s", path)
 		for k, v := range map[string]string{
@@ -264,27 +284,62 @@ func TestServesAnAppsManifestAndIcons(t *testing.T) {
 	}
 }
 
-func TestManifestAndIconsGetTheHostCheckToo(t *testing.T) {
-	h, service := newHandler(t)
-	deploy(t, service, "<title>Todo</title>")
-	for _, path := range []string{"/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
-		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.Host = "evil.example"
-
-		assert.Equal(t, http.StatusMisdirectedRequest, serve(h, r).Code, "GET %s with Host evil.example", path)
-	}
-}
-
 func TestStoreFailureIs500(t *testing.T) {
 	service, store := newStore(t)
+	app := Loopback(NewAppHandler(service, 8400))
 	h := Loopback(NewHandler(service))
 	store.Close()
-	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
+	for _, path := range appPaths {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
-		assert.Equal(t, http.StatusInternalServerError, serve(h, r).Code, "GET %s with a closed store", path)
+		assert.Equal(t, http.StatusInternalServerError, serve(app, r).Code, "GET %s with a closed store", path)
 	}
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
+	r.Host = "localhost"
+	assert.Equal(t, http.StatusInternalServerError, serve(h, r).Code, "GET /apps/todo/ with a closed store")
+}
+
+// Old app links on the store's listener send the caller on to the app's own
+// address, with the rest of the path and the query; they serve no app.
+func TestOldLinksRedirectToTheAppsOwnAddress(t *testing.T) {
+	service := samsTodo(t)
+	h := Loopback(storeHandler(service, testPage))
+	for path, want := range map[string]string{
+		"/apps/todo":                       "https://" + domain + ":8400/",
+		"/apps/todo/":                      "https://" + domain + ":8400/",
+		"/apps/todo/manifest.webmanifest":  "https://" + domain + ":8400/manifest.webmanifest",
+		"/apps/todo/a%20b/c%2Fd?x=1&y=%20": "https://" + domain + ":8400/a%20b/c%2Fd?x=1&y=%20",
+	} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost:4747"
+
+		w := serve(h, r)
+
+		assert.Equal(t, http.StatusFound, w.Code, "GET %s", path)
+		assert.Equal(t, want, w.Header().Get("Location"), "GET %s", path)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), "GET %s", path)
+	}
+	for _, path := range []string{"/apps/nope/", "/apps/nope", "/apps/nope/manifest.webmanifest", "/apps/"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost"
+
+		assert.Equal(t, http.StatusNotFound, serve(h, r).Code, "GET %s", path)
+	}
+}
+
+// Before the store has joined the tailnet, an old link has nowhere to go.
+func TestOldLinksBeforeJoiningSayWhereTheAppWillBe(t *testing.T) {
+	service, _ := storetest.NewService(t, time.Time{}, fake.NewTailnet(""))
+	deploy(t, service, "<title>Todo</title>")
+	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
+	r.Host = "localhost:4747"
+
+	w := serve(Loopback(NewHandler(service)), r)
+
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, "GET /apps/todo/ before joining")
+	assert.Equal(t, "humhive: this app opens at its own address on your tailnet, once the store has joined it. "+
+		"Log in to Tailscale from the store page here first.\n", w.Body.String(), "GET /apps/todo/ before joining")
 }
 
 // as returns next with every request's caller set to c, as the tailnet node
@@ -298,27 +353,35 @@ func as(c core.Caller, next http.Handler) http.Handler {
 // Without a caller the store can tell, every route says so and serves
 // nothing, whatever the Host: a Host of localhost doesn't make a caller.
 func TestACallerTheStoreCantTellGetsNothing(t *testing.T) {
-	service, _ := newStore(t)
-	deploy(t, service, "<title>Todo</title>")
-	for name, h := range map[string]http.Handler{
-		"no caller":                          storeHandler(service, testPage),
-		"a tailnet caller WhoIs gave no one": as(core.Caller{}, storeHandler(service, testPage)),
-		"a tagged device":                    as(core.Caller{Person: core.Person{Name: "tagged-devices"}}, storeHandler(service, testPage)),
+	service := samsTodo(t)
+	for name, wrap := range map[string]func(http.Handler) http.Handler{
+		"no caller":                          func(h http.Handler) http.Handler { return h },
+		"a tailnet caller WhoIs gave no one": func(h http.Handler) http.Handler { return as(core.Caller{}, h) },
+		"a tagged device": func(h http.Handler) http.Handler {
+			return as(core.Caller{Person: core.Person{Name: "tagged-devices"}}, h)
+		},
 	} {
+		h, app := wrap(storeHandler(service, testPage)), wrap(NewAppHandler(service, 8400))
 		for _, host := range []string{"localhost:4747", "127.0.0.1", domain} {
 			api := serve(h, apiRequest(host, true))
 			assert.Equal(t, http.StatusForbidden, api.Code, "%s, Host %s: API", name, host)
 			assert.Equal(t, "application/json", api.Header().Get("Content-Type"), "%s, Host %s: API", name, host)
 			assert.Equal(t, `{"errors":[{"message":"the store can't tell who you are"}]}`+"\n", api.Body.String(),
 				"%s, Host %s: API, want the GraphQL error", name, host)
-			for _, path := range []string{"/", "/main.dart.js", "/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/nope"} {
-				r := httptest.NewRequest(http.MethodGet, path, nil)
+			for _, route := range []struct {
+				h    http.Handler
+				path string
+			}{
+				{h, "/"}, {h, "/main.dart.js"}, {h, "/apps/todo/"}, {h, "/nope"},
+				{app, "/"}, {app, "/manifest.webmanifest"}, {app, "/icon-192.png"}, {app, "/nope"},
+			} {
+				r := httptest.NewRequest(http.MethodGet, route.path, nil)
 				r.Host = host
-				w := serve(h, r)
-				assert.Equal(t, http.StatusForbidden, w.Code, "%s, Host %s: GET %s", name, host, path)
+				w := serve(route.h, r)
+				assert.Equal(t, http.StatusForbidden, w.Code, "%s, Host %s: GET %s", name, host, route.path)
 				assert.Equal(t, "humhive: the store can't tell who you are. "+
 					"Sign in to Tailscale on this device as yourself, or ask the store's admin.\n", w.Body.String(),
-					"%s, Host %s: GET %s", name, host, path)
+					"%s, Host %s: GET %s", name, host, route.path)
 			}
 		}
 	}
@@ -329,8 +392,8 @@ var (
 	kim = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
 )
 
-// samsTodo returns a store with an app titled Todo that Sam deployed from
-// the tailnet: Just me, as every new app is.
+// samsTodo returns a store with an app titled Todo, on port 8400, that Sam
+// deployed from the tailnet: Just me, as every new app is.
 func samsTodo(t *testing.T) *core.Service {
 	t.Helper()
 	service, _ := newStore(t)
@@ -339,7 +402,8 @@ func samsTodo(t *testing.T) *core.Service {
 	return service
 }
 
-// A tailnet caller WhoIs identified gets the store, like the laptop's.
+// A tailnet caller WhoIs identified gets the store, like the laptop's, and
+// an old link sends them on to the app.
 func TestATailnetCallerGetsTheStore(t *testing.T) {
 	service := samsTodo(t)
 	h := as(sam, storeHandler(service, testPage))
@@ -348,7 +412,9 @@ func TestATailnetCallerGetsTheStore(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code, "API")
 	assert.Contains(t, w.Body.String(), `"slug":"todo"`, "API, want the apps")
 	r := httptest.NewRequest(http.MethodGet, "https://"+domain+"/apps/todo/", nil)
-	assert.Equal(t, http.StatusOK, serve(h, r).Code, "GET /apps/todo/")
+	w = serve(h, r)
+	assert.Equal(t, http.StatusFound, w.Code, "GET /apps/todo/")
+	assert.Equal(t, "https://"+domain+":8400/", w.Header().Get("Location"), "GET /apps/todo/, want the app's port")
 }
 
 func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
@@ -363,32 +429,42 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 }
 
 // An app that isn't shared with the caller is a plain 403 that says so, and
-// names no one; shared with the family, it opens.
+// names no one, on its port and at its old link; shared with the family, it
+// opens.
 func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 	service := samsTodo(t)
-	h := as(kim, storeHandler(service, testPage))
-	paths := []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"}
+	app, h := as(kim, NewAppHandler(service, 8400)), as(kim, storeHandler(service, testPage))
+	routes := []struct {
+		h       http.Handler
+		address string
+	}{
+		{app, "https://" + domain + ":8400/"},
+		{app, "https://" + domain + ":8400/manifest.webmanifest"},
+		{app, "https://" + domain + ":8400/icon-192.png"},
+		{app, "https://" + domain + ":8400/icon-512.png"},
+		{h, "https://" + domain + "/apps/todo/"},
+	}
 
-	for _, path := range paths {
-		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+	for _, route := range routes {
+		w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil))
 
 		want := "humhive: that app is not shared with you. If you need it, ask whoever made it to share it with the family.\n"
-		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s as Kim", path)
-		assert.Equal(t, want, w.Body.String(), "GET %s as Kim", path)
+		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s as Kim", route.address)
+		assert.Equal(t, want, w.Body.String(), "GET %s as Kim", route.address)
 		for k, v := range map[string]string{
 			"Content-Type":           "text/plain; charset=utf-8",
 			"X-Content-Type-Options": "nosniff",
 			"Cache-Control":          "no-store",
 		} {
-			assert.Equal(t, v, w.Header().Get(k), "GET %s as Kim: %s", path, k)
+			assert.Equal(t, v, w.Header().Get(k), "GET %s as Kim: %s", route.address, k)
 		}
 	}
 
 	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
 	require.NoError(t, err)
-	for _, path := range paths {
-		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
-		assert.Equal(t, http.StatusOK, w.Code, "GET %s as Kim once shared: %q", path, w.Body)
+	for _, route := range routes[:4] {
+		w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil))
+		assert.Equal(t, http.StatusOK, w.Code, "GET %s as Kim once shared: %q", route.address, w.Body)
 	}
 }
 
@@ -399,10 +475,10 @@ func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
 	service := samsTodo(t)
 	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
 	require.NoError(t, err)
-	h := as(core.Caller{}, storeHandler(service, testPage))
+	h := as(core.Caller{}, NewAppHandler(service, 8400))
 
-	for _, path := range []string{"/apps/todo/", "/apps/todo/manifest.webmanifest", "/apps/todo/icon-192.png", "/apps/todo/icon-512.png"} {
-		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+path, nil))
+	for _, path := range appPaths {
+		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil))
 
 		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
 		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s unidentified", path)

@@ -45,7 +45,7 @@ func TestDeployAndListAgainstTheRealStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, apps, "Apps on an empty store")
 	app, err := c.Deploy(t.Context(), []byte("<title>Todo list</title><p>hi"), "")
-	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
+	want := mcpserver.App{Slug: "todo-list", Name: "Todo list", Link: "https://humhive.tail-test.ts.net:8400/"}
 	require.NoError(t, err)
 	require.Equal(t, want, app)
 	apps, err = c.Apps(t.Context())
@@ -67,13 +67,34 @@ func TestDeployAndListBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	assert.Equal(t, []mcpserver.App{want}, apps)
 }
 
+// The store page is at the root of the store's name on the tailnet, which
+// the store gives once it has joined.
+func TestDomainAgainstTheRealStore(t *testing.T) {
+	domain, err := realStore(t).Domain(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, fake.TailnetDomain, domain)
+	domain, err = realStoreOn(t, fake.NewTailnet("")).Domain(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, domain, "Domain before joining")
+}
+
+func TestDomainPassesOnErrors(t *testing.T) {
+	c, _ := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"errors":[{"message":"boom"}]}`))
+	})
+
+	domain, err := c.Domain(t.Context())
+	assert.ErrorContains(t, err, "boom")
+	assert.Empty(t, domain)
+}
+
 func TestUpdateAndRemoveAgainstTheRealStore(t *testing.T) {
 	c := realStore(t)
 	_, err := c.Deploy(t.Context(), []byte("<title>Todo list</title>"), "")
 	require.NoError(t, err)
 
 	updated, err := c.Deploy(t.Context(), []byte("<title>Chores</title>"), "todo-list")
-	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net/apps/todo-list/"}
+	want := mcpserver.App{Slug: "todo-list", Name: "Chores", Link: "https://humhive.tail-test.ts.net:8400/"}
 	require.NoError(t, err)
 	require.Equal(t, want, updated, "Deploy with a slug")
 	removed, err := c.Remove(t.Context(), "todo-list")

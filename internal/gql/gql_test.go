@@ -95,8 +95,8 @@ func TestDeployThenList(t *testing.T) {
 	deployed := do(t, h, upload(t, "<title>Todo list</title>"))
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
-	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`, string(deployed.Data), "deployApp, errors: %v", deployed.Errors)
-	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
+	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net:8400/"}}`, string(deployed.Data), "deployApp, errors: %v", deployed.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Todo list","link":"https://humhive.tail-test.ts.net:8400/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
 }
 
 func TestLinkIsNullBeforeJoiningTheTailnet(t *testing.T) {
@@ -166,8 +166,8 @@ func TestDeployWithASlugUpdatesThatApp(t *testing.T) {
 	listed := do(t, h, query(`{ apps { slug name link } }`))
 
 	// The name follows the new <title>; the slug and link stay.
-	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}}`, string(updated.Data), "deployApp, errors: %v", updated.Errors)
-	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net/apps/todo-list/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
+	assert.Equal(t, `{"deployApp":{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net:8400/"}}`, string(updated.Data), "deployApp, errors: %v", updated.Errors)
+	assert.Equal(t, `{"apps":[{"slug":"todo-list","name":"Chores","link":"https://humhive.tail-test.ts.net:8400/"}]}`, string(listed.Data), "apps, errors: %v", listed.Errors)
 }
 
 func TestDeployWithAnUnknownSlugIsAnError(t *testing.T) {

@@ -33,7 +33,7 @@ const Instructions = `Humhive hosts the apps you build for the user, at links th
 
 To make an app:
 1. Build it as one self-contained HTML file: all CSS and JavaScript inline, and no requests to other sites (no CDNs, web fonts, remote images or APIs).
-2. Give it a <title>. It becomes the app's name and its address.
+2. Give it a <title>. It becomes the app's name.
 3. Keep the app's data in localStorage.
 4. Write the file to disk, then call deploy_app with the file's absolute path. Called without a slug, deploy_app always adds a new app with its own link; leave the slug out only when the user wants a new app.
 5. After every deploy_app call that gives a link, your answer must include the reply's message for the user exactly as given: the link, the QR code in its code block, and the store page's address. Paste it as Markdown, not inside a code block of its own, and leave out the note before it. The user can't see tool output, only your answer. Never redraw, shorten or summarise the QR code, and never draw one yourself.
@@ -51,7 +51,7 @@ list_apps lists the apps already in Humhive, with their slugs and links.`
 
 const deployDescription = `Deploys an app to Humhive from the HTML file at path. ` +
 	`The file must be one self-contained HTML file (inline CSS and JavaScript, no outside requests) with a <title>, ` +
-	`which names the app and its address. Without a slug, each call adds a new app with a new link. ` +
+	`which names the app. Without a slug, each call adds a new app with a new link. ` +
 	`With the slug of an app in Humhive (from a deploy reply or list_apps), it updates that app, which keeps its link; ` +
 	`its name follows the new <title>. The reply starts with a note for you, with the app's slug. ` +
 	`When the app has a link, a message for the user follows, in Markdown: the link, a QR code of it in a code block, ` +
@@ -139,7 +139,7 @@ func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] 
 		if err != nil {
 			return nil, nil, err
 		}
-		return deployReply(app, in.Slug != "", noLink), nil, nil
+		return deployReply(ctx, store, app, in.Slug != "", noLink), nil, nil
 	}
 }
 
@@ -148,10 +148,11 @@ func deployApp(store Store, noLink string) mcp.ToolHandlerFor[DeployInput, any] 
 // for the assistant saying to put the second into its answer as it is, since
 // the user can't see tool output, then that message for the user, in
 // Markdown, with the link, a QR code of it in a fenced code block, and the
-// store page's address. Without a link (D23), it's one block saying what to
-// do (noLink). A link too long for a QR code (thousands of characters, which
-// a store's links never are) gets no QR code.
-func deployReply(app App, updated bool, noLink string) *mcp.CallToolResult {
+// store page's address, which store gives. Without a link (D23), it's one
+// block saying what to do (noLink). A link too long for a QR code
+// (thousands of characters, which a store's links never are) gets no QR
+// code.
+func deployReply(ctx context.Context, store Store, app App, updated bool, noLink string) *mcp.CallToolResult {
 	done, ready := "Deployed", "is on Humhive. Open it on your laptop or phone"
 	if updated {
 		done, ready = "Updated", "is updated, at the same link"
@@ -169,7 +170,7 @@ func deployReply(app App, updated bool, noLink string) *mcp.CallToolResult {
 		keep = "Copy it whole, from its first line to its last, with the QR code in its code block. " +
 			"Don't redraw, shorten or summarise the QR code."
 	}
-	msg.WriteString(storePageNote(app.Link, "\nThe store page lists every app with a QR code to scan: %s\n"))
+	msg.WriteString(storePageNote(ctx, store, "\nThe store page lists every app with a QR code to scan: %s\n"))
 	note := fmt.Sprintf("%s %q (slug %s). The user can't see this tool output, only your answer, "+
 		"so your answer must include the message for the user below exactly as it is. %s "+
 		"Paste it as Markdown, not inside a code block of its own, and don't include this note.", done, app.Name, app.Slug, keep)
@@ -190,7 +191,7 @@ func removeApp(store Store) mcp.ToolHandlerFor[RemoveInput, any] {
 			return nil, nil, err
 		}
 		text := fmt.Sprintf("Removed %q (slug %s). It's gone from Humhive and its link no longer opens.", app.Name, app.Slug) +
-			storePageNote(app.Link, " The store page, %s, lists the apps left.")
+			storePageNote(ctx, store, " The store page, %s, lists the apps left.")
 		return textResult(text), nil, nil
 	}
 }
@@ -235,7 +236,7 @@ func listApps(store Store, noLink string) mcp.ToolHandlerFor[struct{}, any] {
 		if !linked {
 			b.WriteString("\n" + noLink)
 		} else {
-			b.WriteString(storePageNote(apps[0].Link, "\nThe store page lists every app with a QR code to scan: %s"))
+			b.WriteString(storePageNote(ctx, store, "\nThe store page lists every app with a QR code to scan: %s"))
 		}
 		return textResult(b.String()), nil, nil
 	}

@@ -39,11 +39,15 @@ type Store interface {
 	// slug no app has is an error wrapping ErrNoSuchApp, and an app the
 	// caller may not change one wrapping ErrNotYours.
 	Remove(ctx context.Context, slug string) (App, error)
+	// Domain returns the store's name on the tailnet, like
+	// humhive.tail1234.ts.net, or "" until the store has joined it. The
+	// store page is at its root.
+	Domain(ctx context.Context) (string, error)
 }
 
 // App is an app as the store reports it.
 type App struct {
-	// Slug is the last part of the app's address, unique in the store.
+	// Slug is the app's short name, unique in the store.
 	Slug string `json:"slug"`
 	// Name is the app's <title>.
 	Name string `json:"name"`

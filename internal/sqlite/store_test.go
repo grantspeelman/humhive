@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,15 @@ func memory(t *testing.T) *Store {
 	return store
 }
 
+// add adds the apps to the store, failing the test if it can't.
+func add(t *testing.T, store *Store, apps ...core.App) {
+	t.Helper()
+	for _, app := range apps {
+		_, err := store.Add(t.Context(), app, core.AppPorts)
+		require.NoError(t, err)
+	}
+}
+
 func todo(id, slug string) core.App {
 	return core.App{ID: id, Slug: slug, Name: "Todo", HTML: []byte("<title>Todo</title>"), CreatedAt: when, Sharing: core.JustMe}
 }
@@ -30,7 +40,7 @@ func todo(id, slug string) core.App {
 func TestAddThenGet(t *testing.T) {
 	store := memory(t)
 
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"))
 	got, err := store.Get(t.Context(), "todo")
 
 	require.NoError(t, err)
@@ -44,9 +54,9 @@ func TestAddThenGet(t *testing.T) {
 
 func TestAddRefusesATakenSlug(t *testing.T) {
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"))
 
-	err := store.Add(t.Context(), todo("id-2", "todo"))
+	_, err := store.Add(t.Context(), todo("id-2", "todo"), core.AppPorts)
 
 	assert.ErrorIs(t, err, core.ErrSlugTaken)
 	apps, _ := store.List(t.Context())
@@ -55,10 +65,10 @@ func TestAddRefusesATakenSlug(t *testing.T) {
 
 func TestAddReportsOtherErrors(t *testing.T) {
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"))
 
 	// The same ID with another slug isn't a slug clash.
-	err := store.Add(t.Context(), todo("id-1", "other"))
+	_, err := store.Add(t.Context(), todo("id-1", "other"), core.AppPorts)
 
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, core.ErrSlugTaken)
@@ -69,7 +79,7 @@ func TestListIsOldestFirstWithoutHTML(t *testing.T) {
 	later := todo("id-1", "later")
 	later.CreatedAt = when.Add(time.Hour)
 	for _, app := range []core.App{later, todo("id-2", "first"), todo("id-3", "second")} {
-		require.NoError(t, store.Add(t.Context(), app))
+		add(t, store, app)
 	}
 
 	apps, err := store.List(t.Context())
@@ -116,8 +126,9 @@ func TestClosedStoreErrors(t *testing.T) {
 	store := memory(t)
 	store.Close()
 
-	assert.Error(t, store.Add(t.Context(), todo("id-1", "todo")), "Add() on a closed store")
-	_, err := store.List(t.Context())
+	_, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
+	assert.Error(t, err, "Add() on a closed store")
+	_, err = store.List(t.Context())
 	assert.Error(t, err, "List() on a closed store")
 	_, err = store.Replace(t.Context(), todo("id-1", "todo"), when, admin)
 	assert.Error(t, err, "Replace() on a closed store")
@@ -130,13 +141,22 @@ func TestClosedStoreErrors(t *testing.T) {
 	assert.NotErrorIs(t, err, core.ErrNotFound)
 }
 
+// The apps, and the ports given, stay in the file: a removed app's port
+// is never given again, even to an app with its slug, after a restart too.
 func TestOpenKeepsAppsInTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humhive.db")
 	store := opened(t, path)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"), todo("id-2", "gone"))
+	_, err := store.Remove(t.Context(), "gone", admin)
+	require.NoError(t, err)
 
-	_, err := reopened(t, store, path).Get(t.Context(), "todo")
+	again := reopened(t, store, path)
+
+	_, err = again.Get(t.Context(), "todo")
 	assert.NoError(t, err, "Get() after reopening")
+	added, err := again.Add(t.Context(), todo("id-3", "gone"), core.AppPorts)
+	require.NoError(t, err)
+	assert.Equal(t, 8402, added.Port, "Add() of the removed app's slug after reopening")
 }
 
 func TestOpenTakesPathsWithURISpecialCharacters(t *testing.T) {
@@ -182,7 +202,7 @@ func versions(t *testing.T, store *Store, id string) []string {
 
 func TestReplaceKeepsTheOldVersion(t *testing.T) {
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"))
 	first, second := when.Add(time.Hour), when.Add(2*time.Hour)
 
 	got, err := store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, first, admin)
@@ -274,7 +294,7 @@ INSERT INTO apps (id, slug, name, html, created_at) VALUES ('id-1', 'todo', 'Tod
 func TestRemoveDeletesTheAppAndItsVersions(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), todo("id-2", "other")} {
-		require.NoError(t, store.Add(t.Context(), app))
+		add(t, store, app)
 		_, err := store.Replace(t.Context(), core.App{Slug: app.Slug, Name: "New", HTML: []byte("<title>New</title>")}, when, admin)
 		require.NoError(t, err)
 	}
@@ -325,7 +345,7 @@ var (
 func TestOnlyTheOwnerOrTheAdminChangesAnApp(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{owned("id-1", "todo", sam), todo("id-2", "nobodys")} {
-		require.NoError(t, store.Add(t.Context(), app))
+		add(t, store, app)
 	}
 	tasks := core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}
 
@@ -394,7 +414,7 @@ func TestAppsKeepTheirOwnerAndSharing(t *testing.T) {
 	store := memory(t)
 	samsFamilyTodo := owned("id-1", "todo", sam)
 	samsFamilyTodo.Sharing = core.Family
-	require.NoError(t, store.Add(t.Context(), samsFamilyTodo))
+	add(t, store, samsFamilyTodo)
 
 	got, err := store.Get(t.Context(), "todo")
 	require.NoError(t, err)
@@ -452,7 +472,7 @@ func TestTheFirstAdminStays(t *testing.T) {
 func TestRecordAdminGivesAppsWithoutAnOwnerToTheAdmin(t *testing.T) {
 	store := memory(t)
 	for _, app := range []core.App{todo("id-1", "todo"), owned("id-2", "notes", sam)} {
-		require.NoError(t, store.Add(t.Context(), app))
+		add(t, store, app)
 	}
 	// No admin yet: the app without an owner stays so.
 	_, err := store.RecordAdmin(t.Context(), core.Person{})
@@ -497,7 +517,7 @@ func TestRecordAdminReportsAFailedHandOver(t *testing.T) {
 func withTodoAnd(t *testing.T, statements string) *Store {
 	t.Helper()
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), todo("id-1", "todo")))
+	add(t, store, todo("id-1", "todo"))
 	_, err := store.db.ExecContext(t.Context(), statements)
 	require.NoError(t, err)
 	return store
@@ -511,7 +531,7 @@ func TestAddRefusesAnUnknownSharing(t *testing.T) {
 		app := todo("id-1", "todo")
 		app.Sharing = sharing
 
-		err := store.Add(t.Context(), app)
+		_, err := store.Add(t.Context(), app, core.AppPorts)
 
 		assert.Error(t, err, "Add() shared with %q, want the database's error", sharing)
 		assert.NotErrorIs(t, err, core.ErrSlugTaken, "Add() shared with %q", sharing)
@@ -523,7 +543,7 @@ func TestAddRefusesAnUnknownSharing(t *testing.T) {
 
 func TestOnlyTheOwnerOrTheAdminSharesAnApp(t *testing.T) {
 	store := memory(t)
-	require.NoError(t, store.Add(t.Context(), owned("id-1", "todo", sam)))
+	add(t, store, owned("id-1", "todo", sam))
 	sharing := func() core.Sharing {
 		t.Helper()
 		app, err := store.Get(t.Context(), "todo")
@@ -560,4 +580,107 @@ func TestShareReportsAFailedUpdate(t *testing.T) {
 
 	assert.Error(t, err, "Share(), want a database error")
 	assert.NotErrorIs(t, err, core.ErrNotFound, "Share()")
+}
+
+// ports is a range of two ports, for the tests that use them all up.
+var ports = core.PortRange{First: 8400, Last: 8401}
+
+func TestAddGivesEachAppTheNextPort(t *testing.T) {
+	store := memory(t)
+
+	first, err := store.Add(t.Context(), todo("id-1", "todo"), core.AppPorts)
+	require.NoError(t, err)
+	require.Equal(t, 8400, first.Port, "Add(todo)'s port")
+	assert.Equal(t, "todo", first.Slug)
+	assert.Equal(t, "id-1", first.ID)
+	second, err := store.Add(t.Context(), todo("id-2", "notes"), core.AppPorts)
+	require.NoError(t, err)
+	require.Equal(t, 8401, second.Port, "Add(notes)'s port")
+
+	// Every way of reading an app gives its port.
+	got, err := store.GetByPort(t.Context(), 8401)
+	require.NoError(t, err)
+	assert.Equal(t, "notes", got.Slug, "GetByPort(8401)")
+	assert.Equal(t, "<title>Todo</title>", string(got.HTML), "GetByPort(8401), want its HTML")
+	assert.Equal(t, 8401, got.Port, "GetByPort(8401)")
+	got, err = store.Get(t.Context(), "todo")
+	require.NoError(t, err)
+	assert.Equal(t, 8400, got.Port, "Get(todo)")
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	if assert.Len(t, apps, 2, "List()") {
+		assert.Equal(t, 8400, apps[0].Port, "List()[0]")
+		assert.Equal(t, 8401, apps[1].Port, "List()[1]")
+	}
+	// An update and a share keep it.
+	got, err = store.Replace(t.Context(), core.App{Slug: "todo", Name: "Tasks", HTML: []byte("<title>Tasks</title>")}, when, admin)
+	require.NoError(t, err)
+	assert.Equal(t, 8400, got.Port, "Replace(), want the port kept")
+	got, err = store.Share(t.Context(), "todo", core.Family, admin)
+	require.NoError(t, err)
+	assert.Equal(t, 8400, got.Port, "Share(), want the port kept")
+	got, err = store.Remove(t.Context(), "todo", admin)
+	require.NoError(t, err)
+	assert.Equal(t, 8400, got.Port, "Remove()")
+}
+
+func TestGetByPortOfNoAppIsNotFound(t *testing.T) {
+	store := withTodoAnd(t, ``)
+
+	_, err := store.GetByPort(t.Context(), 8401)
+
+	assert.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// A slug that's taken gives away no port.
+func TestATakenSlugGivesNoPort(t *testing.T) {
+	store := withTodoAnd(t, ``)
+	_, err := store.Add(t.Context(), todo("id-2", "todo"), core.AppPorts)
+	require.ErrorIs(t, err, core.ErrSlugTaken)
+
+	got, err := store.Add(t.Context(), todo("id-2", "todo-2"), core.AppPorts)
+
+	require.NoError(t, err)
+	assert.Equal(t, 8401, got.Port)
+}
+
+func TestAddRefusesOnceEveryPortIsGiven(t *testing.T) {
+	store := memory(t)
+	for i, slug := range []string{"todo", "notes"} {
+		_, err := store.Add(t.Context(), todo(fmt.Sprint("id-", i), slug), ports)
+		require.NoError(t, err)
+	}
+	// Removing an app gives no port back.
+	_, err := store.Remove(t.Context(), "todo", admin)
+	require.NoError(t, err)
+
+	_, err = store.Add(t.Context(), todo("id-3", "chores"), ports)
+
+	assert.ErrorIs(t, err, core.ErrNoPortsLeft)
+	apps, err := store.List(t.Context())
+	require.NoError(t, err)
+	if assert.Len(t, apps, 1, "List(), want only notes") {
+		assert.Equal(t, "notes", apps[0].Slug)
+	}
+}
+
+func TestAddChangesNothingWhenItCantKeepThePort(t *testing.T) {
+	tests := []struct{ name, sql, want string }{
+		{"can't read the last port", `DROP TABLE app_ports`, `add app "other": read the last port given: `},
+		{"can't record the port", `CREATE TRIGGER no_ports BEFORE UPDATE ON app_ports BEGIN SELECT RAISE(ABORT, 'no'); END`,
+			`add app "other": record its port: `},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := withTodoAnd(t, tt.sql)
+
+			_, err := store.Add(t.Context(), todo("id-2", "other"), core.AppPorts)
+
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), tt.want), "Add() error = %v, want %q...", err, tt.want)
+			apps, err := store.List(t.Context())
+			require.NoError(t, err)
+			assert.Len(t, apps, 1, "List(), want only the first app")
+		})
+	}
 }

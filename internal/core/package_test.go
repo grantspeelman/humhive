@@ -80,11 +80,11 @@ func TestAppManifest(t *testing.T) {
 
 	color := hexColor(iconColor("budget"))
 	want := manifest{
-		ID:              "/apps/budget/",
+		ID:              "/",
 		Name:            "Monthly Budget Tracker",
 		ShortName:       "Monthly Budg",
-		StartURL:        "/apps/budget/",
-		Scope:           "/apps/budget/",
+		StartURL:        "/",
+		Scope:           "/",
 		Display:         "standalone",
 		BackgroundColor: color,
 		ThemeColor:      color,
