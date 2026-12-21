@@ -3,8 +3,9 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // The app headers' checklist (appHeaderChecklist), written out again here
@@ -38,9 +39,7 @@ func TestTheChecklistNamesEveryAppHeader(t *testing.T) {
 	for _, rule := range checklist {
 		want = append(want, rule.name)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("appHeaderChecklist names %q, the test's checklist %q", got, want)
-	}
+	assert.Equal(t, want, got, "the test's checklist, appHeaderChecklist")
 }
 
 // checkAppHeaders checks every rule of the checklist on w, with csp as the
@@ -52,9 +51,7 @@ func checkAppHeaders(t *testing.T, what string, w *httptest.ResponseRecorder, cs
 		if rule.name == "Content-Security-Policy" {
 			want = csp
 		}
-		if got := w.Header().Values(rule.name); len(got) != 1 || got[0] != want {
-			t.Errorf("%s: %s = %q, want just %q", what, rule.name, got, want)
-		}
+		assert.Equal(t, []string{want}, w.Header().Values(rule.name), "%s: %s", what, rule.name)
 	}
 }
 
@@ -93,9 +90,7 @@ func TestEveryAppResponseFollowsTheChecklist(t *testing.T) {
 		w := serve(h, r)
 
 		what := route.method + " " + route.path
-		if w.Code != route.code {
-			t.Errorf("%s = %d, want %d", what, w.Code, route.code)
-		}
+		assert.Equal(t, route.code, w.Code, what)
 		checkAppHeaders(t, what, w, route.csp)
 	}
 }
@@ -107,38 +102,29 @@ func TestAppRefusalsAndErrorsFollowTheChecklist(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/apps/todo/", nil)
 	r.Host = "localhost"
 
-	if w := serve(storeHandler(service, testPage), r); w.Code != http.StatusForbidden {
-		t.Errorf("no caller: %d, want 403", w.Code)
-	} else {
-		checkAppHeaders(t, "no caller", w, lockedCSP)
-	}
+	w := serve(storeHandler(service, testPage), r)
+	assert.Equal(t, http.StatusForbidden, w.Code, "no caller")
+	checkAppHeaders(t, "no caller", w, lockedCSP)
 	h := Loopback(storeHandler(service, testPage))
 	r.Host = "evil.example"
-	if w := serve(h, r); w.Code != http.StatusMisdirectedRequest {
-		t.Errorf("Host evil.example: %d, want 421", w.Code)
-	} else {
-		checkAppHeaders(t, "Host evil.example", w, lockedCSP)
-	}
+	w = serve(h, r)
+	assert.Equal(t, http.StatusMisdirectedRequest, w.Code, "Host evil.example")
+	checkAppHeaders(t, "Host evil.example", w, lockedCSP)
 	store.Close()
 	r.Host = "localhost"
-	if w := serve(h, r); w.Code != http.StatusInternalServerError {
-		t.Errorf("closed store: %d, want 500", w.Code)
-	} else {
-		checkAppHeaders(t, "closed store", w, lockedCSP)
-	}
+	w = serve(h, r)
+	assert.Equal(t, http.StatusInternalServerError, w.Code, "closed store")
+	checkAppHeaders(t, "closed store", w, lockedCSP)
 }
 
 // The store page and the API keep their own headers.
 func TestTheAppHeadersStayUnderApps(t *testing.T) {
 	h, _ := newHandler(t)
-	for _, w := range []*httptest.ResponseRecorder{
-		get(h, "/", "localhost"), get(h, "/apps", "localhost"), serve(h, apiRequest("localhost", true)),
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"GET /": get(h, "/", "localhost"), "GET /apps": get(h, "/apps", "localhost"), "the API": serve(h, apiRequest("localhost", true)),
 	} {
-		if got := w.Header().Get("Cross-Origin-Opener-Policy"); got != "" {
-			t.Errorf("a response outside /apps/ has Cross-Origin-Opener-Policy %q", got)
-		}
+		assert.Empty(t, w.Header().Get("Cross-Origin-Opener-Policy"), "%s: Cross-Origin-Opener-Policy", what)
 	}
-	if got := get(h, "/", "localhost").Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
-		t.Errorf("the store page's CSP = %q, want its own", got)
-	}
+	assert.Equal(t, "frame-ancestors 'none'", get(h, "/", "localhost").Header().Get("Content-Security-Policy"),
+		"the store page's CSP")
 }

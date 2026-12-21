@@ -3,7 +3,6 @@ package web
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -117,14 +118,12 @@ func TestExternalise(t *testing.T) {
 			"<script>first()</script><svg><foreignObject><style></svg><script>a()</script></style></foreignObject></svg>",
 			"<script>first()</script><svg><foreignObject><style></svg><script>a()</script></style></foreignObject></svg>", files()},
 	} {
-		got := externalise([]byte(tc.doc))
+		t.Run(tc.name, func(t *testing.T) {
+			got := externalise([]byte(tc.doc))
 
-		if string(got.doc) != tc.want {
-			t.Errorf("%s: externalise(%q) =\n%q, want\n%q", tc.name, tc.doc, got.doc, tc.want)
-		}
-		if !maps.Equal(got.files, tc.files) {
-			t.Errorf("%s: externalise(%q) files = %q, want %q", tc.name, tc.doc, got.files, tc.files)
-		}
+			assert.Equal(t, tc.want, string(got.doc), "externalise(%q)", tc.doc)
+			assert.Equal(t, tc.files, got.files, "externalise(%q) files", tc.doc)
+		})
 	}
 }
 
@@ -136,7 +135,7 @@ func firstElement(t *testing.T, doc, name string) *html.Node {
 			return n
 		}
 	}
-	t.Fatalf("no <%s> in %q", name, doc)
+	require.Failf(t, "no such element", "no <%s> in %q", name, doc)
 	return nil
 }
 
@@ -164,32 +163,26 @@ func TestSameButExternalised(t *testing.T) {
 		{"a script for a comment", "<p>" + script + "</p>", "<p><!--a()--></p>", "p", false},
 		{"a script for another element", "<p>" + script + "</p>", "<p><b id=s>a()</b></p>", "p", false},
 	} {
-		o, r := firstElement(t, tc.o, tc.element), firstElement(t, tc.r, tc.element)
+		t.Run(tc.name, func(t *testing.T) {
+			o, r := firstElement(t, tc.o, tc.element), firstElement(t, tc.r, tc.element)
 
-		if got := sameButExternalised(o, r, map[string]string{}); got != tc.same {
-			t.Errorf("%s: sameButExternalised(%q, %q) = %v, want %v", tc.name, tc.o, tc.r, got, tc.same)
-		}
+			assert.Equal(t, tc.same, sameButExternalised(o, r, map[string]string{}), "sameButExternalised(%q, %q)", tc.o, tc.r)
+		})
 	}
 	// An SVG title isn't an HTML one, with the same name.
 	o, r := firstElement(t, "<title>x</title>", "title"), firstElement(t, "<svg><title>x</title></svg>", "title")
-	if sameButExternalised(o, r, map[string]string{}) {
-		t.Errorf("an HTML <title> is the same as an SVG one")
-	}
+	assert.False(t, sameButExternalised(o, r, map[string]string{}), "an HTML <title> is the same as an SVG one")
 }
 
 // Attributes in a namespace, which only foreign elements have, aren't
 // type, language or src.
 func TestScriptAttributesInANamespaceDontCount(t *testing.T) {
 	attrs := []html.Attribute{{Namespace: "xlink", Key: "type", Val: "application/json"}, {Namespace: "xlink", Key: "src", Val: "x"}}
-	if got := scriptKind(attrs); got != classic {
-		t.Errorf("scriptKind(%v) = %v, want classic", attrs, got)
-	}
-	if _, ok := externalAttrs(attrs, ""); !ok {
-		t.Errorf("externalAttrs(%v): a src in a namespace stopped it", attrs)
-	}
-	if _, _, ok := htmlScript(&html.Node{Type: html.ElementNode, DataAtom: atom.Script, Data: "script", Namespace: "svg"}); ok {
-		t.Errorf("an SVG script is an HTML one")
-	}
+	assert.Equal(t, classic, scriptKind(attrs), "scriptKind(%v)", attrs)
+	_, ok := externalAttrs(attrs, "")
+	assert.True(t, ok, "externalAttrs(%v): a src in a namespace stopped it", attrs)
+	_, _, ok = htmlScript(&html.Node{Type: html.ElementNode, DataAtom: atom.Script, Data: "script", Namespace: "svg"})
+	assert.False(t, ok, "an SVG script is an HTML one")
 }
 
 // A script's text is its own text children only, the browser's "child text
@@ -205,9 +198,9 @@ func TestAScriptsTextIsItsTextChildren(t *testing.T) {
 		n.AppendChild(c)
 	}
 
-	if _, text, ok := htmlScript(n); !ok || text != "a()b()" {
-		t.Errorf("htmlScript = %q, %v; want a()b(), true", text, ok)
-	}
+	_, text, ok := htmlScript(n)
+	assert.True(t, ok, "htmlScript: an HTML script")
+	assert.Equal(t, "a()b()", text)
 }
 
 // scriptTag is an HTML <script> element, its attributes and its text, as
@@ -220,23 +213,16 @@ var scriptTag = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script\s*>`)
 // browser.
 func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 	samples, err := filepath.Glob("../../testdata/sample-apps/*.html")
-	if err != nil || len(samples) != 15 {
-		t.Fatalf("the sample apps: %v, %v; want 15", samples, err)
-	}
+	require.NoError(t, err)
+	require.Len(t, samples, 15, "the sample apps")
 	h, service := newHandler(t)
 	for _, sample := range samples {
 		doc, err := os.ReadFile(sample)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		app, err := service.Deploy(onLaptop(t), doc)
-		if err != nil {
-			t.Fatalf("Deploy(%s): %v", sample, err)
-		}
+		require.NoError(t, err, "Deploy(%s)", sample)
 		page, err := service.Page(onLaptop(t), app.Slug)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err, "Page(%s)", sample)
 		texts := map[string]string{}
 		want := scriptTag.ReplaceAllStringFunc(string(page), func(tag string) string {
 			m := scriptTag.FindStringSubmatch(tag)
@@ -247,24 +233,18 @@ func TestTheSampleAppsInlineScriptsAreExternalised(t *testing.T) {
 			texts[hexSHA(text)] = text
 			return ext(text, "")
 		})
-		if len(texts) == 0 || !strings.Contains(string(doc), "\r\n") {
-			t.Errorf("%s: %d inline scripts and CRLF %v; want some of each", sample, len(texts), strings.Contains(string(doc), "\r\n"))
-		}
+		assert.NotEmpty(t, texts, "%s: inline scripts", sample)
+		assert.Contains(t, string(doc), "\r\n", "%s: CRLF line endings", sample)
 
 		w := get(h, "/apps/"+app.Slug+"/", "localhost")
 
-		if w.Body.String() != want {
-			t.Errorf("%s: the page served isn't the page with its scripts externalised", sample)
-		}
-		if got := w.Header().Get("Content-Security-Policy"); got != documentCSP {
-			t.Errorf("%s: CSP = %q, want %q", sample, got, documentCSP)
-		}
+		assert.Equal(t, want, w.Body.String(), "%s: the page served, with its scripts externalised", sample)
+		assert.Equal(t, documentCSP, w.Header().Get("Content-Security-Policy"), "%s: CSP", sample)
 		for hash, text := range texts {
 			path := "/apps/" + app.Slug + "/__inline/" + hash + ".js"
 			w := get(h, path, "localhost")
-			if w.Code != http.StatusOK || w.Body.String() != text {
-				t.Errorf("%s: GET %s = %d, not the script's text", sample, path, w.Code)
-			}
+			assert.Equal(t, http.StatusOK, w.Code, "%s: GET %s", sample, path)
+			assert.Equal(t, text, w.Body.String(), "%s: GET %s, the script's text", sample, path)
 		}
 	}
 }
@@ -278,16 +258,13 @@ func TestServesAnExternalisedScript(t *testing.T) {
 
 	w := get(h, path, "localhost")
 
-	if w.Code != http.StatusOK || w.Body.String() != "go()" {
-		t.Errorf("GET %s = %d %q, want 200 go()", path, w.Code, w.Body)
-	}
+	assert.Equal(t, http.StatusOK, w.Code, "GET %s", path)
+	assert.Equal(t, "go()", w.Body.String(), "GET %s", path)
 	for k, want := range map[string]string{
 		"Content-Type":  "text/javascript; charset=utf-8",
 		"Cache-Control": "no-cache",
 	} {
-		if got := w.Header().Get(k); got != want {
-			t.Errorf("%s = %q, want %q", k, got, want)
-		}
+		assert.Equal(t, want, w.Header().Get(k), k)
 	}
 	checkAppHeaders(t, "GET "+path, w, lockedCSP)
 	for _, bad := range []string{
@@ -300,13 +277,10 @@ func TestServesAnExternalisedScript(t *testing.T) {
 		hexSHA("go()")[:63] + ".js",             // too short
 		"go.js",
 	} {
-		if w := get(h, "/apps/todo/__inline/"+bad, "localhost"); w.Code != http.StatusNotFound {
-			t.Errorf("GET /apps/todo/__inline/%s = %d, want 404", bad, w.Code)
-		}
+		assert.Equal(t, http.StatusNotFound, get(h, "/apps/todo/__inline/"+bad, "localhost").Code, "GET /apps/todo/__inline/%s", bad)
 	}
-	if w := get(h, "/apps/nope/__inline/"+hexSHA("go()")+".js", "localhost"); w.Code != http.StatusNotFound {
-		t.Errorf("an unknown app's script = %d, want 404", w.Code)
-	}
+	assert.Equal(t, http.StatusNotFound, get(h, "/apps/nope/__inline/"+hexSHA("go()")+".js", "localhost").Code,
+		"an unknown app's script")
 }
 
 // A browser fetching a service worker's script sends Service-Worker:
@@ -323,9 +297,8 @@ func TestRefusesToServeAnExternalisedScriptAsAWorker(t *testing.T) {
 
 		w := serve(h, r)
 
-		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "go()") {
-			t.Errorf("GET %s with Service-Worker: %s = %d %q, want 404", path, value, w.Code, w.Body)
-		}
+		assert.Equal(t, http.StatusNotFound, w.Code, "GET %s with Service-Worker: %s", path, value)
+		assert.NotContains(t, w.Body.String(), "go()", "GET %s with Service-Worker: %s", path, value)
 		checkAppHeaders(t, "GET "+path+" as a worker", w, lockedCSP)
 	}
 }
@@ -335,24 +308,15 @@ func TestRefusesToServeAnExternalisedScriptAsAWorker(t *testing.T) {
 func TestAnAppsScriptsFollowItsUpdates(t *testing.T) {
 	h, service := newHandler(t)
 	deploy(t, service, "<title>Todo</title><script>one()</script>")
-	if _, err := service.Update(onLaptop(t), "todo", []byte("<title>Todo</title><script>two()</script><script>\r\n</script>")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := service.Update(onLaptop(t), "todo", []byte("<title>Todo</title><script>two()</script><script>\r\n</script>"))
+	require.NoError(t, err)
 
 	w := get(h, "/apps/todo/", "localhost")
 
-	if got := w.Header().Get("Content-Security-Policy"); got != documentCSP {
-		t.Errorf("CSP after the update = %q, want %q", got, documentCSP)
-	}
-	if !strings.Contains(w.Body.String(), ext("two()", "")+ext("\n", "")) {
-		t.Errorf("the page after the update = %q, want its two scripts externalised", w.Body)
-	}
-	if !strings.Contains(w.Body.String(), `<link rel="manifest"`) {
-		t.Errorf("the page has no Home Screen tags: %q", w.Body)
-	}
+	assert.Equal(t, documentCSP, w.Header().Get("Content-Security-Policy"), "CSP after the update")
+	assert.Contains(t, w.Body.String(), ext("two()", "")+ext("\n", ""), "the page after the update, its two scripts externalised")
+	assert.Contains(t, w.Body.String(), `<link rel="manifest"`, "the page's Home Screen tags")
 	for text, code := range map[string]int{"one()": http.StatusNotFound, "two()": http.StatusOK, "\n": http.StatusOK} {
-		if w := get(h, "/apps/todo/__inline/"+hexSHA(text)+".js", "localhost"); w.Code != code {
-			t.Errorf("GET the file of %q after the update = %d, want %d", text, w.Code, code)
-		}
+		assert.Equal(t, code, get(h, "/apps/todo/__inline/"+hexSHA(text)+".js", "localhost").Code, "GET the file of %q after the update", text)
 	}
 }
