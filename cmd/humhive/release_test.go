@@ -14,7 +14,7 @@ import (
 // A released humhive (built without -tags e2e) mustn't contain the fakes
 // or httptest, which the e2e build uses for its local tailnet (D29), so it
 // can't be pointed at them. Nor may it contain test-only code: testify
-// (ADR 0030) or the storetest wiring.
+// (ADR 0033) or the storetest wiring.
 func TestTheReleaseBuildHasNoTestCode(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", ".").CombinedOutput()
 	require.NoError(t, err, "go list -deps: %s", out)
