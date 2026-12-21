@@ -6,7 +6,7 @@ Date: 20 Dec 2026
 
 Accepted
 
-It supersedes [ADR 0023](0023-each-app-is-served-on-its-future-frame-name.md). It will also supersede [ADR 0013](0013-one-tsnet-node-and-one-origin-for-now.md), which is marked Superseded when the family plan's S5 ("Each app on its own origin"), which builds this, merges.
+It supersedes [ADR 0023](0023-each-app-is-served-on-its-future-frame-name.md) and [ADR 0013](0013-one-tsnet-node-and-one-origin-for-now.md), which was marked Superseded when the family plan's S5 ("Each app on its own origin"), which builds this, merged.
 
 ## Context
 

@@ -12,7 +12,7 @@ Not written yet.
 
 ### Trust boundaries
 
-Each outlined area is a trust boundary; the unoutlined top row groups what Humhive doesn't control. Only the tailnet holds today. Everything marked planned comes with the security layers: in the skeleton every app shares one origin, with no CSP, wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
+Each outlined area is a trust boundary; the unoutlined top row groups what Humhive doesn't control. The tailnet holds today, and so do per-app origins: each app has a port of its own. Everything marked planned comes with the other security layers: the skeleton has no CSP, wrapper, sandboxed frame or sbx (see "What the skeleton has" under [Threats and mitigations](#threats-and-mitigations)).
 
 ```mermaid
 flowchart TB
@@ -23,7 +23,7 @@ flowchart TB
     subgraph tailnet["Tailnet (holds today)"]
         subgraph host["Store host: Humhive's server"]
             store["Store: /graphql API and MCP server (Host check, custom header)"]
-            hosts["App hosts: today one node, apps as paths; per-app wrapper and frame ports planned"]
+            hosts["App hosts: one node, each app on its own port (holds today); per-app wrapper ports planned"]
             subgraph sbx["sbx microVM (planned)"]
                 backend["Backend app: deny-by-default outbound"]
             end
@@ -40,7 +40,7 @@ flowchart TB
     assistant -- "deploys through local MCP server" --> store
     hosts -- "serves" --> wrapper
     wrapper -- "embeds" --> app
-    app -. "today: can call /graphql (accepted risk)" .-> store
+    app -. "blocked: /graphql is on another origin, no CORS (holds today)" .-x store
     internet x-. "blocked by CSP + frame (planned); WebRTC/DNS leaks remain" .-x app
     host -. "can't start connections (tagged, planned)" .-x devices
     style outside fill:none,stroke:none
@@ -52,7 +52,7 @@ flowchart TB
 
 Tagging each threat with a STRIDE category is not written yet.
 
-**What the skeleton has.** Of this table, only the first row holds today: apps are reachable only on the tailnet. The rest is the plan, and comes in later slices. The skeleton also guards its local API against forged cross-site requests and DNS rebinding: it checks the `Host` header and needs a custom request header on every API call. Two risks are accepted until per-app origins arrive, since every app shares one origin: apps share `localStorage`, so one app can read another's data, and any app's script can call the store's API (`/graphql`) and deploy or remove apps, since a same-origin script can send the custom header. Callers are now identified by the listener they arrive on and by Tailscale WhoIs, and a caller the store can't identify is turned away. Only an app's owner or the admin can update or remove it ([family plan](../plans/family-security-layers.md) S2), and the store opens and lists a Just me app only for its owner and the admin, and a Family app for everyone on the tailnet; anyone else gets "not shared with you" (S3). The owner and sharing checks only fully hold once per-app origins arrive (S5): until then every app shares the store's origin, so an app's script running in someone's browser can call `/graphql` and open other apps as that person, and an app the admin opens can read, change or remove anyone's app. A Just me app answers 403 "not shared with you" and an unknown slug 404, so anyone on the tailnet can tell which slugs exist, and slugs come from app names; accepted, since the plan asks for that page. So, for now, Humhive is for apps the user trusts.
+**What the skeleton has.** Of this table, the first row holds today: apps are reachable only on the tailnet. So does the third row's storage part: each app is at the root of a port of its own, its future frame port ([ADR 0028](adr/0028-each-app-is-served-on-its-future-frame-port.md)), so the browser keeps its `localStorage` apart from every other app's; cookies are still shared, as that row says. The rest is the plan, and comes in later slices. The skeleton also guards its API against forged cross-site requests and DNS rebinding: it checks the `Host` header and needs a custom request header on every API call. The API (`/graphql`) and the store page answer only on the store's own address (443, and the laptop's loopback listener), never on an app's port, so an app's script can't call the API: its own origin has none, and the store's is another origin, which allows no CORS, so the browser won't send the custom header there. That closes the two risks the skeleton accepted while every app shared one origin ([ADR 0013](adr/0013-one-tsnet-node-and-one-origin-for-now.md), superseded by 0028): one app reading another's data, and any app's script deploying or removing apps through `/graphql`. Until the quality suite exists ([ADR 0030](adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)), this requirement, that an app can't read another app's saved data or reach the store's API, is stated here and proven by a Playwright test (`e2e/tests/app-origins.spec.ts`), where a hostile app tries both against another app in Chromium and WebKit. Callers are now identified by the listener they arrive on and by Tailscale WhoIs, and a caller the store can't identify is turned away. Only an app's owner or the admin can update or remove it ([family plan](../plans/family-security-layers.md) S2), and the store opens and lists a Just me app only for its owner and the admin, and a Family app for everyone on the tailnet; anyone else gets "not shared with you" (S3). Since each app is on its own origin (S5), these checks hold against an app's script too: running in someone's browser, it can't call `/graphql` as that person, nor read another app it loads. A Just me app answers 403 "not shared with you" on its port and on an old `/apps/<slug>/` link, while an unknown slug answers 404 and an unused port nothing, so anyone on the tailnet can tell which slugs and ports are in use, and slugs come from app names; accepted, since the plan asks for that page. So, for now, Humhive is for apps the user trusts.
 
 ### Threat table
 

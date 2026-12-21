@@ -23,7 +23,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 | [`features/who_is_calling.feature`](../../features/who_is_calling.feature) | S1, plus one S2 and one S3 scenario (a caller the store can't identify changing or opening an app) | 8 (6 for S1, two of them outlines with two examples each; an S2 outline; 1 for S3) |
 | [`features/app_owners.feature`](../../features/app_owners.feature) | S2, plus one S1 scenario (apps added before owners) | 8 (7 for S2, 1 for S1) |
 | [`features/sharing.feature`](../../features/sharing.feature) | S3 | 9 |
-| [`features/apps.feature`](../../features/apps.feature) (the three `@s5` scenarios) | S5 | 3 |
+| [`features/apps.feature`](../../features/apps.feature) (the five `@s5` scenarios) | S5 | 5 |
 | [`features/letting_someone_in.feature`](../../features/letting_someone_in.feature) | S8 | 8 |
 
 ## Assumptions
@@ -42,6 +42,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 12. Step (b), showing the family member what they'll see while signing up, is page content with no business behaviour, so it gets a Playwright test in S8, not a godog scenario (check with: owner).
 13. Until someone joins, the walkthrough says the store is waiting for them, with a way to start over for a lost or expired link (unused invite links expire after 30 days): inferred, so that scenario is `@assumed` (check with: owner).
 14. The store can't know whom the owner expects, so it always names exactly who joined, with Tailscale's link to remove them if it wasn't who the owner expected (say, a leaked link was used by someone else): inferred, so that scenario is `@assumed` (check with: owner).
+15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999), and an app's address is never given out twice, so it can't add a new app; you can still update an app it has": S5 chose the wording, so that scenario in `apps.feature` is `@assumed` (check with: owner).
 
 ## Answered questions
 
@@ -86,3 +87,4 @@ The owner decided these in a discussion about making it easier to let family in 
 - 20 Dec 2026: S2 review added an `@assumed` outline: a caller the store can't identify can't update or remove an app (assumption 7).
 - 20 Dec 2026: the owner's answers on letting family in recorded (a standard tailnet with the default policy, invites kept, one click, a guided walkthrough, the store page once); `letting_someone_in.feature` written for S8 with eight scenarios, and assumptions 9–14 added.
 - 20 Dec 2026: S3 built the eight `sharing.feature` scenarios unchanged, and its "not shared with you" page wording is in assumption 2. S3 review added a scenario for an owner with no display name (shown by their login) and an `@assumed` one for a caller the store can't identify opening an app (assumption 7).
+- 21 Dec 2026: S5 built the `@s5` scenarios in `apps.feature` with ports as the addresses (assumption 5), and the two existing scenarios there moved to them; S5 added an `@assumed` scenario for a full port range, whose wording is assumption 15.
