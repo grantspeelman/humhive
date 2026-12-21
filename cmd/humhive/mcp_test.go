@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
@@ -35,9 +37,7 @@ func TestMain(m *testing.M) {
 // it, and talks MCP to it over the process's stdin and stdout.
 func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 	db, err := sqlite.Memory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer db.Close()
 	service := core.NewService(db, &fake.Clock{T: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}, &fake.IDs{},
 		fake.NewTailnet(fake.TailnetDomain))
@@ -48,24 +48,18 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 	cmd.Env = append(os.Environ(), runMain+"=1", "HUMHIVE_URL="+store.URL)
 	cmd.Stderr = os.Stderr
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "claude-code"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer cs.Close()
 	path := filepath.Join(t.TempDir(), "todo.html")
-	if err := os.WriteFile(path, []byte("<title>Todo list</title><p>hi"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte("<title>Todo list</title><p>hi"), 0o600))
 	changed := filepath.Join(t.TempDir(), "chores.html")
-	if err := os.WriteFile(changed, []byte("<title>Chores</title><p>hi"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(changed, []byte("<title>Chores</title><p>hi"), 0o600))
 
 	note := "The user can't see this tool output, only your answer, so your answer must include the message for the user " +
 		"below exactly as it is. Copy it whole, from its first line to its last, with the QR code in its code block. " +
 		"Don't redraw, shorten or summarise the QR code. " +
 		"Paste it as Markdown, not inside a code block of its own, and don't include this note.\n"
-	for _, step := range []struct {
+	for i, step := range []struct {
 		tool    string
 		args    map[string]any
 		want    string
@@ -95,15 +89,13 @@ func TestClaudeCodeDeploysThroughHumhiveMCP(t *testing.T) {
 			"the Humhive store said: no app with that slug; call list_apps for the slugs of the apps in Humhive", true},
 	} {
 		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: step.tool, Arguments: step.args})
-		if err != nil {
-			t.Fatalf("%s: %v", step.tool, err)
-		}
+		require.NoError(t, err, "step %d, %s", i, step.tool)
 		var blocks []string
 		for _, c := range res.Content {
 			blocks = append(blocks, c.(*mcp.TextContent).Text)
 		}
-		if text := strings.Join(blocks, "\n"); res.IsError != step.isError || !strings.Contains(text, step.want) {
-			t.Errorf("%s = %q (error %v), want %q (error %v)", step.tool, text, res.IsError, step.want, step.isError)
-		}
+		text := strings.Join(blocks, "\n")
+		assert.Equal(t, step.isError, res.IsError, "step %d, %s = %q: is it a tool error", i, step.tool, text)
+		assert.Contains(t, text, step.want, "step %d, %s", i, step.tool)
 	}
 }

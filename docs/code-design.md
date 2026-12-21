@@ -29,6 +29,8 @@ The identity port works through the request context: each listener's adapter (th
 
 Each mock service is the Cucumber fake wrapped in a small HTTP control API (reset, add an identity, serve a library), so there is one fake per service and the two test levels cannot drift apart. Mock services and the backend's "point at mocks" settings exist only in test builds (Go build tags), so a released store can never be pointed at a fake.
 
+Next to the fakes, `internal/storetest` wires the real core service over an in-memory SQLite store with fakes for other packages' tests. It is test-only and, like `internal/fake`, kept out of the release build.
+
 ## Cross-cutting concepts
 
 ### Libraries
@@ -38,6 +40,7 @@ Each mock service is the Cucumber fake wrapped in a small HTTP control API (rese
 | GraphQL server | gqlgen, schema-first | One `schema.graphql` is the contract; Go code is generated from it |
 | Typed client | Flutter GraphQL codegen from the same schema | Type checks on both sides of the API |
 | Database | modernc.org/sqlite | Pure Go (no C compiler, easy Windows builds); in-memory mode for tests |
+| Go test checks | testify's `assert` and `require` ([ADR 0033](adr/0033-go-tests-use-testify-assert-and-require.md), [convention](conventions/go_tests.md)) | Each check is one readable line, in plain `go test` functions |
 | Cucumber | godog | Runs in-process under `go test`, so its coverage counts |
 | Branch coverage | gobco (D16 of the plan) in CI | Go's own tool measures statements only |
 | End-to-end | Playwright against the Flutter web build | Drives the real UI, backend and mock services together |

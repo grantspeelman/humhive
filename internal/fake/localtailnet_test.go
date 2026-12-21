@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/grantspeelman/humhive/internal/core"
 )
 
@@ -63,21 +66,13 @@ func env(value string) func(string) string {
 // waitFor waits up to 10 s for cond, failing the test with what.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	require.Eventually(t, cond, 10*time.Second, 10*time.Millisecond, "timed out waiting for %s", what)
 }
 
 func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	var out syncBuffer
 	node := NewLocalTailnet(&out, noEnv)
-	if node.Domain() != "" {
-		t.Fatalf("Domain() = %q before serving, want none", node.Domain())
-	}
+	require.Empty(t, node.Domain(), "Domain() before serving")
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	var joinedAs sync.Map
@@ -97,9 +92,7 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	domain := node.Domain()
-	if !regexp.MustCompile(`^127\.0\.0\.1:\d+$`).MatchString(domain) {
-		t.Fatalf("Domain() = %q, want 127.0.0.1:<port>", domain)
-	}
+	require.Regexp(t, `^127\.0\.0\.1:\d+$`, domain)
 	// Then the family member's address, on a port of its own.
 	lines := regexp.MustCompile(`^humhive: joining a local test tailnet on 127\.0\.0\.1 \(the e2e build\), not Tailscale\n` +
 		`humhive: on the local test tailnet; the store page is at https://` + regexp.QuoteMeta(domain) + `/\n` +
@@ -108,59 +101,41 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	m := lines.FindStringSubmatch(out.String())
-	if m == nil || m[1] == domain {
-		t.Fatalf("output = %q, want where the store page is for the owner and, on another port, for Sam", out.String())
-	}
+	require.NotNil(t, m, "output = %q, want where the store page is for the owner and for Sam", out.String())
 	family := m[1]
+	require.NotEqual(t, domain, family, "Sam's address, want a port of its own")
 
 	// A client that doesn't trust the certificate makes a handshake error,
 	// which isn't logged.
-	if _, err := http.Get("https://" + domain + "/"); err == nil {
-		t.Error("GET without trusting the certificate worked, want an error")
-	}
+	_, err := http.Get("https://" + domain + "/")
+	assert.Error(t, err, "GET without trusting the certificate")
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	get := func(address, host string) string {
 		t.Helper()
 		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+address+"/", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		r.Host = host
 		res, err := client.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		body, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		return string(body)
 	}
 	// Every caller on its address is Owner, the login it joined as, and on
 	// the family member's, Sam, whatever Host either names.
-	if got := get(domain, domain); got != "hello from "+domain+" to gman@example.com <nil>" {
-		t.Errorf("GET / = %q, want the handler's reply to Owner", got)
-	}
-	if got := get(family, family); got != "hello from "+family+" to sam@example.com <nil>" {
-		t.Errorf("GET / on the family member's address = %q, want the handler's reply to Sam", got)
-	}
-	if got := get(family, domain); got != "hello from "+domain+" to sam@example.com <nil>" {
-		t.Errorf("GET / on the family member's address, naming the owner's = %q, want the handler's reply to Sam", got)
-	}
-	if got := get(domain, family); got != "hello from "+family+" to gman@example.com <nil>" {
-		t.Errorf("GET / naming the family member's address = %q, want the handler's reply to Owner", got)
-	}
+	assert.Equal(t, "hello from "+domain+" to gman@example.com <nil>", get(domain, domain), "GET /, want the handler's reply to Owner")
+	assert.Equal(t, "hello from "+family+" to sam@example.com <nil>", get(family, family), "GET / on the family member's address, want the handler's reply to Sam")
+	assert.Equal(t, "hello from "+domain+" to sam@example.com <nil>", get(family, domain), "GET / on the family member's address, naming the owner's, want the handler's reply to Sam")
+	assert.Equal(t, "hello from "+family+" to gman@example.com <nil>", get(domain, family), "GET / naming the family member's address, want the handler's reply to Owner")
 	client.CloseIdleConnections()
-	if owner, _ := joinedAs.Load("owner"); owner != Owner || node.Owner() != Owner {
-		t.Errorf("joined as %+v, Owner() = %+v; want %+v", owner, node.Owner(), Owner)
-	}
+	owner, _ := joinedAs.Load("owner")
+	assert.Equal(t, Owner, owner, "joined as")
+	assert.Equal(t, Owner, node.Owner())
 
 	cancel()
-	if err := <-served; !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v, want context.Canceled", err)
-	}
-	if strings.Contains(out.String(), "on the local tailnet:") {
-		t.Errorf("the server logged an error: %s", out.String())
-	}
+	assert.ErrorIs(t, <-served, context.Canceled, "Serve")
+	assert.NotContains(t, out.String(), "on the local tailnet:", "the server logged an error")
 }
 
 func TestLocalTailnetLogsOtherServerErrors(t *testing.T) {
@@ -168,20 +143,16 @@ func TestLocalTailnetLogsOtherServerErrors(t *testing.T) {
 	w := withoutHandshakeErrors{&out}
 
 	w.Write([]byte("x: http: TLS handshake error from 127.0.0.1:1: remote error\n"))
-	if n, err := w.Write([]byte("x: http: panic serving\n")); n != 23 || err != nil {
-		t.Errorf("Write = %d, %v", n, err)
-	}
+	n, err := w.Write([]byte("x: http: panic serving\n"))
+	require.NoError(t, err)
+	assert.Equal(t, 23, n)
 
-	if out.String() != "x: http: panic serving\n" {
-		t.Errorf("logged %q, want only the other error", out.String())
-	}
+	assert.Equal(t, "x: http: panic serving\n", out.String(), "logged, want only the other error")
 }
 
 func TestLocalTailnetNeedsALoginOnlyWithLoginEnvSetTo1(t *testing.T) {
 	for value, want := range map[string]bool{"1": true, "": false, "0": false, "yes": false} {
-		if got := NewLocalTailnet(io.Discard, env(value)).needsLogin; got != want {
-			t.Errorf("with %s=%q: needsLogin = %v, want %v", LoginEnv, value, got, want)
-		}
+		assert.Equal(t, want, NewLocalTailnet(io.Discard, env(value)).needsLogin, "needsLogin with %s=%q", LoginEnv, value)
 	}
 }
 
@@ -194,50 +165,37 @@ func TestLocalTailnetJoinsOnceItsLoginPageIsOpened(t *testing.T) {
 
 	waitFor(t, "the login link", func() bool { return node.LoginLink() != "" })
 	link := node.LoginLink()
-	if !regexp.MustCompile(`^http://127\.0\.0\.1:\d+/login$`).MatchString(link) {
-		t.Fatalf("LoginLink() = %q, want http://127.0.0.1:<port>/login", link)
-	}
+	require.Regexp(t, `^http://127\.0\.0\.1:\d+/login$`, link)
 	want := "humhive: joining a local test tailnet on 127.0.0.1 (the e2e build), not Tailscale\n" +
 		"humhive: to put the store on your tailnet, open this link and log in to Tailscale: " + link + "\n"
 	waitFor(t, "the login line", func() bool { return out.String() == want })
 	// It waits for the login.
 	time.Sleep(50 * time.Millisecond)
-	if node.Domain() != "" || out.String() != want {
-		t.Fatalf("before the login: Domain() = %q, output %q; want it still waiting", node.Domain(), out.String())
-	}
+	require.Empty(t, node.Domain(), "before the login, want it still waiting")
+	require.Equal(t, want, out.String(), "before the login, want it still waiting")
 
 	res, err := http.Get(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if !strings.Contains(string(body), "Logged in") || res.Header.Get("Content-Type") != "text/html; charset=utf-8" {
-		t.Errorf("the login page = %q (%s), want an HTML page saying it's logged in", body, res.Header.Get("Content-Type"))
-	}
+	assert.Contains(t, string(body), "Logged in", "the login page")
+	assert.Equal(t, "text/html; charset=utf-8", res.Header.Get("Content-Type"), "the login page")
 
 	waitFor(t, "the join", func() bool { return node.Domain() != "" })
-	if got := node.LoginLink(); got != "" {
-		t.Errorf("LoginLink() after joining = %q, want none", got)
-	}
+	assert.Empty(t, node.LoginLink(), "LoginLink() after joining")
 	where := "humhive: on the local test tailnet; the store page is at https://" + node.Domain() + "/\n"
 	waitFor(t, "where the store page is", func() bool {
 		return strings.HasPrefix(out.String(), want+where) && strings.Contains(out.String(), "a family member, Sam, has the store page")
 	})
 	// The login page stays up, and a second visit is harmless.
 	res, err = http.Get(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	res.Body.Close()
 
 	cancel()
-	if err := <-served; !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v, want context.Canceled", err)
-	}
-	if _, err := http.Get(link); err == nil {
-		t.Error("the login page answered after Serve returned, want it closed")
-	}
+	assert.ErrorIs(t, <-served, context.Canceled, "Serve")
+	_, err = http.Get(link)
+	assert.Error(t, err, "the login page answered after Serve returned, want it closed")
 }
 
 func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
@@ -247,12 +205,9 @@ func TestLocalTailnetStoppedBeforeTheLoginDoesntJoin(t *testing.T) {
 
 	cancel()
 
-	if err := <-served; !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v, want context.Canceled", err)
-	}
-	if node.LoginLink() != "" || node.Domain() != "" {
-		t.Errorf("after Serve: LoginLink() = %q, Domain() = %q; want neither", node.LoginLink(), node.Domain())
-	}
+	assert.ErrorIs(t, <-served, context.Canceled, "Serve")
+	assert.Empty(t, node.LoginLink(), "LoginLink() after Serve")
+	assert.Empty(t, node.Domain(), "Domain() after Serve")
 }
 
 // It records who joined before it serves; when that fails, it doesn't.
@@ -262,7 +217,6 @@ func TestLocalTailnetFailsWhenItCantRecordWhoJoined(t *testing.T) {
 
 	err := node.Serve(t.Context(), http.NotFoundHandler(), func(context.Context, core.Person) error { return boom })
 
-	if want := "record who joined the store: boom"; err == nil || err.Error() != want || node.Domain() != "" {
-		t.Errorf("Serve = %v with Domain() %q, want %q and not joined", err, node.Domain(), want)
-	}
+	assert.EqualError(t, err, "record who joined the store: boom", "Serve")
+	assert.Empty(t, node.Domain(), "Domain(), want not joined")
 }

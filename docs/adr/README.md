@@ -87,6 +87,7 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0030](0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 | [0031](0031-inline-scripts-are-served-as-same-origin-files.md) | Inline scripts are served as same-origin files | 20 Dec 2026 | Accepted (supersedes 0009) | Family plan D17, after the S6 security review |
 | [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
+| [0033](0033-go-tests-use-testify-assert-and-require.md) | Go tests use testify's assert and require | 20 Dec 2026 | Accepted | The owner's request in a Claude Code session |
 
 Notes:
 

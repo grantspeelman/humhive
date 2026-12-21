@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // testPage stands in for the store page's web build in the tests, so they
@@ -51,9 +53,8 @@ func TestServesTheStorePage(t *testing.T) {
 		for _, host := range []string{"localhost:4747", domain} {
 			w := get(h, path, host)
 
-			if w.Code != http.StatusOK || w.Body.String() != want.body {
-				t.Errorf("GET %s on %s = %d %q, want 200 %q", path, host, w.Code, w.Body, want.body)
-			}
+			assert.Equal(t, http.StatusOK, w.Code, "GET %s on %s", path, host)
+			assert.Equal(t, want.body, w.Body.String(), "GET %s on %s", path, host)
 			for k, want := range map[string]string{
 				"Content-Type":            want.contentType,
 				"X-Content-Type-Options":  "nosniff",
@@ -61,13 +62,11 @@ func TestServesTheStorePage(t *testing.T) {
 				"X-Frame-Options":         "DENY",
 				"Content-Security-Policy": "frame-ancestors 'none'",
 			} {
-				if got := w.Header().Get(k); got != want {
-					t.Errorf("GET %s: %s = %q, want %q", path, k, got, want)
-				}
+				assert.Equal(t, want, w.Header().Get(k), "GET %s on %s: %s", path, host, k)
 			}
-			if etag := w.Header().Get("ETag"); len(etag) != 34 || !strings.HasPrefix(etag, `"`) {
-				t.Errorf("GET %s: ETag = %q, want a quoted hash", path, etag)
-			}
+			etag := w.Header().Get("ETag")
+			assert.Len(t, etag, 34, "GET %s on %s: ETag, want a quoted hash", path, host)
+			assert.True(t, strings.HasPrefix(etag, `"`), "GET %s on %s: ETag %q, want a quoted hash", path, host, etag)
 		}
 	}
 }
@@ -79,26 +78,23 @@ func TestTheStorePageRevalidates(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/main.dart.js", nil)
 	r.Host = "localhost"
 	r.Header.Set("If-None-Match", etag)
-	if w := serve(h, r); w.Code != http.StatusNotModified || w.Body.Len() != 0 {
-		t.Errorf("GET with the ETag = %d %q, want 304 and no body", w.Code, w.Body)
-	}
-	if other := get(h, "/flutter_bootstrap.js", "localhost").Header().Get("ETag"); other == etag {
-		t.Errorf("two different files have the same ETag %s", etag)
-	}
+	w := serve(h, r)
+	assert.Equal(t, http.StatusNotModified, w.Code, "GET with the ETag")
+	assert.Empty(t, w.Body.String(), "GET with the ETag")
+	other := get(h, "/flutter_bootstrap.js", "localhost").Header().Get("ETag")
+	assert.NotEqual(t, etag, other, "two different files have the same ETag")
 
 	r = httptest.NewRequest(http.MethodHead, "/", nil)
 	r.Host = "localhost"
-	if w := serve(h, r); w.Code != http.StatusOK || w.Body.Len() != 0 {
-		t.Errorf("HEAD / = %d %q, want 200 and no body", w.Code, w.Body)
-	}
+	w = serve(h, r)
+	assert.Equal(t, http.StatusOK, w.Code, "HEAD /")
+	assert.Empty(t, w.Body.String(), "HEAD /")
 }
 
 func TestTheStorePageGetsTheHostCheck(t *testing.T) {
 	h, _ := newHandler(t)
 	for _, path := range []string{"/", "/main.dart.js"} {
-		if w := get(h, path, "evil.example"); w.Code != http.StatusMisdirectedRequest {
-			t.Errorf("GET %s with Host evil.example: %d, want 421", path, w.Code)
-		}
+		assert.Equal(t, http.StatusMisdirectedRequest, get(h, path, "evil.example").Code, "GET %s with Host evil.example", path)
 	}
 }
 
@@ -106,12 +102,9 @@ func TestTheStorePageNotFound(t *testing.T) {
 	h, _ := newHandler(t)
 	for _, path := range []string{"/nope.js", "/canvaskit/", "/canvaskit", "/graphql/x", "/placeholder.txt"} {
 		w := get(h, path, "localhost")
-		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "rake build") {
-			t.Errorf("GET %s = %d %q, want a plain 404", path, w.Code, w.Body)
-		}
-		if w.Header().Get("X-Frame-Options") != "DENY" {
-			t.Errorf("GET %s: X-Frame-Options = %q, want DENY", path, w.Header().Get("X-Frame-Options"))
-		}
+		assert.Equal(t, http.StatusNotFound, w.Code, "GET %s", path)
+		assert.NotContains(t, w.Body.String(), "rake build", "GET %s, want a plain 404", path)
+		assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"), "GET %s", path)
 	}
 }
 
@@ -121,9 +114,8 @@ func TestABuildWithoutTheStorePage(t *testing.T) {
 
 	w := get(h, "/", "localhost")
 
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "rake build") {
-		t.Errorf("GET / without a build = %d %q, want 404 saying how to build it", w.Code, w.Body)
-	}
+	assert.Equal(t, http.StatusNotFound, w.Code, "GET / without a build")
+	assert.Contains(t, w.Body.String(), "rake build", "GET / without a build, want how to build it")
 }
 
 func TestNewHandlerServesTheEmbeddedBuild(t *testing.T) {
@@ -135,13 +127,10 @@ func TestNewHandlerServesTheEmbeddedBuild(t *testing.T) {
 	w := get(h, "/", "localhost")
 	built := w.Code == http.StatusOK && strings.Contains(w.Body.String(), "flutter_bootstrap.js")
 	unbuilt := w.Code == http.StatusNotFound && strings.Contains(w.Body.String(), "rake build")
-	if !built && !unbuilt {
-		t.Errorf("GET / = %d %q, want the store page or the 404 saying how to build it", w.Code, w.Body)
-	}
+	// Either outcome is right, so no one specific assertion fits.
+	assert.True(t, built || unbuilt, "GET / = %d %q, want the store page or the 404 saying how to build it", w.Code, w.Body)
 	// The placeholder is in every build, but isn't served.
-	if w := get(h, "/placeholder.txt", "localhost"); w.Code != http.StatusNotFound {
-		t.Errorf("GET /placeholder.txt = %d, want 404", w.Code)
-	}
+	assert.Equal(t, http.StatusNotFound, get(h, "/placeholder.txt", "localhost").Code, "GET /placeholder.txt")
 }
 
 func TestOtherMethodsOnThePageAreRefused(t *testing.T) {
@@ -149,8 +138,9 @@ func TestOtherMethodsOnThePageAreRefused(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("x"))
 	r.Host = "localhost"
 
-	if w := serve(h, r); w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" ||
-		w.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
-		t.Errorf("POST / = %d %v, want 405, allowing GET and HEAD, and no framing", w.Code, w.Header())
-	}
+	w := serve(h, r)
+
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, "GET, HEAD", w.Header().Get("Allow"))
+	assert.Equal(t, "frame-ancestors 'none'", w.Header().Get("Content-Security-Policy"))
 }
