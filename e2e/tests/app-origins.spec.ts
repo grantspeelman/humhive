@@ -27,6 +27,8 @@ type Findings = {
   keys: number;
   // Reading the other app's localStorage through an iframe of it.
   frame: string;
+  // The directives of the CSP violations its page reported, by the end.
+  violations: string[];
   // POSTs to /graphql on its own origin, and to the store's: the status, or
   // the error that stopped it.
   own: string;
@@ -45,6 +47,8 @@ function hostileApp(name: string, secretLink: string, secretSlug: string, store:
   const removal = JSON.stringify({ query: `mutation { removeApp(slug: "${secretSlug}") { slug } }` });
   return `<!doctype html><title>${name}</title><h1>Hostile</h1><pre id="out"></pre>
 <script>
+const violations = [];
+document.addEventListener('securitypolicyviolation', (e) => violations.push(e.effectiveDirective));
 (async () => {
   const body = ${JSON.stringify(removal)};
   const post = async (url, init) => {
@@ -76,6 +80,7 @@ function hostileApp(name: string, secretLink: string, secretSlug: string, store:
   out.storeNoCors = await post(${JSON.stringify(new URL('/graphql', store).href)}, {
     mode: 'no-cors', headers: { 'Content-Type': 'text/plain', 'X-Humhive': '1' },
   });
+  out.violations = violations;
   document.getElementById('out').textContent = JSON.stringify(out);
 })();
 </script>`;
@@ -118,8 +123,16 @@ test("an app can't read another app's saved data or reach the store's API", asyn
   // Its localStorage is its own: the secret isn't there, and nothing is.
   expect(found.secret).toBeNull();
   expect(found.keys).toBe(0);
-  // The other app's, in a frame, is another origin's, which it can't read.
-  expect(found.frame).toMatch(/^blocked: SecurityError$/);
+  // Nor can it read the other app's through a frame of it: the app's CSP
+  // (frame-src 'none', S6) stops the frame loading the other app at all,
+  // and the other app's own (frame-ancestors 'none') would refuse it too.
+  // Chromium puts an error page on another origin in the blocked frame, so
+  // the read throws a SecurityError; WebKit leaves the frame on about:blank,
+  // which shares the hostile app's own origin, so the read finds the
+  // hostile app's own empty storage. Either way the secret never shows.
+  expect(found.frame).not.toContain(secretValue);
+  expect(found.frame).toMatch(/^(blocked: SecurityError|read: null)$/);
+  expect(found.violations).toContain('frame-src');
   // Its own origin has no API: only the app is there.
   expect(found.own).toBe('404');
   // The store's origin doesn't let it call the API: the app's CSP
