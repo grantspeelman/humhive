@@ -1,6 +1,6 @@
 ---
 name: agent-experience-reviewer
-description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, docs/conventions/, docs/review-process.md, REVIEWOWNERS). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
+description: "Reviews a Humhive change from the side of the AI agents that use it: the MCP tools Claude calls (internal/mcpserver/), the skill `humhive install` writes, the replies Claude passes on to the user, and the instructions agents follow (AGENTS.md, CLAUDE.md, .claude/ other than agents/ and skills/, Grok Build environment files in `.cursor/`, docs/conventions/, docs/review-process.md, REVIEWOWNERS). Use when `rake review:reviewers` lists it, in the review step of docs/review-process.md. Read-only; reports VERDICT PASS or CHANGES."
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -26,7 +26,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **What Claude learns.** The MCP server's instructions and the skill (`internal/install/skill/SKILL.md`) agree with each other and with the tools, and the skill tells Claude what Humhive needs it to do.
 - **The ADRs on MCP and the skill.** Find them yourself in the list in `docs/adr/README.md` (titles and statuses) and hold the change to them; where one is "Superseded by" or "will supersede" another, follow it to the current decision, read both (the newer one may keep parts of the older) and judge the change against the current one.
 - **What Claude passes on.** The message for the user is plain, has what they need (the link, the QR code, the store page's address) and still reads right pasted as Markdown; the note to the agent is kept apart from it.
-- **Agent instructions.** `AGENTS.md` (short and universal, as it's always loaded), `CLAUDE.md`, everything in `.claude/` but `agents/` and `skills/` (settings, hooks, commands and the like), `docs/review-process.md`, `REVIEWOWNERS` (which reviewers a change gets) and `docs/conventions/` (frontmatter as `docs/conventions/README.md` says, one concern per file): clear, consistent with each other, and possible to follow without guessing. Run `agent-apropos lint --strict` and `agent-apropos generate --check` where they're installed.
+- **Agent instructions.** `AGENTS.md` (short and universal, as it's always loaded), `CLAUDE.md`, everything in `.claude/` but `agents/` and `skills/` (settings, hooks, commands and the like), the Grok Build environment files in `.cursor/`, `docs/review-process.md`, `REVIEWOWNERS` (which reviewers a change gets) and `docs/conventions/` (frontmatter as `docs/conventions/README.md` says, one concern per file): clear, consistent with each other, and possible to follow without guessing. Run `agent-apropos lint --strict` and `agent-apropos generate --check` where they're installed.
 
 Checks that may help: `go test ./internal/mcpserver/...`, `agent-apropos lint --strict` or `agent-apropos generate --check`.
 
