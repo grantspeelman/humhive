@@ -56,14 +56,13 @@ You need:
 - an iPhone with the Tailscale app, signed in to the same tailnet
 - the toolchain from [Developer setup](#developer-setup), to build Humhive
 
-Build it, then install it as yourself (not with `sudo`):
+Build and install it as yourself (not with `sudo`):
 
 ```bash
-rake build
-bin/humhive install
+rake install
 ```
 
-`humhive install`:
+That runs `rake build`, then `bin/humhive install`, which:
 
 - copies the binary to `~/.local/bin/humhive`;
 - registers its MCP server with Claude Code for your user, so it's there in all your projects
@@ -73,7 +72,7 @@ bin/humhive install
 - sets up and starts `humhive.service`, a systemd user service that runs `humhive serve` while
   you're logged in and restarts it 10 seconds after a failure.
 
-Run it again to upgrade: it replaces each file and restarts the service.
+Run `rake install` again to upgrade: it replaces each file and restarts the service.
 
 The first time, the store needs you to log in to Tailscale once. Open the store page at
 <http://localhost:4747> and follow the "Log in to Tailscale" link in the banner at the top; the
