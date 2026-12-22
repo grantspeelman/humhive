@@ -15,6 +15,7 @@ Run these from this directory, with the Flutter that `mise.toml` pins:
 | `dart run build_runner build` | Regenerates the GraphQL client (`lib/graphql/*.graphql.dart`, committed) |
 | `rake page:build` | Builds the page for the web, with CanvasKit bundled (no CDN), into `internal/storepage/dist/`, where `go build` embeds it |
 | `rake build` | Builds the page, then `bin/humhive` with it built in: the way to build a binary to run |
+| `rake install` | Runs `rake build`, then `bin/humhive install` to install or upgrade it for you |
 | `rake e2e` | Builds the page and humhive with `-tags e2e`, then runs the Playwright tests in `e2e/` against it, in Chromium and WebKit (`rake "e2e[chromium]"` for Chromium only) |
 
 - `lib/graphql/schema.graphql` is a symlink to the repository's one
