@@ -95,10 +95,12 @@ func (r *queryResolver) Apps(ctx context.Context) ([]core.App, error) {
 
 // Tailnet is the resolver for the tailnet field.
 func (r *queryResolver) Tailnet(ctx context.Context) (*generated.Tailnet, error) {
-	// Each is null when "": no login to wait for, or not joined yet (D39).
+	// Each is null when there's none: no login to wait for, not joined yet
+	// (D39), or HTTPS certificates on.
 	return &generated.Tailnet{
-		LoginLink: orNull(r.service.LoginLink()),
-		Domain:    orNull(r.service.Domain()),
+		LoginLink:   orNull(r.service.LoginLink()),
+		Domain:      orNull(r.service.Domain()),
+		TurnOnHTTPS: r.service.TurnOnHTTPS(ctx),
 	}, nil
 }
 

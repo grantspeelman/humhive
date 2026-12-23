@@ -360,18 +360,20 @@ func TestTailnetDevicesAreThoseThatJoined(t *testing.T) {
 	assert.EqualError(t, err, "not running")
 }
 
-func TestTailnetHTTPSLink(t *testing.T) {
+func TestTailnetHTTPSOff(t *testing.T) {
 	tailnet := fake.NewTailnet(fake.TailnetDomain)
-	on, err := tailnet.HTTPSLink(t.Context())
+	off, link, err := tailnet.HTTPSOff(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, on, "HTTPSLink() while HTTPS is on")
+	assert.False(t, off, "HTTPSOff() while HTTPS is on")
+	assert.Empty(t, link)
 
 	tailnet.TurnHTTPSOff("https://login.tailscale.com/f/serve?node=n1")
 
-	off, err := tailnet.HTTPSLink(t.Context())
+	off, link, err = tailnet.HTTPSOff(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "https://login.tailscale.com/f/serve?node=n1", off, "HTTPSLink() once HTTPS is off")
-	tailnet.HTTPSLinkErr = errors.New("control unreachable")
-	_, err = tailnet.HTTPSLink(t.Context())
-	assert.EqualError(t, err, "control unreachable")
+	assert.True(t, off, "HTTPSOff() once HTTPS is off")
+	assert.Equal(t, "https://login.tailscale.com/f/serve?node=n1", link)
+	tailnet.HTTPSErr = errors.New("not running")
+	_, _, err = tailnet.HTTPSOff(t.Context())
+	assert.EqualError(t, err, "not running")
 }

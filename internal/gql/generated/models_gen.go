@@ -15,18 +15,18 @@ type LetSomeoneIn struct {
 	// then "Copy invite link"), approves them once they've joined, and removes
 	// them if someone else joined: https://login.tailscale.com/admin/users.
 	UsersPage string `json:"usersPage"`
-	// The link to turn on HTTPS certificates in the tailnet, when they're off and
-	// Tailscale gives one on its own site. Null when they're on, or when there's
-	// no such link.
-	HTTPSLink *string `json:"httpsLink,omitempty"`
+	// Where to turn on HTTPS certificates in the tailnet, while they're off (as
+	// tailnet's turnOnHTTPS). Null when they're on, or while the store can't
+	// tell.
+	TurnOnHTTPS *core.TurnOnHTTPS `json:"turnOnHTTPS,omitempty"`
 	// Whether the admin has started letting someone in since the store started.
 	Started bool `json:"started"`
 	// The first device signed in to Tailscale to join the tailnet since the admin
 	// started, with who it belongs to. Null while the store waits for one.
 	Joined *core.Device `json:"joined,omitempty"`
 	// The store page's address, like https://humhive.tail1234.ts.net/, for the
-	// one who joined to open and add to their Home Screen. Null until someone
-	// has joined, or while the store hasn't joined the tailnet.
+	// one who joins to open and add to their Home Screen. Null until the store
+	// serves on the tailnet: it hasn't joined it, or HTTPS certificates are off.
 	StorePage *string `json:"storePage,omitempty"`
 }
 
@@ -47,4 +47,9 @@ type Tailnet struct {
 	// The store's name on the tailnet, like humhive.tail1234.ts.net. Null until
 	// the store has joined it (until then, apps have no link).
 	Domain *string `json:"domain,omitempty"`
+	// Where to turn on HTTPS certificates in the tailnet, while they're off: the
+	// store waits for them before it serves there, so until then apps have no
+	// link. Null when they're on, or while the store can't tell (it isn't on the
+	// tailnet yet).
+	TurnOnHTTPS *core.TurnOnHTTPS `json:"turnOnHTTPS,omitempty"`
 }

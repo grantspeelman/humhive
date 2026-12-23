@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,13 +56,19 @@ func startedThenJoins(t *testing.T, service *core.Service, tailnet *fake.Tailnet
 	return in
 }
 
+// storePage is the store page's address, on humhive.tail-test.ts.net.
+const storePage = "https://" + fake.TailnetDomain + "/"
+
+// notStarted is how letting someone in goes before the admin starts.
+var notStarted = core.LetSomeoneIn{UsersPage: core.UsersPage, StorePage: storePage}
+
 // waitingIn is how letting someone in goes once started, before anyone has
 // joined.
-var waitingIn = core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true}
+var waitingIn = core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true, StorePage: storePage}
 
-// joinedIn is how it goes once d has joined the store humhive.tail-test.ts.net.
+// joinedIn is how it goes once d has joined.
 func joinedIn(d core.Device) core.LetSomeoneIn {
-	return core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true, Joined: &d, StorePage: "https://" + fake.TailnetDomain + "/"}
+	return core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true, Joined: &d, StorePage: storePage}
 }
 
 func TestLettingSomeoneInStartsAtTailscalesUsersPage(t *testing.T) {
@@ -70,7 +77,7 @@ func TestLettingSomeoneInStartsAtTailscalesUsersPage(t *testing.T) {
 	before, started := beforeAndOnStarting(t, service)
 
 	assert.Equal(t, "https://login.tailscale.com/admin/users", core.UsersPage)
-	assert.Equal(t, core.LetSomeoneIn{UsersPage: core.UsersPage}, before, "before starting")
+	assert.Equal(t, notStarted, before, "before starting")
 	assert.Equal(t, waitingIn, started, "once started")
 }
 
@@ -149,26 +156,45 @@ func TestTheStoreAsksForTheDevicesOnlyWhileItWaits(t *testing.T) {
 	before, err := service.LetSomeoneIn(onLaptop(t))
 
 	require.NoError(t, err)
-	assert.Equal(t, core.LetSomeoneIn{UsersPage: core.UsersPage}, before)
+	assert.Equal(t, notStarted, before)
 }
 
-func TestLettingSomeoneInReportsWhenTheTailnetCantTell(t *testing.T) {
+func TestLettingSomeoneInSaysWhenTailscaleCantSay(t *testing.T) {
 	service, tailnet := lettingIn(t)
-	notRunning := errors.New("not running")
-	tailnet.DevicesErr = notRunning
+	unreachable := errors.New("Tailscale isn't answering")
+	tailnet.DevicesErr = unreachable
 
 	_, err := service.StartLettingSomeoneIn(onLaptop(t))
-	assert.ErrorIs(t, err, notRunning, "StartLettingSomeoneIn()")
+	assert.ErrorIs(t, err, unreachable, "StartLettingSomeoneIn()")
+	assert.ErrorIs(t, err, core.ErrCantCheckTailnet, "StartLettingSomeoneIn()")
+	assert.EqualError(t, err, "Humhive couldn't check with Tailscale. Try again in a moment.")
 
 	tailnet.DevicesErr = nil
 	_, err = service.StartLettingSomeoneIn(onLaptop(t))
 	require.NoError(t, err)
-	tailnet.DevicesErr = notRunning
+	tailnet.DevicesErr = unreachable
 	_, err = service.LetSomeoneIn(onLaptop(t))
-	assert.ErrorIs(t, err, notRunning, "LetSomeoneIn()")
+	assert.ErrorIs(t, err, unreachable, "LetSomeoneIn()")
+	assert.ErrorIs(t, err, core.ErrCantCheckTailnet, "LetSomeoneIn()")
 }
 
-func TestThereIsNoStorePageToShowBeforeTheStoreJoinsTheTailnet(t *testing.T) {
+// Off the tailnet there's no list of devices to note, so letting someone in
+// can't start, rather than starting from an empty list.
+func TestLettingSomeoneInNeedsTheStoreOnTheTailnet(t *testing.T) {
+	service, tailnet := lettingIn(t)
+	tailnet.DevicesErr = core.ErrNotOnTailnet
+
+	_, err := service.StartLettingSomeoneIn(onLaptop(t))
+
+	assert.Equal(t, core.ErrNotOnTailnet, err)
+	assert.EqualError(t, err, "Humhive isn't on your tailnet yet; log in to Tailscale first")
+	tailnet.DevicesErr = nil
+	in, err := service.LetSomeoneIn(onLaptop(t))
+	require.NoError(t, err)
+	assert.False(t, in.Started, "started, after the refusal")
+}
+
+func TestThereIsNoStorePageToShowBeforeTheStoreServesOnTheTailnet(t *testing.T) {
 	tailnet := fake.NewTailnet("")
 	service, _ := storetest.NewService(t, now, tailnet)
 
@@ -177,6 +203,30 @@ func TestThereIsNoStorePageToShowBeforeTheStoreJoinsTheTailnet(t *testing.T) {
 	want := joinedIn(samsPhone)
 	want.StorePage = ""
 	assert.Equal(t, want, joined)
+}
+
+// Asks at once note one joiner, the first, whichever ask notes it.
+func TestAsksAtOnceNoteOneJoiner(t *testing.T) {
+	service, tailnet := lettingIn(t)
+	_, err := service.StartLettingSomeoneIn(onLaptop(t))
+	require.NoError(t, err)
+	tailnet.AddDevice(samsPhone)
+	tailnet.AddDevice(alexsPhone)
+
+	var wg sync.WaitGroup
+	got := make([]core.LetSomeoneIn, 8)
+	for i := range got {
+		wg.Go(func() {
+			in, err := service.LetSomeoneIn(onLaptop(t))
+			assert.NoError(t, err)
+			got[i] = in
+		})
+	}
+	wg.Wait()
+
+	for i, in := range got {
+		assert.Equal(t, joinedIn(samsPhone), in, "ask %d", i)
+	}
 }
 
 func TestOnlyTheAdminLetsSomeoneIn(t *testing.T) {
@@ -213,32 +263,36 @@ func TestOnlyTheAdminLetsSomeoneIn(t *testing.T) {
 	assert.False(t, in.Started, "started, after the refusals")
 }
 
-func TestTheHTTPSLinkIsOfferedOnlyWhenHTTPSIsOffAndTheLinkIsSafe(t *testing.T) {
+func TestWhereToTurnOnHTTPSIsOfferedWhileItsOff(t *testing.T) {
+	oneClick := "https://login.tailscale.com/f/serve?node=n1"
 	for name, tc := range map[string]struct {
 		off  bool
 		link string
 		err  error
-		want string
+		want *core.TurnOnHTTPS
 	}{
-		"HTTPS on":                 {want: ""},
-		"HTTPS off, with a link":   {off: true, link: "https://login.tailscale.com/f/serve?node=n1", want: "https://login.tailscale.com/f/serve?node=n1"},
-		"HTTPS off, with no link":  {off: true, want: ""},
-		"HTTPS off, a hostile one": {off: true, link: "https://evil.example/f/serve", want: ""},
-		"Tailscale can't tell":     {err: errors.New("control unreachable"), want: ""},
+		"HTTPS on":                 {want: nil},
+		"HTTPS off, with a link":   {off: true, link: oneClick, want: &core.TurnOnHTTPS{Link: oneClick, OneClick: true}},
+		"HTTPS off, with no link":  {off: true, want: &core.TurnOnHTTPS{Link: core.DNSPage}},
+		"HTTPS off, a hostile one": {off: true, link: "https://evil.example/f/serve", want: &core.TurnOnHTTPS{Link: core.DNSPage}},
+		"the store can't tell":     {err: core.ErrNotOnTailnet, want: nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			service, tailnet := lettingIn(t)
 			if tc.off {
 				tailnet.TurnHTTPSOff(tc.link)
 			}
-			tailnet.HTTPSLinkErr = tc.err
+			tailnet.HTTPSErr = tc.err
 
 			before, started := beforeAndOnStarting(t, service)
 
-			assert.Equal(t, tc.want, before.HTTPSLink, "before starting")
-			assert.Equal(t, tc.want, started.HTTPSLink, "once started")
+			assert.Equal(t, tc.want, before.TurnOnHTTPS, "before starting")
+			assert.Equal(t, tc.want, started.TurnOnHTTPS, "once started")
+			assert.Equal(t, tc.want, service.TurnOnHTTPS(t.Context()), "TurnOnHTTPS()")
 		})
 	}
+	assert.Equal(t, "https://login.tailscale.com/admin/dns", core.DNSPage)
+	assert.Equal(t, "https://login.tailscale.com/admin/machines", core.MachinesPage)
 }
 
 func TestSafeHTTPSLink(t *testing.T) {

@@ -5,7 +5,10 @@
 # build.yaml).
 fragment LettingIn on LetSomeoneIn {
   usersPage
-  httpsLink
+  turnOnHTTPS {
+    link
+    oneClick
+  }
   started
   joined {
     name

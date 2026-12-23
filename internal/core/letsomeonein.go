@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sync"
 )
 
@@ -13,13 +12,23 @@ import (
 // about a person or a device goes into it.
 const UsersPage = "https://login.tailscale.com/admin/users"
 
+// MachinesPage is Tailscale's Machines page in the admin console, where the
+// admin removes a device. It's a fixed link too.
+const MachinesPage = "https://login.tailscale.com/admin/machines"
+
+// ErrNotOnTailnet is returned when the store's node isn't on the tailnet
+// (it isn't running, or waits for the owner's Tailscale login), so it can't
+// tell which devices are on it.
+var ErrNotOnTailnet = errors.New("Humhive isn't on your tailnet yet; log in to Tailscale first")
+
+// ErrCantCheckTailnet is what the admin is told when Tailscale couldn't say
+// which devices are on the tailnet. The error it comes in has Tailscale's
+// own as well (errors.Is finds both).
+var ErrCantCheckTailnet = errors.New("Humhive couldn't check with Tailscale. Try again in a moment.")
+
 // ErrOnlyAdminLetsIn is returned when someone other than the admin starts
 // letting someone in, or asks how it's going.
 var ErrOnlyAdminLetsIn = errors.New("only the admin can let someone in")
-
-// httpsLinkHosts are the only hosts an HTTPS link from Tailscale may lead
-// to: Tailscale's own login and admin hosts.
-var httpsLinkHosts = map[string]bool{"login.tailscale.com": true, "console.tailscale.com": true}
 
 // LetSomeoneIn is how letting someone in is going, as the admin's
 // walkthrough on the store page shows it.
@@ -27,10 +36,9 @@ type LetSomeoneIn struct {
 	// UsersPage is Tailscale's Users page, where the admin invites them,
 	// approves them, and removes them if someone else joined.
 	UsersPage string
-	// HTTPSLink is the link to turn on HTTPS certificates in the tailnet,
-	// when they're off and Tailscale gave a safe link (SafeHTTPSLink);
-	// otherwise "".
-	HTTPSLink string
+	// TurnOnHTTPS says where to turn on HTTPS certificates in the tailnet,
+	// while they're off; nil when they're on, or the store can't tell.
+	TurnOnHTTPS *TurnOnHTTPS
 	// Started is whether the admin has started letting someone in since the
 	// store started.
 	Started bool
@@ -38,8 +46,8 @@ type LetSomeoneIn struct {
 	// it belongs to, or nil while the store waits for one.
 	Joined *Device
 	// StorePage is the store page's address, https://<domain>/, for the
-	// one who joined to open, once someone has; "" until then, or before
-	// the store has joined the tailnet.
+	// one who joins to open; "" until the store serves on the tailnet (it
+	// hasn't joined, or HTTPS certificates are off).
 	StorePage string
 }
 
@@ -66,7 +74,7 @@ func (s *Service) StartLettingSomeoneIn(ctx context.Context) (LetSomeoneIn, erro
 		return LetSomeoneIn{}, err
 	}
 	in, err := s.noting(func() error {
-		devices, err := s.tailnet.Devices(ctx)
+		devices, err := s.devices(ctx)
 		if err != nil {
 			return err
 		}
@@ -97,7 +105,7 @@ func (s *Service) LetSomeoneIn(ctx context.Context) (LetSomeoneIn, error) {
 		if s.letting.before == nil || s.letting.joined != nil {
 			return nil
 		}
-		devices, err := s.tailnet.Devices(ctx)
+		devices, err := s.devices(ctx)
 		if err != nil {
 			return err
 		}
@@ -134,18 +142,31 @@ func (s *Service) noting(note func() error) (LetSomeoneIn, error) {
 	return in, nil
 }
 
-// withLinks returns in with the store page's address, once someone has
-// joined and the store has a name on the tailnet, and the HTTPS link, if
-// HTTPS is off and Tailscale gave a safe one.
+// devices returns the devices on the tailnet, or ErrNotOnTailnet when the
+// store's node isn't on it, or else an error that's ErrCantCheckTailnet and
+// Tailscale's.
+func (s *Service) devices(ctx context.Context) ([]Device, error) {
+	devices, err := s.tailnet.Devices(ctx)
+	if err != nil && !errors.Is(err, ErrNotOnTailnet) {
+		return nil, cantCheck{err}
+	}
+	return devices, err
+}
+
+// cantCheck is ErrCantCheckTailnet, with Tailscale's error: its message is
+// the plain one, and errors.Is finds both.
+type cantCheck struct{ err error }
+
+func (e cantCheck) Error() string   { return ErrCantCheckTailnet.Error() }
+func (e cantCheck) Unwrap() []error { return []error{ErrCantCheckTailnet, e.err} }
+
+// withLinks returns in with the store page's address, once the store has a
+// name on the tailnet, and where to turn on HTTPS, while it's off.
 func (s *Service) withLinks(ctx context.Context, in LetSomeoneIn) LetSomeoneIn {
-	if domain := s.tailnet.Domain(); in.Joined != nil && domain != "" {
+	if domain := s.tailnet.Domain(); domain != "" {
 		in.StorePage = "https://" + domain + "/"
 	}
-	// A link Tailscale couldn't give is no link to offer: the walkthrough
-	// goes on without the HTTPS step.
-	if link, err := s.tailnet.HTTPSLink(ctx); err == nil {
-		in.HTTPSLink = SafeHTTPSLink(link)
-	}
+	in.TurnOnHTTPS = s.TurnOnHTTPS(ctx)
 	return in
 }
 
@@ -160,16 +181,4 @@ func (s *Service) admin(ctx context.Context) error {
 		return ErrOnlyAdminLetsIn
 	}
 	return nil
-}
-
-// SafeHTTPSLink returns link if it's one the store may offer for turning on
-// HTTPS: an https URL on Tailscale's own login or admin host
-// (login.tailscale.com or console.tailscale.com), with no user name or
-// password and no port. Anything else gives "".
-func SafeHTTPSLink(link string) string {
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.User != nil || !httpsLinkHosts[u.Host] {
-		return ""
-	}
-	return u.String()
 }

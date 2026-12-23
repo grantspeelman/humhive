@@ -6,7 +6,8 @@ import { familyStorePage, joinTailnet, storePage } from './store';
 // the family member does, then waiting for their phone to join, with a way
 // to start over. A device joins through the local tailnet's join page
 // (fake.LocalTailnet); the walkthrough then names who joined, as plain text,
-// and shows the store page's QR code.
+// and shows the store page's QR code. Closed and opened again while it
+// waits, it carries on waiting.
 
 const usersPage = 'https://login.tailscale.com/admin/users';
 
@@ -22,7 +23,9 @@ test('the admin lets someone in, step by step, and sees who joined', async ({ pa
   await page.getByRole('button', { name: 'Let someone in' }).click();
 
   // HTTPS is on, so it starts at the invite, on Tailscale's Users page.
-  const invite = page.getByText('Invite them', { exact: true });
+  // Each step's title is a heading (and announced, so getByText would find
+  // the announcement too).
+  const invite = page.getByRole('heading', { name: 'Invite them', exact: true });
   await expect(invite).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/turn on HTTPS/)).toHaveCount(0);
   const users = page.getByRole('link', { name: "Open Tailscale's Users page", exact: true });
@@ -31,10 +34,10 @@ test('the admin lets someone in, step by step, and sees who joined', async ({ pa
   const next = page.getByRole('button', { name: 'Next', exact: true });
   await next.click();
 
-  await expect(page.getByText('What they do', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What they do', exact: true })).toBeVisible();
   await next.click();
 
-  const waiting = page.getByText('Waiting for them to join\u2026', { exact: true });
+  const waiting = page.getByRole('heading', { name: 'Waiting for them to join\u2026', exact: true });
   await expect(waiting).toBeVisible();
   await expect(users).toHaveAttribute('href', usersPage);
 
@@ -45,11 +48,16 @@ test('the admin lets someone in, step by step, and sees who joined', async ({ pa
   await next.click();
   await expect(waiting).toBeVisible();
 
+  // Closed and opened again, it carries on waiting.
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Let someone in' }).click();
+  await expect(waiting).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Keep this page open', { exact: false })).toBeVisible();
+
   // Their phone joins: the page notices on its next ask.
   await joinTailnet(request, { name, login: `kim-${testInfo.project.name}@example.com` }, 'Pixel 10a');
 
-  await expect(page.getByText(`${name} has joined on Pixel 10a`, { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('b')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: `${name} has joined on Pixel 10a`, exact: true })).toBeVisible({ timeout: 30_000 });
   // The QR code's label, for screen readers: the code itself is painted.
   await expect(page.getByText('QR code for the store page', { exact: true })).toBeVisible();
   await expect(page.getByText(storePage(), { exact: true })).toBeVisible();

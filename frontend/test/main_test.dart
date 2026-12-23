@@ -33,6 +33,7 @@ void main() {
                 '__typename': 'Tailnet',
                 'loginLink': null,
                 'domain': 'humhive.tail-test.ts.net',
+                'turnOnHTTPS': null,
               },
             },
           }),

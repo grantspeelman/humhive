@@ -26,13 +26,51 @@ Feature: Let someone in
     Then I'm told "Sam" has joined
 
   @assumed @s8
-  Scenario: Until someone joins, I'm told the store is waiting and can start over
+  Scenario: Until someone joins, I'm told the store is waiting
     Given I am signed in as "Gman"
     And I have started letting someone in
     And nobody has joined yet
     When I look at the store page
     Then I'm told the store is waiting for them to join
-    And I can start letting someone in again
+
+  @assumed @s8
+  Scenario: I can start over while I wait
+    Given I am signed in as "Gman"
+    And I have started letting someone in
+    And nobody has joined yet
+    When I start letting someone in again
+    Then I'm told the store is waiting for them to join
+
+  @s8
+  Scenario: Someone already on the tailnet isn't announced as having joined
+    Given I am signed in as "Gman"
+    And "Sam"'s phone is on the tailnet
+    When I start letting someone in
+    Then I'm told the store is waiting for them to join
+
+  @s8
+  Scenario: The first to join stays named when another device joins
+    Given I am signed in as "Gman"
+    And I have started letting someone in
+    And "Sam"'s phone has joined the tailnet
+    When "Alex"'s phone joins the tailnet
+    Then I'm told "Sam" has joined
+
+  @assumed @s8
+  Scenario: Starting again forgets who joined before
+    Given I am signed in as "Gman"
+    And I have started letting someone in
+    And "Sam"'s phone has joined the tailnet
+    When I start letting someone in again
+    Then I'm told the store is waiting for them to join
+
+  @assumed @s8
+  Scenario: A joiner with no display name is named by their login
+    Given "Sam" has no display name in Tailscale
+    And I am signed in as "Gman"
+    And I have started letting someone in
+    When "Sam"'s phone joins the tailnet
+    Then I'm told "Sam" has joined, named by their login "sam@example.com"
 
   @assumed @s8
   Scenario: If someone I didn't expect joins, I'm shown how to remove them
@@ -68,3 +106,11 @@ Feature: Let someone in
     And I am signed in as "Gman"
     When I start letting someone in
     Then I'm offered one click to turn on HTTPS
+
+  @assumed @s8
+  Scenario: I'm shown Tailscale's DNS page when it gives no link to turn on HTTPS
+    Given HTTPS certificates are off in the tailnet
+    And Tailscale gives no link to turn them on
+    And I am signed in as "Gman"
+    When I start letting someone in
+    Then I'm shown Tailscale's DNS page to turn on HTTPS

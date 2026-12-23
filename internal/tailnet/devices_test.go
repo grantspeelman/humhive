@@ -64,22 +64,29 @@ func TestDevicesAreTheOtherDevicesOnTheTailnet(t *testing.T) {
 		{ID: devices[1].ID, Name: "tagged"},
 	}, devices)
 	assert.NotEmpty(t, devices[1].ID, "the tagged device's ID")
-	// The tailnet gives out HTTPS certificates, so there's no link to turn
-	// them on, and Tailscale isn't asked for one.
-	link, err := node.HTTPSLink(t.Context())
+	// The tailnet gives out HTTPS certificates, so HTTPS isn't off, and
+	// Tailscale isn't asked for a link to turn it on.
+	off, link, err := node.HTTPSOff(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, link, "HTTPSLink() with HTTPS on")
+	assert.False(t, off, "HTTPSOff() with HTTPS on")
+	assert.Empty(t, link)
 }
 
-func TestDevicesAndHTTPSLinkNeedTheNodeRunning(t *testing.T) {
+// runningStatus is the status of a node that's on the tailnet, with HTTPS
+// certificates for certDomains.
+func runningStatus(certDomains ...string) *ipnstate.Status {
+	return &ipnstate.Status{BackendState: "Running", CertDomains: certDomains}
+}
+
+func TestDevicesAndHTTPSOffNeedTheNodeOnTheTailnet(t *testing.T) {
 	url, _ := startControl(t, "tail-test.ts.net")
 	cert, _ := selfSigned(t)
-	api := &testAPI{status: &ipnstate.Status{}}
+	api := &testAPI{status: runningStatus(domain)}
 	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert}, api: api}
 	_, err := node.Devices(t.Context())
-	assert.ErrorIs(t, err, ErrNotRunning, "Devices() before Serve")
-	_, err = node.HTTPSLink(t.Context())
-	assert.ErrorIs(t, err, ErrNotRunning, "HTTPSLink() before Serve")
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "Devices() before Serve")
+	_, _, err = node.HTTPSOff(t.Context())
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "HTTPSOff() before Serve")
 
 	s := start(t, node, echoCaller)
 	eventually(t, "the node to join", func() bool { return node.Domain() == domain })
@@ -91,7 +98,20 @@ func TestDevicesAndHTTPSLinkNeedTheNodeRunning(t *testing.T) {
 	s.wait(t)
 
 	_, err = node.Devices(t.Context())
-	assert.ErrorIs(t, err, ErrNotRunning, "Devices() after Serve")
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "Devices() after Serve")
+}
+
+// Until Tailscale is running (while it waits for the owner's login, say),
+// its status lists no devices to go by.
+func TestDevicesAndHTTPSOffNeedTailscaleRunning(t *testing.T) {
+	for _, state := range []string{"NeedsLogin", "Starting", "Stopped", ""} {
+		node := running(&testAPI{status: &ipnstate.Status{BackendState: state}})
+
+		_, err := node.Devices(t.Context())
+		assert.ErrorIs(t, err, core.ErrNotOnTailnet, "Devices() while %q", state)
+		_, _, err = node.HTTPSOff(t.Context())
+		assert.ErrorIs(t, err, core.ErrNotOnTailnet, "HTTPSOff() while %q", state)
+	}
 }
 
 // running returns a node whose Tailscale is running, answered by api.
@@ -107,34 +127,36 @@ func TestDevicesReportsWhenTailscaleCantTell(t *testing.T) {
 	assert.EqualError(t, err, "ask Tailscale about the tailnet: no status")
 }
 
-func TestHTTPSLink(t *testing.T) {
+func TestHTTPSOff(t *testing.T) {
 	serve := "https://login.tailscale.com/f/serve?node=nABC"
 	tests := []struct {
 		name  string
 		api   *testAPI
-		want  string
+		off   bool
+		link  string
 		err   string
 		asked []string
 	}{
-		{"HTTPS on", &testAPI{status: &ipnstate.Status{CertDomains: []string{domain}}}, "", "", nil},
-		{"HTTPS off", &testAPI{status: &ipnstate.Status{}, feature: &tailcfg.QueryFeatureResponse{URL: serve}}, serve, "", []string{"serve"}},
-		{"HTTPS off, but Tailscale says it's on", &testAPI{status: &ipnstate.Status{}, feature: &tailcfg.QueryFeatureResponse{Complete: true, URL: serve}}, "", "", []string{"serve"}},
-		{"HTTPS off, with no link", &testAPI{status: &ipnstate.Status{}, feature: &tailcfg.QueryFeatureResponse{}}, "", "", []string{"serve"}},
+		{"HTTPS on", &testAPI{status: runningStatus(domain)}, false, "", "", nil},
+		{"HTTPS off", &testAPI{status: runningStatus(), feature: &tailcfg.QueryFeatureResponse{URL: serve}}, true, serve, "", []string{"serve"}},
+		{"HTTPS off, but Tailscale says it's on", &testAPI{status: runningStatus(), feature: &tailcfg.QueryFeatureResponse{Complete: true, URL: serve}}, true, "", "", []string{"serve"}},
+		{"HTTPS off, with no link", &testAPI{status: runningStatus(), feature: &tailcfg.QueryFeatureResponse{}}, true, "", "", []string{"serve"}},
 		// The link is as Tailscale gave it; the core decides whether it's safe.
-		{"HTTPS off, a link elsewhere", &testAPI{status: &ipnstate.Status{}, feature: &tailcfg.QueryFeatureResponse{URL: "https://evil.example/"}}, "https://evil.example/", "", []string{"serve"}},
-		{"no status", &testAPI{statusErr: errors.New("no status")}, "", "ask Tailscale about the tailnet: no status", nil},
-		{"no answer about the feature", &testAPI{status: &ipnstate.Status{}, featureErr: errors.New("control unreachable")}, "", "ask Tailscale how to turn on HTTPS: control unreachable", []string{"serve"}},
+		{"HTTPS off, a link elsewhere", &testAPI{status: runningStatus(), feature: &tailcfg.QueryFeatureResponse{URL: "https://evil.example/"}}, true, "https://evil.example/", "", []string{"serve"}},
+		{"HTTPS off, no answer about the feature", &testAPI{status: runningStatus(), featureErr: errors.New("control unreachable")}, true, "", "", []string{"serve"}},
+		{"no status", &testAPI{statusErr: errors.New("no status")}, false, "", "ask Tailscale about the tailnet: no status", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			link, err := running(tt.api).HTTPSLink(t.Context())
+			off, link, err := running(tt.api).HTTPSOff(t.Context())
 
 			if tt.err == "" {
 				assert.NoError(t, err)
 			} else {
 				assert.EqualError(t, err, tt.err)
 			}
-			assert.Equal(t, tt.want, link)
+			assert.Equal(t, tt.off, off)
+			assert.Equal(t, tt.link, link)
 			assert.Equal(t, tt.asked, tt.api.asked, "the features asked about")
 		})
 	}
@@ -150,9 +172,13 @@ func TestDevicesFromTheStatus(t *testing.T) {
 			8: {LoginName: "sam@example.com", DisplayName: "<b>Sam</b>"},
 		},
 		Peer: map[key.NodePublic]*ipnstate.PeerStatus{
-			key.NewNode().Public(): {ID: "nPhone", HostName: "Pixel 10a", UserID: 8},
-			key.NewNode().Public(): {ID: "nLaptop", HostName: "laptop", UserID: 7, Tags: &noTags},
-			key.NewNode().Public(): {ID: "nServer", HostName: "server", UserID: 9, Tags: &tags},
+			key.NewNode().Public(): {ID: "nPhone", HostName: "Pixel 10a", DNSName: "pixel-10a.tail1234.ts.net.", UserID: 8},
+			// An iPhone's Tailscale reports its host name as localhost: the
+			// admin console's name for it is its MagicDNS name.
+			key.NewNode().Public(): {ID: "nAdamsPhone", HostName: "localhost", DNSName: "adams-phone.tail1234.ts.net.", UserID: 8},
+			key.NewNode().Public(): {ID: "nLaptop", HostName: "laptop", DNSName: "laptop.tail1234.ts.net.", UserID: 7, Tags: &noTags},
+			key.NewNode().Public(): {ID: "nServer", HostName: "server", DNSName: "server.tail1234.ts.net.", UserID: 9, Tags: &tags},
+			// No MagicDNS name: its host name.
 			key.NewNode().Public(): {ID: "nNoProfile", HostName: "old", UserID: 10},
 		},
 	}
@@ -161,9 +187,10 @@ func TestDevicesFromTheStatus(t *testing.T) {
 
 	slices.SortFunc(got, func(a, b core.Device) int { return strings.Compare(a.ID, b.ID) })
 	assert.Equal(t, []core.Device{
+		{ID: "nAdamsPhone", Name: "adams-phone", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
 		{ID: "nLaptop", Name: "laptop", Owner: core.Person{Login: "gman@example.com", Name: "Gman"}},
 		{ID: "nNoProfile", Name: "old"},
-		{ID: "nPhone", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
+		{ID: "nPhone", Name: "pixel-10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
 		{ID: "nServer", Name: "server"},
 	}, got)
 }

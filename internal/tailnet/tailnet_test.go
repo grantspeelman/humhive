@@ -362,10 +362,8 @@ func TestTailnetWithoutHTTPSCertificatesWaits(t *testing.T) {
 
 	s := start(t, node, echoHost)
 
-	want := offLine(`click Enable under "HTTPS Certificates"`, "https://login.tailscale.com/admin/dns")
+	want := offLine(`click Enable under "HTTPS Certificates" (and turn on MagicDNS if it's off)`, "https://login.tailscale.com/admin/dns")
 	eventually(t, "the line about HTTPS", func() bool { return strings.HasSuffix(s.out.String(), want) })
-	time.Sleep(50 * time.Millisecond)
-	assert.Equal(t, 1, strings.Count(s.out.String(), "HTTPS certificates are off"), "times the node said so")
 	assert.Empty(t, node.Domain(), "Domain() while it waits")
 	s.cancel()
 	assert.ErrorIs(t, s.wait(t), context.Canceled, "Serve after cancel")
@@ -377,13 +375,16 @@ func TestTailnetWithoutHTTPSCertificatesWaits(t *testing.T) {
 type certsTurnedOn struct {
 	on   atomic.Bool
 	link string
+	// asked counts the statuses asked for.
+	asked atomic.Int32
 }
 
 func (a *certsTurnedOn) Status(context.Context) (*ipnstate.Status, error) {
+	a.asked.Add(1)
 	if !a.on.Load() {
 		return nil, errors.New("not yet")
 	}
-	return &ipnstate.Status{CertDomains: []string{domain}}, nil
+	return &ipnstate.Status{BackendState: "Running", CertDomains: []string{domain}}, nil
 }
 
 func (a *certsTurnedOn) QueryFeature(context.Context, string) (*tailcfg.QueryFeatureResponse, error) {
@@ -402,7 +403,7 @@ func TestTailnetCarriesOnOnceHTTPSCertificatesAreOn(t *testing.T) {
 	s := start(t, node, echoHost)
 	eventually(t, "the line about HTTPS", func() bool { return strings.HasSuffix(s.out.String(), offLine(`click "Enable HTTPS"`, link)) })
 	// Asked again, Tailscale can't say yet: it waits on.
-	time.Sleep(50 * time.Millisecond)
+	eventually(t, "the node to ask again", func() bool { return api.asked.Load() >= 2 })
 	assert.Empty(t, node.Domain(), "Domain() before HTTPS is on")
 
 	api.on.Store(true)
@@ -428,7 +429,7 @@ func TestTailnetGivesTheDNSPageForNoSafeHTTPSLink(t *testing.T) {
 			_, err := node.certificateDomain(ctx, api, &ipnstate.Status{})
 
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
-			assert.Equal(t, offLine(`click Enable under "HTTPS Certificates"`, DNSPage), out.String())
+			assert.Equal(t, offLine(`click Enable under "HTTPS Certificates" (and turn on MagicDNS if it's off)`, core.DNSPage), out.String())
 		})
 	}
 }

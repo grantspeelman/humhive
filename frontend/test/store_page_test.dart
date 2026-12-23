@@ -750,4 +750,60 @@ void main() {
       expect(source.calls, hasLength(2));
     });
   });
+
+  group('while HTTPS certificates are off', () {
+    Finder turnOn() => find.bySemanticsLabel('Turn on HTTPS');
+
+    testWidgets("shows Tailscale's one-click page in a banner, and asks "
+        'again until it is on', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store([
+          app('todo', 'Todo').copyWith(link: null),
+        ], on: tailnet(domain: null, httpsLink: httpsLink)),
+      );
+      await tester.pump();
+
+      expect(
+        find.textContaining('Turn on HTTPS in your tailnet'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('click "Enable HTTPS"'), findsOneWidget);
+      final semantics = tester.getSemantics(turnOn());
+      expect(semantics.getSemanticsData().linkUrl, Uri.parse(httpsLink));
+      await tester.tap(turnOn());
+      await tester.pump();
+      expect(launched(), [httpsLink]);
+
+      await tester.pump(joinPollInterval);
+      source.calls.last.complete(store([app('todo', 'Todo')]));
+      await tester.pumpAndSettle();
+      expect(turnOn(), findsNothing);
+    });
+
+    testWidgets("gives Tailscale's DNS page when there's no one-click page", (
+      tester,
+    ) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(domain: null, httpsLink: dnsPage, oneClick: false),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.textContaining(
+          "On Tailscale's DNS page, click Enable under HTTPS Certificates "
+          "(and turn on MagicDNS if it's off).",
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(turnOn()).getSemanticsData().linkUrl,
+        Uri.parse(dnsPage),
+      );
+    });
+  });
 }

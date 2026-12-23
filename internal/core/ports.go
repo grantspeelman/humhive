@@ -97,21 +97,26 @@ type Tailnet interface {
 	// Devices returns the devices on the tailnet now, other than the
 	// store's own node, each with Tailscale's stable ID for it, its name
 	// and who owns it (an empty Person for a tagged device, which belongs
-	// to no login). The order isn't significant. It returns an error when
-	// the node can't tell (it isn't running).
+	// to no login). The order isn't significant. It returns
+	// ErrNotOnTailnet while the node isn't on the tailnet (it isn't
+	// running, or waits for the owner's login), and another error when
+	// Tailscale can't say.
 	Devices(ctx context.Context) ([]Device, error)
-	// HTTPSLink returns "" when the tailnet gives out HTTPS certificates,
-	// and otherwise the link Tailscale gives for turning them on (which can
-	// be "" too). The link is as Tailscale gave it: the Service checks it
-	// before offering it to anyone (SafeHTTPSLink).
-	HTTPSLink(ctx context.Context) (string, error)
+	// HTTPSOff reports whether the tailnet gives out no HTTPS
+	// certificates, and, when so, the link Tailscale gives for turning them
+	// on ("" when it gives none, or couldn't be asked). The link is as
+	// Tailscale gave it: the Service checks it before offering it to anyone
+	// (TurnOnHTTPSAt). It returns an error when the node can't tell (it
+	// isn't on the tailnet).
+	HTTPSOff(ctx context.Context) (off bool, link string, err error)
 }
 
 // Device is a device on the owner's tailnet, as Tailscale knows it.
 type Device struct {
 	// ID is Tailscale's stable ID for the device, which never changes.
 	ID string
-	// Name is its name on the tailnet, like "Pixel 10a".
+	// Name is its name on the tailnet, as the admin console shows it, like
+	// "pixel-10a".
 	Name string
 	// Owner is who it belongs to: the login signed in on it. It's empty for
 	// a tagged device.

@@ -161,6 +161,7 @@ class _StorePageState extends State<StorePage> {
       MaterialPageRoute<void>(
         builder: (_) => LetSomeoneInPage(
           source: widget.apps,
+          adminLogin: _store?.me.login,
           pollInterval: widget.pollInterval,
         ),
       ),
@@ -179,15 +180,36 @@ class _StorePageState extends State<StorePage> {
   Widget build(BuildContext context) {
     final store = _store;
     final loginLink = store?.tailnet.loginLink;
+    final https = store?.tailnet.turnOnHTTPS;
     return Scaffold(
       appBar: AppBar(title: const Text('Humhive')),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
+          if (!_failed && loginLink != null)
+            _LinkBanner(
+              text:
+                  'Put Humhive on your tailnet, so your apps get their links:',
+              label: 'Log in to Tailscale',
+              link: loginLink,
+            ),
+          if (!_failed && https != null)
+            _LinkBanner(
+              text: https.oneClick
+                  ? 'Turn on HTTPS in your tailnet, so your apps get their '
+                        'links. Tailscale\'s page says "Start using Serve": '
+                        'click "Enable HTTPS".'
+                  : 'Turn on HTTPS in your tailnet, so your apps get their '
+                        "links. On Tailscale's DNS page, click Enable under "
+                        "HTTPS Certificates (and turn on MagicDNS if it's "
+                        'off).',
+              label: 'Turn on HTTPS',
+              link: https.link,
+            ),
           if (!_failed && store != null) _SignedInAs(me: store.me),
-          // Only the admin lets people in (the store checks too).
-          if (!_failed && store != null && store.me.admin)
+          // Only the admin lets people in (the store checks too), once the
+          // store is on the tailnet.
+          if (!_failed && store != null && store.me.admin && loginLink == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Align(
@@ -247,18 +269,25 @@ class _StorePageState extends State<StorePage> {
   }
 }
 
-/// Asks the owner to log in to Tailscale, with the link the store gave,
-/// while the store waits for that login to join their tailnet.
-class _LoginBanner extends StatelessWidget {
-  const _LoginBanner({required this.link});
+/// Asks the owner to do something in Tailscale before the store can give
+/// their apps links, with the link the store gave: log in to Tailscale,
+/// while the store waits for that login to join their tailnet, or turn on
+/// HTTPS certificates, while the store waits for those.
+class _LinkBanner extends StatelessWidget {
+  const _LinkBanner({
+    required this.text,
+    required this.label,
+    required this.link,
+  });
 
+  final String text;
+  final String label;
   final String link;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final uri = Uri.tryParse(link);
-    const label = 'Log in to Tailscale';
     return Material(
       color: colors.secondaryContainer,
       child: Padding(
@@ -267,16 +296,13 @@ class _LoginBanner extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           children: [
-            Text(
-              'Put Humhive on your tailnet, so your apps get their links:',
-              style: TextStyle(color: colors.onSecondaryContainer),
-            ),
+            Text(text, style: TextStyle(color: colors.onSecondaryContainer)),
             if (uri == null)
               // The store gives the link, but a malformed one must not break
               // the page: it is shown as plain text, without a tap action.
               Text(link)
             else
-              // Opens the login in a new tab, as an app's link does (D34).
+              // Opens Tailscale in a new tab, as an app's link does (D34).
               Link(
                 uri: uri,
                 target: LinkTarget.blank,
@@ -288,7 +314,7 @@ class _LoginBanner extends StatelessWidget {
                   excludeSemantics: true,
                   child: FilledButton(
                     onPressed: followLink,
-                    child: const Text(label),
+                    child: Text(label),
                   ),
                 ),
               ),

@@ -124,7 +124,7 @@ func TestMCPNoLinkReplyGivesTheStorePageItCalls(t *testing.T) {
 	defer cs.Close()
 
 	text, isErr := callTool(t, cs, "deploy_app", map[string]any{"path": writeHTML(t, "<title>Todo list</title>")})
-	want := "\"Log in to Tailscale\" link at the top of the store page, " + store + " ("
+	want := "Ask the user to open the store page, " + store + ": "
 	assert.False(t, isErr, "deploy_app = %q, want no tool error", text)
 	assert.Contains(t, text, "it has no link yet")
 	assert.Contains(t, text, want)

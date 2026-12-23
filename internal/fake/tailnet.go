@@ -54,9 +54,9 @@ type Tailnet struct {
 	httpsOff  bool
 	// Err, when set, is what Serve fails with at once.
 	Err error
-	// DevicesErr and HTTPSLinkErr, when set, are what Devices and HTTPSLink
+	// DevicesErr and HTTPSErr, when set, are what Devices and HTTPSOff
 	// fail with.
-	DevicesErr, HTTPSLinkErr error
+	DevicesErr, HTTPSErr error
 }
 
 var _ core.Tailnet = (*Tailnet)(nil)
@@ -247,17 +247,13 @@ func (t *Tailnet) TurnHTTPSOff(link string) {
 	t.httpsOff, t.httpsLink = true, link
 }
 
-// HTTPSLink returns "" while the tailnet gives out HTTPS certificates, and
-// the link TurnHTTPSOff gave once it doesn't; or HTTPSLinkErr when that's
-// set.
-func (t *Tailnet) HTTPSLink(context.Context) (string, error) {
+// HTTPSOff reports whether TurnHTTPSOff has turned HTTPS certificates
+// off, with the link it gave; or fails with HTTPSErr when that's set.
+func (t *Tailnet) HTTPSOff(context.Context) (bool, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.HTTPSLinkErr != nil {
-		return "", t.HTTPSLinkErr
+	if t.HTTPSErr != nil {
+		return false, "", t.HTTPSErr
 	}
-	if !t.httpsOff {
-		return "", nil
-	}
-	return t.httpsLink, nil
+	return t.httpsOff, t.httpsLink, nil
 }

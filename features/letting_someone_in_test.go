@@ -13,16 +13,23 @@ import (
 // approves them, and removes them.
 const usersPage = "https://login.tailscale.com/admin/users"
 
+// dnsPage is the admin console's DNS page, where HTTPS certificates are
+// turned on when Tailscale gives no link for it.
+const dnsPage = "https://login.tailscale.com/admin/dns"
+
 // httpsLink is the link Tailscale gives to turn on HTTPS certificates, in
 // the scenarios where they're off.
 const httpsLink = "https://login.tailscale.com/f/serve?node=nHumhive"
 
 // letSomeoneIn is how letting someone in is going, as the API gives it.
 type letSomeoneIn struct {
-	UsersPage string  `json:"usersPage"`
-	HTTPSLink *string `json:"httpsLink"`
-	Started   bool    `json:"started"`
-	Joined    *struct {
+	UsersPage   string `json:"usersPage"`
+	TurnOnHTTPS *struct {
+		Link     string `json:"link"`
+		OneClick bool   `json:"oneClick"`
+	} `json:"turnOnHTTPS"`
+	Started bool `json:"started"`
+	Joined  *struct {
 		Name  string `json:"name"`
 		Owner struct {
 			Login string `json:"login"`
@@ -33,13 +40,20 @@ type letSomeoneIn struct {
 }
 
 // letSomeoneInFields are the fields of LetSomeoneIn the steps ask for.
-const letSomeoneInFields = "{ usersPage httpsLink started joined { name owner { login name } } storePage }"
+const letSomeoneInFields = "{ usersPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }"
 
 func (s *store) lettingSomeoneInSteps(sc *godog.ScenarioContext) {
 	sc.When(`^I start letting someone in$`, s.startLettingSomeoneIn)
 	sc.Given(`^I have started letting someone in$`, s.startLettingSomeoneIn)
 	sc.When(`^I try to start letting someone in$`, func() { s.err = s.startLettingSomeoneIn() })
+	sc.When(`^I start letting someone in again$`, s.startLettingSomeoneIn)
 	sc.When(`^"([^"]*)"'s phone joins the tailnet$`, s.phoneJoins)
+	sc.Given(`^"([^"]*)"'s phone is on the tailnet$`, s.phoneJoins)
+	sc.Given(`^"([^"]*)"'s phone has joined the tailnet$`, func(name string) error {
+		s.phoneJoins(name)
+		return s.toldJoined(name)
+	})
+	sc.Given(`^Tailscale gives no link to turn them on$`, func() { s.tailnet.TurnHTTPSOff("") })
 	// Nothing to do: no device has joined since I started.
 	sc.Given(`^nobody has joined yet$`, func() {})
 	sc.When(`^I look at the store page$`, s.lookAtLettingSomeoneIn)
@@ -56,11 +70,12 @@ func (s *store) lettingSomeoneInSteps(sc *godog.ScenarioContext) {
 	sc.Then(`^I'm taken to Tailscale's page for inviting people$`, s.takenToUsersPage)
 	sc.Then(`^I'm shown a QR code for the store page$`, s.shownStorePage)
 	sc.Then(`^I'm told "([^"]*)" has joined$`, s.toldJoined)
+	sc.Then(`^I'm told "([^"]*)" has joined, named by their login "([^"]*)"$`, s.toldJoinedAs)
 	sc.Then(`^I'm told the store is waiting for them to join$`, s.toldWaiting)
-	sc.Then(`^I can start letting someone in again$`, s.canStartAgain)
 	sc.Then(`^I'm given Tailscale's link to remove "([^"]*)"$`, s.givenLinkToRemove)
 	sc.Then(`^I'm told to approve them on Tailscale's Users page$`, s.toldToApprove)
-	sc.Then(`^I'm offered one click to turn on HTTPS$`, s.offeredHTTPS)
+	sc.Then(`^I'm offered one click to turn on HTTPS$`, func() error { return s.offeredHTTPS(httpsLink, true) })
+	sc.Then(`^I'm shown Tailscale's DNS page to turn on HTTPS$`, func() error { return s.offeredHTTPS(dnsPage, false) })
 }
 
 // startLettingSomeoneIn starts letting someone in, as the store page's
@@ -122,29 +137,36 @@ func (s *store) shownStorePage() error {
 	return nil
 }
 
+// toldJoined checks the store page names name, shown by their display
+// name, as who joined, on their phone.
 func (s *store) toldJoined(name string) error {
+	return s.toldJoinedAs(name, name)
+}
+
+// toldJoinedAs checks the store page names name's phone as having joined,
+// with name shown as shown.
+func (s *store) toldJoinedAs(name, shown string) error {
 	in, err := s.joined()
 	if err != nil {
 		return err
 	}
-	if in.Joined.Owner.Name != name || in.Joined.Name != name+"'s phone" {
-		return fmt.Errorf("I'm told %q joined on %q, want %q on their phone", in.Joined.Owner.Name, in.Joined.Name, name)
+	owner := in.Joined.Owner
+	if owner.Login != s.person(name).Login || owner.Name != shown || in.Joined.Name != name+"'s phone" {
+		return fmt.Errorf("I'm told %+v joined on %q, want %q, shown as %q, on their phone", owner, in.Joined.Name, name, shown)
 	}
 	return nil
 }
 
+// toldWaiting looks at the store page and checks it says it's waiting for
+// someone to join.
 func (s *store) toldWaiting() error {
+	if err := s.lookAtLettingSomeoneIn(); err != nil {
+		return err
+	}
 	if !s.letIn.Started || s.letIn.Joined != nil {
 		return fmt.Errorf("the store page says %+v, want it waiting for them to join", s.letIn)
 	}
 	return nil
-}
-
-func (s *store) canStartAgain() error {
-	if err := s.startLettingSomeoneIn(); err != nil {
-		return err
-	}
-	return s.toldWaiting()
 }
 
 func (s *store) givenLinkToRemove(name string) error {
@@ -161,9 +183,12 @@ func (s *store) toldToApprove() error {
 	return s.takenToUsersPage()
 }
 
-func (s *store) offeredHTTPS() error {
-	if s.letIn.HTTPSLink == nil || *s.letIn.HTTPSLink != httpsLink {
-		return fmt.Errorf("I'm offered %v to turn on HTTPS, want %q", s.letIn.HTTPSLink, httpsLink)
+// offeredHTTPS checks I'm offered link to turn on HTTPS, Tailscale's
+// one-click page if oneClick says so.
+func (s *store) offeredHTTPS(link string, oneClick bool) error {
+	got := s.letIn.TurnOnHTTPS
+	if got == nil || got.Link != link || got.OneClick != oneClick {
+		return fmt.Errorf("I'm offered %+v to turn on HTTPS, want %q (one click: %v)", got, link, oneClick)
 	}
 	return nil
 }

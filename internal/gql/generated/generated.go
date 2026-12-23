@@ -51,11 +51,11 @@ type ComplexityRoot struct {
 	}
 
 	LetSomeoneIn struct {
-		HTTPSLink func(childComplexity int) int
-		Joined    func(childComplexity int) int
-		Started   func(childComplexity int) int
-		StorePage func(childComplexity int) int
-		UsersPage func(childComplexity int) int
+		Joined      func(childComplexity int) int
+		Started     func(childComplexity int) int
+		StorePage   func(childComplexity int) int
+		TurnOnHTTPS func(childComplexity int) int
+		UsersPage   func(childComplexity int) int
 	}
 
 	Me struct {
@@ -84,8 +84,14 @@ type ComplexityRoot struct {
 	}
 
 	Tailnet struct {
-		Domain    func(childComplexity int) int
-		LoginLink func(childComplexity int) int
+		Domain      func(childComplexity int) int
+		LoginLink   func(childComplexity int) int
+		TurnOnHTTPS func(childComplexity int) int
+	}
+
+	TurnOnHTTPS struct {
+		Link     func(childComplexity int) int
+		OneClick func(childComplexity int) int
 	}
 }
 
@@ -175,12 +181,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Device.Owner(childComplexity), true
 
-	case "LetSomeoneIn.httpsLink":
-		if e.ComplexityRoot.LetSomeoneIn.HTTPSLink == nil {
-			break
-		}
-
-		return e.ComplexityRoot.LetSomeoneIn.HTTPSLink(childComplexity), true
 	case "LetSomeoneIn.joined":
 		if e.ComplexityRoot.LetSomeoneIn.Joined == nil {
 			break
@@ -199,6 +199,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LetSomeoneIn.StorePage(childComplexity), true
+	case "LetSomeoneIn.turnOnHTTPS":
+		if e.ComplexityRoot.LetSomeoneIn.TurnOnHTTPS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.TurnOnHTTPS(childComplexity), true
 	case "LetSomeoneIn.usersPage":
 		if e.ComplexityRoot.LetSomeoneIn.UsersPage == nil {
 			break
@@ -316,6 +322,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Tailnet.LoginLink(childComplexity), true
+	case "Tailnet.turnOnHTTPS":
+		if e.ComplexityRoot.Tailnet.TurnOnHTTPS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tailnet.TurnOnHTTPS(childComplexity), true
+
+	case "TurnOnHTTPS.link":
+		if e.ComplexityRoot.TurnOnHTTPS.Link == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TurnOnHTTPS.Link(childComplexity), true
+	case "TurnOnHTTPS.oneClick":
+		if e.ComplexityRoot.TurnOnHTTPS.OneClick == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TurnOnHTTPS.OneClick(childComplexity), true
 
 	}
 	return 0, false
@@ -491,7 +516,11 @@ type Mutation {
   while the store page asks. Starting again starts over, forgetting whoever
   joined before. The store forgets it all when it restarts. Only the admin
   can start; anyone else gets an error with the message:
-  "only the admin can let someone in".
+  "only the admin can let someone in". Until the store is on the tailnet it
+  can't start, with the message: "Humhive isn't on your tailnet yet; log in
+  to Tailscale first". When Tailscale can't say which devices are on the
+  tailnet, the message is: "Humhive couldn't check with Tailscale. Try again
+  in a moment." (letSomeoneIn's messages are the same.)
   """
   startLettingSomeoneIn: LetSomeoneIn!
 }
@@ -583,6 +612,27 @@ type Tailnet {
   the store has joined it (until then, apps have no link).
   """
   domain: String
+  """
+  Where to turn on HTTPS certificates in the tailnet, while they're off: the
+  store waits for them before it serves there, so until then apps have no
+  link. Null when they're on, or while the store can't tell (it isn't on the
+  tailnet yet).
+  """
+  turnOnHTTPS: TurnOnHTTPS
+}
+
+"Where to turn on HTTPS certificates in the owner's tailnet."
+type TurnOnHTTPS {
+  """
+  Tailscale's one-click page (it says "Start using Serve", with an "Enable
+  HTTPS" button) when oneClick is true. Otherwise the admin console's DNS
+  page, https://login.tailscale.com/admin/dns, where the owner clicks Enable
+  under HTTPS Certificates (and turns on MagicDNS if it's off): the store
+  offers Tailscale's own link only when it's on Tailscale's own site.
+  """
+  link: String!
+  "Whether link is Tailscale's one-click page rather than the DNS page."
+  oneClick: Boolean!
 }
 
 """
@@ -599,11 +649,11 @@ type LetSomeoneIn {
   """
   usersPage: String!
   """
-  The link to turn on HTTPS certificates in the tailnet, when they're off and
-  Tailscale gives one on its own site. Null when they're on, or when there's
-  no such link.
+  Where to turn on HTTPS certificates in the tailnet, while they're off (as
+  tailnet's turnOnHTTPS). Null when they're on, or while the store can't
+  tell.
   """
-  httpsLink: String
+  turnOnHTTPS: TurnOnHTTPS
   "Whether the admin has started letting someone in since the store started."
   started: Boolean!
   """
@@ -613,15 +663,15 @@ type LetSomeoneIn {
   joined: Device
   """
   The store page's address, like https://humhive.tail1234.ts.net/, for the
-  one who joined to open and add to their Home Screen. Null until someone
-  has joined, or while the store hasn't joined the tailnet.
+  one who joins to open and add to their Home Screen. Null until the store
+  serves on the tailnet: it hasn't joined it, or HTTPS certificates are off.
   """
   storePage: String
 }
 
 "A device on the owner's tailnet."
 type Device {
-  "Its name on the tailnet, like Pixel 10a."
+  "Its name on the tailnet, as the admin console shows it, like pixel-10a."
   name: String!
   "Who it belongs to: who is signed in to Tailscale on it."
   owner: Person!
@@ -664,8 +714,8 @@ func (ec *executionContext) childFields_LetSomeoneIn(ctx context.Context, field 
 	switch field.Name {
 	case "usersPage":
 		return ec.fieldContext_LetSomeoneIn_usersPage(ctx, field)
-	case "httpsLink":
-		return ec.fieldContext_LetSomeoneIn_httpsLink(ctx, field)
+	case "turnOnHTTPS":
+		return ec.fieldContext_LetSomeoneIn_turnOnHTTPS(ctx, field)
 	case "started":
 		return ec.fieldContext_LetSomeoneIn_started(ctx, field)
 	case "joined":
@@ -704,8 +754,20 @@ func (ec *executionContext) childFields_Tailnet(ctx context.Context, field graph
 		return ec.fieldContext_Tailnet_loginLink(ctx, field)
 	case "domain":
 		return ec.fieldContext_Tailnet_domain(ctx, field)
+	case "turnOnHTTPS":
+		return ec.fieldContext_Tailnet_turnOnHTTPS(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Tailnet", field.Name)
+}
+
+func (ec *executionContext) childFields_TurnOnHTTPS(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "link":
+		return ec.fieldContext_TurnOnHTTPS_link(ctx, field)
+	case "oneClick":
+		return ec.fieldContext_TurnOnHTTPS_oneClick(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TurnOnHTTPS", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -1172,27 +1234,36 @@ func (ec *executionContext) fieldContext_LetSomeoneIn_usersPage(_ context.Contex
 	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
 }
 
-func (ec *executionContext) _LetSomeoneIn_httpsLink(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+func (ec *executionContext) _LetSomeoneIn_turnOnHTTPS(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LetSomeoneIn_httpsLink(ctx, field)
+			return ec.fieldContext_LetSomeoneIn_turnOnHTTPS(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.HTTPSLink, nil
+			return obj.TurnOnHTTPS, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+			return ec.marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx, selections, v)
 		},
 		true,
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_LetSomeoneIn_httpsLink(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
+func (ec *executionContext) fieldContext_LetSomeoneIn_turnOnHTTPS(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LetSomeoneIn",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TurnOnHTTPS(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _LetSomeoneIn_started(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
@@ -1800,6 +1871,84 @@ func (ec *executionContext) _Tailnet_domain(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_Tailnet_domain(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Tailnet", field, false, false, "String")
+}
+
+func (ec *executionContext) _Tailnet_turnOnHTTPS(ctx context.Context, field graphql.CollectedField, obj *Tailnet) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tailnet_turnOnHTTPS(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TurnOnHTTPS, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+			return ec.marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Tailnet_turnOnHTTPS(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tailnet",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TurnOnHTTPS(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TurnOnHTTPS_link(ctx context.Context, field graphql.CollectedField, obj *core.TurnOnHTTPS) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TurnOnHTTPS_link(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Link, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TurnOnHTTPS_link(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TurnOnHTTPS", field, false, false, "String")
+}
+
+func (ec *executionContext) _TurnOnHTTPS_oneClick(ctx context.Context, field graphql.CollectedField, obj *core.TurnOnHTTPS) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TurnOnHTTPS_oneClick(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OneClick, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TurnOnHTTPS_oneClick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TurnOnHTTPS", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -2992,8 +3141,8 @@ func (ec *executionContext) _LetSomeoneIn(ctx context.Context, sel ast.Selection
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "httpsLink":
-			out.Values[i] = ec._LetSomeoneIn_httpsLink(ctx, field, obj)
+		case "turnOnHTTPS":
+			out.Values[i] = ec._LetSomeoneIn_turnOnHTTPS(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -3268,6 +3417,49 @@ func (ec *executionContext) _Tailnet(ctx context.Context, sel ast.SelectionSet, 
 		case "domain":
 			out.Values[i] = ec._Tailnet_domain(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "turnOnHTTPS":
+			out.Values[i] = ec._Tailnet_turnOnHTTPS(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var turnOnHTTPSImplementors = []string{"TurnOnHTTPS"}
+
+func (ec *executionContext) _TurnOnHTTPS(ctx context.Context, sel ast.SelectionSet, obj *core.TurnOnHTTPS) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, turnOnHTTPSImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TurnOnHTTPS")
+		case "link":
+			out.Values[i] = ec._TurnOnHTTPS_link(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "oneClick":
+			out.Values[i] = ec._TurnOnHTTPS_oneClick(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -3975,6 +4167,13 @@ func (ec *executionContext) marshalOString2ᚖstring(ctx context.Context, sel as
 	_ = ctx
 	res := graphql.MarshalString(*v)
 	return res
+}
+
+func (ec *executionContext) marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx context.Context, sel ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TurnOnHTTPS(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalO__EnumValue2ᚕgithubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐEnumValueᚄ(ctx context.Context, sel ast.SelectionSet, v []introspection.EnumValue) graphql.Marshaler {

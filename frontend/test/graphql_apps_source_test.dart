@@ -88,8 +88,13 @@ void main() {
         ],
         'tailnet': {
           '__typename': 'Tailnet',
-          'loginLink': 'https://login.tailscale.com/a/abc123',
+          'loginLink': null,
           'domain': null,
+          'turnOnHTTPS': {
+            '__typename': 'TurnOnHTTPS',
+            'link': 'https://login.tailscale.com/admin/dns',
+            'oneClick': false,
+          },
         },
       },
     });
@@ -107,8 +112,13 @@ void main() {
     expect(apps.first.sharing, Enum$Sharing.JUST_ME);
     expect(apps.last.owner, isNull);
     expect(apps.last.sharing, Enum$Sharing.FAMILY);
-    expect(store.tailnet.loginLink, 'https://login.tailscale.com/a/abc123');
+    expect(store.tailnet.loginLink, isNull);
     expect(store.tailnet.domain, isNull);
+    expect(
+      store.tailnet.turnOnHTTPS?.link,
+      'https://login.tailscale.com/admin/dns',
+    );
+    expect(store.tailnet.turnOnHTTPS?.oneClick, isFalse);
 
     expect(
       sentToTheStore()['query'],
@@ -116,7 +126,8 @@ void main() {
         'query Apps { me { login name admin __typename } '
         'apps { slug name link owner { login name __typename } sharing '
         '__typename } '
-        'tailnet { loginLink domain __typename } __typename }',
+        'tailnet { loginLink domain turnOnHTTPS { link oneClick __typename } '
+        '__typename } __typename }',
       ),
     );
   });
@@ -136,6 +147,7 @@ void main() {
           '__typename': 'Tailnet',
           'loginLink': null,
           'domain': 'humhive.tail-test.ts.net',
+          'turnOnHTTPS': null,
         },
       },
     });
@@ -241,7 +253,11 @@ void main() {
     Map<String, Object?> letting({String? joined}) => {
       '__typename': 'LetSomeoneIn',
       'usersPage': 'https://login.tailscale.com/admin/users',
-      'httpsLink': 'https://login.tailscale.com/f/serve?node=n1',
+      'turnOnHTTPS': {
+        '__typename': 'TurnOnHTTPS',
+        'link': 'https://login.tailscale.com/f/serve?node=n1',
+        'oneClick': true,
+      },
       'started': true,
       'joined': joined == null
           ? null
@@ -254,11 +270,12 @@ void main() {
                 'name': joined,
               },
             },
-      'storePage': joined == null ? null : 'https://humhive.tail-test.ts.net/',
+      'storePage': 'https://humhive.tail-test.ts.net/',
     };
 
     const fields =
-        'fragment LettingIn on LetSomeoneIn { usersPage httpsLink started '
+        'fragment LettingIn on LetSomeoneIn { usersPage '
+        'turnOnHTTPS { link oneClick __typename } started '
         'joined { name owner { login name __typename } __typename } '
         'storePage __typename }';
 
@@ -270,10 +287,14 @@ void main() {
       final started = await source.startLettingSomeoneIn();
 
       expect(started.usersPage, 'https://login.tailscale.com/admin/users');
-      expect(started.httpsLink, 'https://login.tailscale.com/f/serve?node=n1');
+      expect(
+        started.turnOnHTTPS?.link,
+        'https://login.tailscale.com/f/serve?node=n1',
+      );
+      expect(started.turnOnHTTPS?.oneClick, isTrue);
       expect(started.started, isTrue);
       expect(started.joined, isNull);
-      expect(started.storePage, isNull);
+      expect(started.storePage, 'https://humhive.tail-test.ts.net/');
       final query = sentToTheStore()['query'];
       expect(
         query,

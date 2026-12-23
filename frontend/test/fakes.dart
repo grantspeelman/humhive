@@ -41,11 +41,21 @@ Query$Apps$apps$owner ownedBy(String name, {String? login}) =>
     );
 
 /// The store's node on the tailnet, as the `Apps` query returns it: joined
-/// by default, or waiting for the owner to log in with [loginLink].
+/// by default, or waiting for the owner to log in with [loginLink], or for
+/// HTTPS certificates to be turned on at [httpsLink] (Tailscale's one-click
+/// page unless [oneClick] is false).
 Query$Apps$tailnet tailnet({
   String? loginLink,
   String? domain = 'humhive.tail-test.ts.net',
-}) => Query$Apps$tailnet(loginLink: loginLink, domain: domain);
+  String? httpsLink,
+  bool oneClick = true,
+}) => Query$Apps$tailnet(
+  loginLink: loginLink,
+  domain: domain,
+  turnOnHTTPS: httpsLink == null
+      ? null
+      : Query$Apps$tailnet$turnOnHTTPS(link: httpsLink, oneClick: oneClick),
+);
 
 /// A login link, as the real store gives one while it waits for the login.
 const loginLink = 'https://login.tailscale.com/a/abc123';
@@ -130,26 +140,37 @@ class FakeAppsSource implements AppsSource {
 /// Tailscale's Users page, as the store gives it.
 const usersPage = 'https://login.tailscale.com/admin/users';
 
-/// The link to turn on HTTPS, as the store gives it when HTTPS is off.
+/// The link to turn on HTTPS, as the store gives it when HTTPS is off and
+/// Tailscale gives its one-click page.
 const httpsLink = 'https://login.tailscale.com/f/serve?node=nHumhive';
+
+/// The admin console's DNS page, which the store gives to turn on HTTPS
+/// when Tailscale gives no one-click page.
+const dnsPage = 'https://login.tailscale.com/admin/dns';
 
 /// The store page's address, for the QR code once someone has joined.
 const storePageAddress = 'https://humhive.tail-test.ts.net/';
 
 /// How letting someone in is going, as the store says: started and waiting
-/// by default, with HTTPS on; [httpsLink] when it's off; and, once [joined]
-/// names someone, their phone ([device]) and the store page's address
-/// ([storePage]).
+/// by default, with HTTPS on and the store page's address; with
+/// [httpsLink] (Tailscale's one-click page unless [oneClick] is false)
+/// while HTTPS is off; and, once [joined] names someone, their phone
+/// ([device]). [started] false is a store that hasn't started (or forgot,
+/// restarting).
 Fragment$LettingIn lettingIn({
   String users = usersPage,
   String? httpsLink,
+  bool oneClick = true,
+  bool started = true,
   String? joined,
   String device = 'Pixel 10a',
   String? storePage = storePageAddress,
 }) => Fragment$LettingIn(
   usersPage: users,
-  httpsLink: httpsLink,
-  started: true,
+  turnOnHTTPS: httpsLink == null
+      ? null
+      : Fragment$LettingIn$turnOnHTTPS(link: httpsLink, oneClick: oneClick),
+  started: started,
   joined: joined == null
       ? null
       : Fragment$LettingIn$joined(
@@ -159,7 +180,7 @@ Fragment$LettingIn lettingIn({
             name: joined,
           ),
         ),
-  storePage: joined == null ? null : storePage,
+  storePage: storePage,
 );
 
 /// Stands in for url_launcher's platform side (on the web, url_launcher_web),

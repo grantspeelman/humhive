@@ -9,7 +9,7 @@ import 'package:graphql/client.dart' as graphql;
 class Fragment$LettingIn {
   Fragment$LettingIn({
     required this.usersPage,
-    this.httpsLink,
+    this.turnOnHTTPS,
     required this.started,
     this.joined,
     this.storePage,
@@ -18,14 +18,18 @@ class Fragment$LettingIn {
 
   factory Fragment$LettingIn.fromJson(Map<String, dynamic> json) {
     final l$usersPage = json['usersPage'];
-    final l$httpsLink = json['httpsLink'];
+    final l$turnOnHTTPS = json['turnOnHTTPS'];
     final l$started = json['started'];
     final l$joined = json['joined'];
     final l$storePage = json['storePage'];
     final l$$__typename = json['__typename'];
     return Fragment$LettingIn(
       usersPage: (l$usersPage as String),
-      httpsLink: (l$httpsLink as String?),
+      turnOnHTTPS: l$turnOnHTTPS == null
+          ? null
+          : Fragment$LettingIn$turnOnHTTPS.fromJson(
+              (l$turnOnHTTPS as Map<String, dynamic>),
+            ),
       started: (l$started as bool),
       joined: l$joined == null
           ? null
@@ -39,7 +43,7 @@ class Fragment$LettingIn {
 
   final String usersPage;
 
-  final String? httpsLink;
+  final Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS;
 
   final bool started;
 
@@ -53,8 +57,8 @@ class Fragment$LettingIn {
     final _resultData = <String, dynamic>{};
     final l$usersPage = usersPage;
     _resultData['usersPage'] = l$usersPage;
-    final l$httpsLink = httpsLink;
-    _resultData['httpsLink'] = l$httpsLink;
+    final l$turnOnHTTPS = turnOnHTTPS;
+    _resultData['turnOnHTTPS'] = l$turnOnHTTPS?.toJson();
     final l$started = started;
     _resultData['started'] = l$started;
     final l$joined = joined;
@@ -69,14 +73,14 @@ class Fragment$LettingIn {
   @override
   int get hashCode {
     final l$usersPage = usersPage;
-    final l$httpsLink = httpsLink;
+    final l$turnOnHTTPS = turnOnHTTPS;
     final l$started = started;
     final l$joined = joined;
     final l$storePage = storePage;
     final l$$__typename = $__typename;
     return Object.hashAll([
       l$usersPage,
-      l$httpsLink,
+      l$turnOnHTTPS,
       l$started,
       l$joined,
       l$storePage,
@@ -97,9 +101,9 @@ class Fragment$LettingIn {
     if (l$usersPage != lOther$usersPage) {
       return false;
     }
-    final l$httpsLink = httpsLink;
-    final lOther$httpsLink = other.httpsLink;
-    if (l$httpsLink != lOther$httpsLink) {
+    final l$turnOnHTTPS = turnOnHTTPS;
+    final lOther$turnOnHTTPS = other.turnOnHTTPS;
+    if (l$turnOnHTTPS != lOther$turnOnHTTPS) {
       return false;
     }
     final l$started = started;
@@ -142,12 +146,13 @@ abstract class CopyWith$Fragment$LettingIn<TRes> {
 
   TRes call({
     String? usersPage,
-    String? httpsLink,
+    Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS,
     bool? started,
     Fragment$LettingIn$joined? joined,
     String? storePage,
     String? $__typename,
   });
+  CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> get turnOnHTTPS;
   CopyWith$Fragment$LettingIn$joined<TRes> get joined;
 }
 
@@ -163,7 +168,7 @@ class _CopyWithImpl$Fragment$LettingIn<TRes>
 
   TRes call({
     Object? usersPage = _undefined,
-    Object? httpsLink = _undefined,
+    Object? turnOnHTTPS = _undefined,
     Object? started = _undefined,
     Object? joined = _undefined,
     Object? storePage = _undefined,
@@ -173,9 +178,9 @@ class _CopyWithImpl$Fragment$LettingIn<TRes>
       usersPage: usersPage == _undefined || usersPage == null
           ? _instance.usersPage
           : (usersPage as String),
-      httpsLink: httpsLink == _undefined
-          ? _instance.httpsLink
-          : (httpsLink as String?),
+      turnOnHTTPS: turnOnHTTPS == _undefined
+          ? _instance.turnOnHTTPS
+          : (turnOnHTTPS as Fragment$LettingIn$turnOnHTTPS?),
       started: started == _undefined || started == null
           ? _instance.started
           : (started as bool),
@@ -190,6 +195,16 @@ class _CopyWithImpl$Fragment$LettingIn<TRes>
           : ($__typename as String),
     ),
   );
+
+  CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> get turnOnHTTPS {
+    final local$turnOnHTTPS = _instance.turnOnHTTPS;
+    return local$turnOnHTTPS == null
+        ? CopyWith$Fragment$LettingIn$turnOnHTTPS.stub(_then(_instance))
+        : CopyWith$Fragment$LettingIn$turnOnHTTPS(
+            local$turnOnHTTPS,
+            (e) => call(turnOnHTTPS: e),
+          );
+  }
 
   CopyWith$Fragment$LettingIn$joined<TRes> get joined {
     final local$joined = _instance.joined;
@@ -210,12 +225,15 @@ class _CopyWithStubImpl$Fragment$LettingIn<TRes>
 
   call({
     String? usersPage,
-    String? httpsLink,
+    Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS,
     bool? started,
     Fragment$LettingIn$joined? joined,
     String? storePage,
     String? $__typename,
   }) => _res;
+
+  CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> get turnOnHTTPS =>
+      CopyWith$Fragment$LettingIn$turnOnHTTPS.stub(_res);
 
   CopyWith$Fragment$LettingIn$joined<TRes> get joined =>
       CopyWith$Fragment$LettingIn$joined.stub(_res);
@@ -237,11 +255,35 @@ const fragmentDefinitionLettingIn = FragmentDefinitionNode(
         selectionSet: null,
       ),
       FieldNode(
-        name: NameNode(value: 'httpsLink'),
+        name: NameNode(value: 'turnOnHTTPS'),
         alias: null,
         arguments: [],
         directives: [],
-        selectionSet: null,
+        selectionSet: SelectionSetNode(
+          selections: [
+            FieldNode(
+              name: NameNode(value: 'link'),
+              alias: null,
+              arguments: [],
+              directives: [],
+              selectionSet: null,
+            ),
+            FieldNode(
+              name: NameNode(value: 'oneClick'),
+              alias: null,
+              arguments: [],
+              directives: [],
+              selectionSet: null,
+            ),
+            FieldNode(
+              name: NameNode(value: '__typename'),
+              alias: null,
+              arguments: [],
+              directives: [],
+              selectionSet: null,
+            ),
+          ],
+        ),
       ),
       FieldNode(
         name: NameNode(value: 'started'),
@@ -359,6 +401,133 @@ extension ClientExtension$Fragment$LettingIn on graphql.GraphQLClient {
     );
     return result == null ? null : Fragment$LettingIn.fromJson(result);
   }
+}
+
+class Fragment$LettingIn$turnOnHTTPS {
+  Fragment$LettingIn$turnOnHTTPS({
+    required this.link,
+    required this.oneClick,
+    this.$__typename = 'TurnOnHTTPS',
+  });
+
+  factory Fragment$LettingIn$turnOnHTTPS.fromJson(Map<String, dynamic> json) {
+    final l$link = json['link'];
+    final l$oneClick = json['oneClick'];
+    final l$$__typename = json['__typename'];
+    return Fragment$LettingIn$turnOnHTTPS(
+      link: (l$link as String),
+      oneClick: (l$oneClick as bool),
+      $__typename: (l$$__typename as String),
+    );
+  }
+
+  final String link;
+
+  final bool oneClick;
+
+  final String $__typename;
+
+  Map<String, dynamic> toJson() {
+    final _resultData = <String, dynamic>{};
+    final l$link = link;
+    _resultData['link'] = l$link;
+    final l$oneClick = oneClick;
+    _resultData['oneClick'] = l$oneClick;
+    final l$$__typename = $__typename;
+    _resultData['__typename'] = l$$__typename;
+    return _resultData;
+  }
+
+  @override
+  int get hashCode {
+    final l$link = link;
+    final l$oneClick = oneClick;
+    final l$$__typename = $__typename;
+    return Object.hashAll([l$link, l$oneClick, l$$__typename]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! Fragment$LettingIn$turnOnHTTPS ||
+        runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$link = link;
+    final lOther$link = other.link;
+    if (l$link != lOther$link) {
+      return false;
+    }
+    final l$oneClick = oneClick;
+    final lOther$oneClick = other.oneClick;
+    if (l$oneClick != lOther$oneClick) {
+      return false;
+    }
+    final l$$__typename = $__typename;
+    final lOther$$__typename = other.$__typename;
+    if (l$$__typename != lOther$$__typename) {
+      return false;
+    }
+    return true;
+  }
+}
+
+extension UtilityExtension$Fragment$LettingIn$turnOnHTTPS
+    on Fragment$LettingIn$turnOnHTTPS {
+  CopyWith$Fragment$LettingIn$turnOnHTTPS<Fragment$LettingIn$turnOnHTTPS>
+  get copyWith => CopyWith$Fragment$LettingIn$turnOnHTTPS(this, (i) => i);
+}
+
+abstract class CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> {
+  factory CopyWith$Fragment$LettingIn$turnOnHTTPS(
+    Fragment$LettingIn$turnOnHTTPS instance,
+    TRes Function(Fragment$LettingIn$turnOnHTTPS) then,
+  ) = _CopyWithImpl$Fragment$LettingIn$turnOnHTTPS;
+
+  factory CopyWith$Fragment$LettingIn$turnOnHTTPS.stub(TRes res) =
+      _CopyWithStubImpl$Fragment$LettingIn$turnOnHTTPS;
+
+  TRes call({String? link, bool? oneClick, String? $__typename});
+}
+
+class _CopyWithImpl$Fragment$LettingIn$turnOnHTTPS<TRes>
+    implements CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> {
+  _CopyWithImpl$Fragment$LettingIn$turnOnHTTPS(this._instance, this._then);
+
+  final Fragment$LettingIn$turnOnHTTPS _instance;
+
+  final TRes Function(Fragment$LettingIn$turnOnHTTPS) _then;
+
+  static const _undefined = <dynamic, dynamic>{};
+
+  TRes call({
+    Object? link = _undefined,
+    Object? oneClick = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Fragment$LettingIn$turnOnHTTPS(
+      link: link == _undefined || link == null
+          ? _instance.link
+          : (link as String),
+      oneClick: oneClick == _undefined || oneClick == null
+          ? _instance.oneClick
+          : (oneClick as bool),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
+}
+
+class _CopyWithStubImpl$Fragment$LettingIn$turnOnHTTPS<TRes>
+    implements CopyWith$Fragment$LettingIn$turnOnHTTPS<TRes> {
+  _CopyWithStubImpl$Fragment$LettingIn$turnOnHTTPS(this._res);
+
+  TRes _res;
+
+  call({String? link, bool? oneClick, String? $__typename}) => _res;
 }
 
 class Fragment$LettingIn$joined {
