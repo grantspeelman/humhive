@@ -334,3 +334,44 @@ func TestTailnetServesTheAppPortsAskedFor(t *testing.T) {
 	assert.False(t, tailnet.Serves(8400), "after StopApp(8400): Serves(8400)")
 	assert.True(t, tailnet.Serves(8401), "after StopApp(8400): Serves(8401)")
 }
+
+func TestTailnetDevicesAreThoseThatJoined(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	none, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	laptop := core.Device{ID: "n1", Name: "laptop", Owner: core.Person{Login: "gman@example.com", Name: "Gman"}}
+	phone := core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "Sam"}}
+
+	tailnet.AddDevice(laptop)
+	tailnet.AddDevice(phone)
+
+	devices, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{laptop, phone}, devices)
+	// A copy: changing it changes nothing on the tailnet.
+	devices[0].Name = "changed"
+	again, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{laptop, phone}, again)
+
+	tailnet.DevicesErr = errors.New("not running")
+	_, err = tailnet.Devices(t.Context())
+	assert.EqualError(t, err, "not running")
+}
+
+func TestTailnetHTTPSLink(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	on, err := tailnet.HTTPSLink(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, on, "HTTPSLink() while HTTPS is on")
+
+	tailnet.TurnHTTPSOff("https://login.tailscale.com/f/serve?node=n1")
+
+	off, err := tailnet.HTTPSLink(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "https://login.tailscale.com/f/serve?node=n1", off, "HTTPSLink() once HTTPS is off")
+	tailnet.HTTPSLinkErr = errors.New("control unreachable")
+	_, err = tailnet.HTTPSLink(t.Context())
+	assert.EqualError(t, err, "control unreachable")
+}

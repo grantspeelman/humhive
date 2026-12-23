@@ -2,6 +2,34 @@
 
 package generated
 
+import (
+	"github.com/grantspeelman/humhive/internal/core"
+)
+
+// How letting someone into the owner's tailnet is going: the admin invites
+// them on Tailscale's Users page and sends them the invite link; they sign up,
+// install Tailscale and join; the admin approves them on that page; then the
+// store page shows who joined, and a QR code of its address for them.
+type LetSomeoneIn struct {
+	// Tailscale's Users page, where the admin invites someone ("Invite users",
+	// then "Copy invite link"), approves them once they've joined, and removes
+	// them if someone else joined: https://login.tailscale.com/admin/users.
+	UsersPage string `json:"usersPage"`
+	// The link to turn on HTTPS certificates in the tailnet, when they're off and
+	// Tailscale gives one on its own site. Null when they're on, or when there's
+	// no such link.
+	HTTPSLink *string `json:"httpsLink,omitempty"`
+	// Whether the admin has started letting someone in since the store started.
+	Started bool `json:"started"`
+	// The first device signed in to Tailscale to join the tailnet since the admin
+	// started, with who it belongs to. Null while the store waits for one.
+	Joined *core.Device `json:"joined,omitempty"`
+	// The store page's address, like https://humhive.tail1234.ts.net/, for the
+	// one who joined to open and add to their Home Screen. Null until someone
+	// has joined, or while the store hasn't joined the tailnet.
+	StorePage *string `json:"storePage,omitempty"`
+}
+
 type Mutation struct {
 }
 

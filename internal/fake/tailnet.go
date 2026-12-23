@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -27,6 +28,9 @@ const TailnetDomain = "humhive.tail-test.ts.net"
 // caller WhoIs finds at its remote address, as the real node does. An
 // address it doesn't know, or a tagged device, gives no caller.
 //
+// It keeps the devices on the tailnet (AddDevice: a join), and whether the
+// tailnet gives out HTTPS certificates (TurnHTTPSOff turns them off).
+//
 // It records the app ports the store asks it to serve (ServeApp, StopApp),
 // and Serves says whether a port is open: one asked for, once the store has
 // joined. An app is at <domain>:<port> (AppHost), as on the real node.
@@ -41,8 +45,18 @@ type Tailnet struct {
 	peers map[string]core.Person
 	// apps are the app ports asked for, and not stopped since.
 	apps map[int]bool
+	// devices are the devices on the tailnet, other than the store's node,
+	// in the order they joined.
+	devices []core.Device
+	// httpsLink is the link to turn on HTTPS certificates, once they're off
+	// (httpsOff).
+	httpsLink string
+	httpsOff  bool
 	// Err, when set, is what Serve fails with at once.
 	Err error
+	// DevicesErr and HTTPSLinkErr, when set, are what Devices and HTTPSLink
+	// fail with.
+	DevicesErr, HTTPSLinkErr error
 }
 
 var _ core.Tailnet = (*Tailnet)(nil)
@@ -204,4 +218,46 @@ func (t *Tailnet) Serves(port int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.apps[port] && t.domain != ""
+}
+
+// AddDevice puts d on the tailnet, as when someone's device joins it (or
+// Tailscale lets it in once the admin approves them).
+func (t *Tailnet) AddDevice(d core.Device) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.devices = append(t.devices, d)
+}
+
+// Devices returns the devices on the tailnet, in the order they joined, or
+// DevicesErr when that's set.
+func (t *Tailnet) Devices(context.Context) ([]core.Device, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.DevicesErr != nil {
+		return nil, t.DevicesErr
+	}
+	return slices.Clone(t.devices), nil
+}
+
+// TurnHTTPSOff makes the tailnet give out no HTTPS certificates, with link
+// as Tailscale's link to turn them on ("" for none).
+func (t *Tailnet) TurnHTTPSOff(link string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.httpsOff, t.httpsLink = true, link
+}
+
+// HTTPSLink returns "" while the tailnet gives out HTTPS certificates, and
+// the link TurnHTTPSOff gave once it doesn't; or HTTPSLinkErr when that's
+// set.
+func (t *Tailnet) HTTPSLink(context.Context) (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.HTTPSLinkErr != nil {
+		return "", t.HTTPSLinkErr
+	}
+	if !t.httpsOff {
+		return "", nil
+	}
+	return t.httpsLink, nil
 }

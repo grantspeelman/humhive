@@ -366,3 +366,39 @@ func TestAnOwnersNameWithMarkupComesBackAsItIs(t *testing.T) {
 	require.Len(t, data.Apps, 1, "apps: errors %+v", resp.Errors)
 	assert.Equal(t, name, data.Apps[0].Owner.Name, "the owner's name")
 }
+
+func TestLettingSomeoneIn(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), tailnet)
+	require.NoError(t, service.Joined(t.Context(), gman.Person))
+	h := NewHandler(service)
+	fields := `{ usersPage httpsLink started joined { name owner { login name } } storePage }`
+	ask := func(q string) string {
+		t.Helper()
+		resp := doAs(t, h, query(q), gman)
+		require.Empty(t, resp.Errors, q)
+		return string(resp.Data)
+	}
+
+	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","httpsLink":null,"started":false,"joined":null,"storePage":null}}`,
+		ask(`{ letSomeoneIn `+fields+` }`), "before starting")
+	tailnet.TurnHTTPSOff("https://login.tailscale.com/f/serve?node=n1")
+	assert.Equal(t, `{"startLettingSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","httpsLink":"https://login.tailscale.com/f/serve?node=n1","started":true,"joined":null,"storePage":null}}`,
+		ask(`mutation { startLettingSomeoneIn `+fields+` }`), "once started, with HTTPS off")
+	// A name with markup comes back as it is, as text.
+	tailnet.AddDevice(core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}})
+	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","httpsLink":"https://login.tailscale.com/f/serve?node=n1","started":true,"joined":{"name":"Pixel 10a","owner":{"login":"sam@example.com","name":"\u003cb\u003eSam\u003c/b\u003e"}},"storePage":"https://humhive.tail-test.ts.net/"}}`,
+		ask(`{ letSomeoneIn `+fields+` }`), "once Sam's phone joined")
+}
+
+func TestOnlyTheAdminLetsSomeoneIn(t *testing.T) {
+	h := joinedByGman(t)
+
+	for _, q := range []string{`{ letSomeoneIn { started } }`, `mutation { startLettingSomeoneIn { started } }`} {
+		resp := doAs(t, h, query(q), sam)
+		assert.Equal(t, "null", string(resp.Data), "%s by Sam, want only the error", q)
+		if assert.Len(t, resp.Errors, 1, "%s by Sam", q) {
+			assert.Equal(t, "only the admin can let someone in", resp.Errors[0].Message, "%s by Sam", q)
+		}
+	}
+}

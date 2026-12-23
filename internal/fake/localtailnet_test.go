@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -106,13 +107,14 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	// Then the family member's address, on a port of its own.
 	lines := regexp.MustCompile(`^humhive: joining a local test tailnet on 127\.0\.0\.1 \(the e2e build\), not Tailscale\n` +
 		`humhive: on the local test tailnet; the store page is at https://` + regexp.QuoteMeta(domain) + `/\n` +
-		`humhive: on the local test tailnet; a family member, Sam, has the store page at https://(127\.0\.0\.1:\d+)/\n$`)
+		`humhive: on the local test tailnet; a family member, Sam, has the store page at https://(127\.0\.0\.1:\d+)/\n` +
+		`humhive: on the local test tailnet; a device joins it when a form with its owner's name and login and its own name is posted to (http://127\.0\.0\.1:\d+)/join\n$`)
 	for !lines.MatchString(out.String()) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	m := lines.FindStringSubmatch(out.String())
 	require.NotNil(t, m, "output = %q, want where the store page is for the owner and for Sam", out.String())
-	family := m[1]
+	family, join := m[1], m[2]
 	require.NotEqual(t, domain, family, "Sam's address, want a port of its own")
 
 	// A client that doesn't trust the certificate makes a handshake error,
@@ -139,6 +141,32 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	assert.Equal(t, "hello from "+domain+" to sam@example.com <nil>", get(family, domain), "GET / on the family member's address, naming the owner's, want the handler's reply to Sam")
 	assert.Equal(t, "hello from "+family+" to gman@example.com <nil>", get(domain, family), "GET / naming the family member's address, want the handler's reply to Owner")
 	client.CloseIdleConnections()
+	// The owner's laptop and Sam's phone are on the tailnet; a device
+	// joins it when a form is posted to the join page.
+	devices, err := node.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{
+		{ID: "local-laptop", Name: "laptop", Owner: Owner},
+		{ID: "local-phone", Name: "phone", Owner: FamilyMember},
+	}, devices)
+	for _, name := range []string{"<b>Kim</b>", "Lee"} {
+		res, err := http.PostForm(join+"/join", url.Values{"name": {name}, "login": {"kim@example.com"}, "device": {"Pixel 10a"}})
+		require.NoError(t, err)
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		assert.Equal(t, "joined\n", string(body), "the join page's reply")
+	}
+	devices, err = node.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{
+		{ID: "local-joined-1", Name: "Pixel 10a", Owner: core.Person{Login: "kim@example.com", Name: "<b>Kim</b>"}},
+		{ID: "local-joined-2", Name: "Pixel 10a", Owner: core.Person{Login: "kim@example.com", Name: "Lee"}},
+	}, devices[2:], "the devices after two joins")
+	// Nothing else is on the join page.
+	res, err := http.Get(join + "/join")
+	require.NoError(t, err)
+	res.Body.Close()
+	assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode, "GET /join")
 	owner, _ := joinedAs.Load("owner")
 	assert.Equal(t, Owner, owner, "joined as")
 	assert.Equal(t, Owner, node.Owner())

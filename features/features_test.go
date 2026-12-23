@@ -116,6 +116,9 @@ type store struct {
 	// nameless are the people who have no display name in Tailscale, only
 	// a login.
 	nameless map[string]bool
+	// letIn is how letting someone in was going when I last started it or
+	// looked at the store page.
+	letIn letSomeoneIn
 }
 
 // me is who the API says I am.
@@ -261,6 +264,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^"([^"]*)" is listed in my apps as "([^"]*)"$`, s.isListedAs)
 	sc.Then(`^the store asks me to log in at "([^"]*)"$`, s.asksToLogIn)
 	sc.Then(`^the store no longer asks me to log in$`, func() error { return s.asksToLogIn("") })
+	s.lettingSomeoneInSteps(sc)
 }
 
 // start starts the store over s.db: a new service and handler, as humhive

@@ -5,7 +5,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/link.dart';
 
 import '../graphql/apps.graphql.dart';
+import '../graphql/let_someone_in.graphql.dart';
 import '../graphql/schema.graphql.dart';
+import 'let_someone_in.dart';
 
 // The page's port: what it needs from the outside world. It has a real
 // adapter (graphql_apps_source.dart) and a fake for the widget tests
@@ -22,6 +24,15 @@ abstract interface class AppsSource {
   /// throws a [StoreRefusal] when the store refuses, with the store's
   /// reason, and another error when it can't ask the store.
   Future<void> share(String slug, Enum$Sharing sharing);
+
+  /// Starts letting someone in (or starts over), and returns how it's
+  /// going. Only the admin may: the store refuses anyone else. It throws as
+  /// [share] does.
+  Future<Fragment$LettingIn> startLettingSomeoneIn();
+
+  /// How letting someone in is going: asking is how the store notices
+  /// someone join. It throws as [share] does.
+  Future<Fragment$LettingIn> letSomeoneIn();
 }
 
 /// The store's refusal of a change, with its reason, to show as it is.
@@ -144,6 +155,18 @@ class _StorePageState extends State<StorePage> {
     setState(() => _sharing.remove(app.slug));
   }
 
+  /// Opens the walkthrough for letting someone in, on a page of its own.
+  void _letSomeoneIn() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LetSomeoneInPage(
+          source: widget.apps,
+          pollInterval: widget.pollInterval,
+        ),
+      ),
+    );
+  }
+
   void _retry() {
     setState(() {
       _failed = false;
@@ -163,6 +186,18 @@ class _StorePageState extends State<StorePage> {
         children: [
           if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
           if (!_failed && store != null) _SignedInAs(me: store.me),
+          // Only the admin lets people in (the store checks too).
+          if (!_failed && store != null && store.me.admin)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonal(
+                  onPressed: _letSomeoneIn,
+                  child: const Text('Let someone in'),
+                ),
+              ),
+            ),
           Expanded(child: _body(store)),
         ],
       ),

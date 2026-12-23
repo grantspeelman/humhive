@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -21,7 +22,6 @@ import (
 	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/install"
-	"github.com/grantspeelman/humhive/internal/tailnet"
 	"github.com/grantspeelman/humhive/internal/web"
 )
 
@@ -296,14 +296,14 @@ func TestRunReportsAServeFailure(t *testing.T) {
 
 func TestServeStopsWhenTheTailnetFails(t *testing.T) {
 	keepStandardLog(t)
-	useTailnet(t, &fake.Tailnet{Err: tailnet.ErrNoCertificates})
+	useTailnet(t, &fake.Tailnet{Err: errors.New("the control server is unreachable")})
 	var stderr bytes.Buffer
 	vars := map[string]string{"XDG_DATA_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
 
 	code := Run(t.Context(), []string{"serve", "--listen", "127.0.0.1:0"}, env(vars), nil, io.Discard, &stderr)
 
 	assert.Equal(t, 1, code, "serve with a failing tailnet's exit code")
-	assert.Contains(t, stderr.String(), "humhive serve: on the tailnet: "+tailnet.ErrNoCertificates.Error())
+	assert.Contains(t, stderr.String(), "humhive serve: on the tailnet: the control server is unreachable")
 }
 
 // askMe asks the store at url who is calling.

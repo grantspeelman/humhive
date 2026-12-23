@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:humhive/graphql/apps.graphql.dart';
+import 'package:humhive/graphql/let_someone_in.graphql.dart';
 import 'package:humhive/graphql/schema.graphql.dart';
 import 'package:humhive/src/store_page.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -104,7 +105,62 @@ class FakeAppsSource implements AppsSource {
     shares.add((slug, sharing, call));
     return call.future;
   }
+
+  /// Each start of letting someone in, with its answer.
+  final starts = <Completer<Fragment$LettingIn>>[];
+
+  /// Each ask of how it's going, with its answer.
+  final asks = <Completer<Fragment$LettingIn>>[];
+
+  @override
+  Future<Fragment$LettingIn> startLettingSomeoneIn() {
+    final call = Completer<Fragment$LettingIn>();
+    starts.add(call);
+    return call.future;
+  }
+
+  @override
+  Future<Fragment$LettingIn> letSomeoneIn() {
+    final call = Completer<Fragment$LettingIn>();
+    asks.add(call);
+    return call.future;
+  }
 }
+
+/// Tailscale's Users page, as the store gives it.
+const usersPage = 'https://login.tailscale.com/admin/users';
+
+/// The link to turn on HTTPS, as the store gives it when HTTPS is off.
+const httpsLink = 'https://login.tailscale.com/f/serve?node=nHumhive';
+
+/// The store page's address, for the QR code once someone has joined.
+const storePageAddress = 'https://humhive.tail-test.ts.net/';
+
+/// How letting someone in is going, as the store says: started and waiting
+/// by default, with HTTPS on; [httpsLink] when it's off; and, once [joined]
+/// names someone, their phone ([device]) and the store page's address
+/// ([storePage]).
+Fragment$LettingIn lettingIn({
+  String users = usersPage,
+  String? httpsLink,
+  String? joined,
+  String device = 'Pixel 10a',
+  String? storePage = storePageAddress,
+}) => Fragment$LettingIn(
+  usersPage: users,
+  httpsLink: httpsLink,
+  started: true,
+  joined: joined == null
+      ? null
+      : Fragment$LettingIn$joined(
+          name: device,
+          owner: Fragment$LettingIn$joined$owner(
+            login: 'sam@example.com',
+            name: joined,
+          ),
+        ),
+  storePage: joined == null ? null : storePage,
+);
 
 /// Stands in for url_launcher's platform side (on the web, url_launcher_web),
 /// recording each launch. Its [linkDelegate] is null, as off the web, so a
@@ -121,4 +177,11 @@ class FakeUrlLauncher extends UrlLauncherPlatform
     launches.add((url, options));
     return true;
   }
+}
+
+/// A new [FakeUrlLauncher], installed as url_launcher's platform side.
+FakeUrlLauncher installFakeUrlLauncher() {
+  final launcher = FakeUrlLauncher();
+  UrlLauncherPlatform.instance = launcher;
+  return launcher;
 }

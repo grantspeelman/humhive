@@ -50,8 +50,8 @@ You need:
 
 - Linux with systemd (tried on Omarchy)
 - [Claude Code](https://claude.com/claude-code)
-- a [Tailscale](https://tailscale.com) tailnet with MagicDNS and HTTPS certificates turned on
-  (in the Tailscale admin console)
+- a [Tailscale](https://tailscale.com) tailnet with MagicDNS turned on (it is by default) and HTTPS
+  certificates turned on (if they're off, the store gives you a link to turn them on)
 - the Tailscale app on the laptop, to open apps there (the store joins the tailnet on its own)
 - an iPhone with the Tailscale app, signed in to the same tailnet
 - the toolchain from [Developer setup](#developer-setup), to build Humhive
@@ -81,6 +81,10 @@ banner goes and the store is on your tailnet at `https://humhive.<tailnet>.ts.ne
 `humhive-1` if `humhive` is taken; the service log gives the address). Each app opens at a port of
 its own on that name, like `https://humhive.<tailnet>.ts.net:8400/`, so apps can't read each
 other's saved data.
+
+If HTTPS certificates are off in your tailnet, the service log says so once, with Tailscale's link:
+open it and click "Enable HTTPS". The store waits, checks every few seconds, and carries on by
+itself once they're on, with no restart.
 
 To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
 and ask: *"build me a todo app and put it on my phone"*. Claude's answer should have the app's
@@ -201,9 +205,14 @@ ChatGPT, Grok) and dropping in a downloaded `.html` file.
 
 This is the goal. Today apps live only on your tailnet, and each app is on its own port
 of the store's address, so an app can't read another app's saved data (`localStorage`)
-or call the store's API to add or remove apps. The strict security policy, the sandboxed
-frame, the dependency allowlist and the upload checks come in later steps, and cookies
-are still shared across ports ([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+or call the store's API to add or remove apps. Every app is served with a strict security
+policy, so it can't load anything from, or send anything to, the internet, except through
+the leaks below or, until the sandboxed frame arrives, by opening a pop-up or moving the
+whole page. Only an app's owner or the admin can change it, and a Just me app opens only
+for its owner and the admin (anyone on the laptop that runs the store counts as the admin).
+The sandboxed frame, the dependency allowlist and the upload checks come in later steps.
+Cookies are shared across ports ([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)),
+so once the store's cookie rules land (the family plan's S7) it sets none of its own.
 Only put apps you trust on it for now.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
@@ -217,6 +226,16 @@ Only put apps you trust on it for now.
   data is walled off from the others. Cookies are the exception: an app can set cookies
   that every app, the store and other services on your tailnet receive, so Humhive
   tells the AI to build apps that save data without them.
+- **Family share your tailnet.** You let family in from the store page, one person at a
+  time: two clicks each in Tailscale (copy an invite link, then approve them), and no
+  rules to write ([ADR 0032](docs/adr/0032-family-use-a-standard-tailnet.md),
+  [ADR 0036](docs/adr/0036-invited-family-wait-for-the-owners-approval.md)). The store
+  decides who opens each app. Tailscale's default rules let every device on your tailnet
+  reach every other, both ways: family can reach all your devices and each other's, any
+  home network you share through Tailscale and any exit node you run, and the store can
+  reach their devices. A hacked family device gets the same reach. A leaked invite link
+  doesn't let a stranger in without your approval, but once someone is in, any further
+  devices they sign in on join without asking.
 - **No surprise dependencies.** Libraries from the internet come only from an approved
   list, and are pinned and stored locally.
 - **Simple for users, more work for us.** When a choice trades our effort against the

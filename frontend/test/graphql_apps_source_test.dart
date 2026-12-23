@@ -29,6 +29,15 @@ void main() {
     return GraphqlAppsSource(storeClient(httpClient: store));
   }
 
+  /// The adapter, over a store it can't reach.
+  GraphqlAppsSource unreachableSource() => GraphqlAppsSource(
+    storeClient(
+      httpClient: MockClient((request) async {
+        throw http.ClientException('connection refused', request.url);
+      }),
+    ),
+  );
+
   /// The one request the store got, checked to be a POST to /graphql on
   /// the page's own origin with the custom header, as its JSON body, with
   /// the query's whitespace collapsed to single spaces.
@@ -157,10 +166,7 @@ void main() {
 
   test('throws when the store is unreachable, for the query and the '
       'mutation', () async {
-    final store = MockClient((request) async {
-      throw http.ClientException('connection refused', request.url);
-    });
-    final source = GraphqlAppsSource(storeClient(httpClient: store));
+    final source = unreachableSource();
     final unreachable = throwsA(
       isA<OperationException>().having(
         (e) => e.linkException,
@@ -226,6 +232,108 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('letting someone in', () {
+    /// How it's going, as the store's JSON gives it: waiting, with HTTPS
+    /// off, or, once [joined] names someone, joined on a Pixel.
+    Map<String, Object?> letting({String? joined}) => {
+      '__typename': 'LetSomeoneIn',
+      'usersPage': 'https://login.tailscale.com/admin/users',
+      'httpsLink': 'https://login.tailscale.com/f/serve?node=n1',
+      'started': true,
+      'joined': joined == null
+          ? null
+          : {
+              '__typename': 'Device',
+              'name': 'Pixel 10a',
+              'owner': {
+                '__typename': 'Person',
+                'login': 'sam@example.com',
+                'name': joined,
+              },
+            },
+      'storePage': joined == null ? null : 'https://humhive.tail-test.ts.net/',
+    };
+
+    const fields =
+        'fragment LettingIn on LetSomeoneIn { usersPage httpsLink started '
+        'joined { name owner { login name __typename } __typename } '
+        'storePage __typename }';
+
+    test('sends the startLettingSomeoneIn mutation', () async {
+      final source = sourceAnswering({
+        'data': {'__typename': 'Mutation', 'startLettingSomeoneIn': letting()},
+      });
+
+      final started = await source.startLettingSomeoneIn();
+
+      expect(started.usersPage, 'https://login.tailscale.com/admin/users');
+      expect(started.httpsLink, 'https://login.tailscale.com/f/serve?node=n1');
+      expect(started.started, isTrue);
+      expect(started.joined, isNull);
+      expect(started.storePage, isNull);
+      final query = sentToTheStore()['query'];
+      expect(
+        query,
+        contains(
+          'mutation StartLettingSomeoneIn { startLettingSomeoneIn '
+          '{ ...LettingIn __typename } __typename }',
+        ),
+      );
+      expect(query, contains(fields));
+    });
+
+    test('sends the letSomeoneIn query, every time', () async {
+      final source = sourceAnswering({
+        'data': {'__typename': 'Query', 'letSomeoneIn': letting(joined: 'Sam')},
+      });
+
+      final joined = await source.letSomeoneIn();
+      await source.letSomeoneIn();
+
+      expect(joined.joined?.owner.name, 'Sam');
+      expect(joined.joined?.name, 'Pixel 10a');
+      expect(joined.storePage, 'https://humhive.tail-test.ts.net/');
+      expect(requests, hasLength(2));
+      requests.removeLast();
+      final query = sentToTheStore()['query'];
+      expect(
+        query,
+        contains(
+          'query LetSomeoneIn { letSomeoneIn { ...LettingIn __typename } '
+          '__typename }',
+        ),
+      );
+      expect(query, contains(fields));
+    });
+
+    test("throws the store's refusal, with its reason", () async {
+      final source = sourceAnswering({
+        'data': null,
+        'errors': [
+          {'message': 'only the admin can let someone in'},
+        ],
+      });
+      final refused = throwsA(
+        isA<StoreRefusal>().having(
+          (e) => e.message,
+          'message',
+          'only the admin can let someone in',
+        ),
+      );
+
+      await expectLater(source.startLettingSomeoneIn(), refused);
+      await expectLater(source.letSomeoneIn(), refused);
+    });
+
+    test('throws when the store is unreachable', () async {
+      final source = unreachableSource();
+      final unreachable = throwsA(isA<OperationException>());
+
+      await expectLater(source.startLettingSomeoneIn(), unreachable);
+      await expectLater(source.letSomeoneIn(), unreachable);
     });
   });
 }

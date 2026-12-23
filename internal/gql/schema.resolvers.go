@@ -74,6 +74,11 @@ func (r *mutationResolver) ShareApp(ctx context.Context, slug string, with core.
 	return &app, nil
 }
 
+// StartLettingSomeoneIn is the resolver for the startLettingSomeoneIn field.
+func (r *mutationResolver) StartLettingSomeoneIn(ctx context.Context) (*generated.LetSomeoneIn, error) {
+	return letSomeoneIn(r.service.StartLettingSomeoneIn(ctx))
+}
+
 // Me is the resolver for the me field.
 func (r *queryResolver) Me(ctx context.Context) (*core.Me, error) {
 	me, err := r.service.Me(ctx)
@@ -95,6 +100,11 @@ func (r *queryResolver) Tailnet(ctx context.Context) (*generated.Tailnet, error)
 		LoginLink: orNull(r.service.LoginLink()),
 		Domain:    orNull(r.service.Domain()),
 	}, nil
+}
+
+// LetSomeoneIn is the resolver for the letSomeoneIn field.
+func (r *queryResolver) LetSomeoneIn(ctx context.Context) (*generated.LetSomeoneIn, error) {
+	return letSomeoneIn(r.service.LetSomeoneIn(ctx))
 }
 
 // App returns generated.AppResolver implementation.

@@ -1,6 +1,6 @@
 # Spike findings
 
-What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone), the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)) and the per-app names spike (Spike S4 of the [family security plan](../plans/family-security-layers.md)). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
+What the spikes found, and the rules later work must follow because of them. The spikes ran in December 2026: the packaging spike (how to serve arbitrary AI-built HTML safely, in desktop Chromium and on an iPhone), the tsnet spike (S3 of the [first workflow plan](../plans/first-workflow-skeleton.md)), the per-app names spike (Spike S4 of the [family security plan](../plans/family-security-layers.md)), and the check by hand on letting someone in (the start of that plan's S8). The decisions they led to are in the [ADRs](adr/README.md); this doc links there rather than repeating them. The spike code, the full write-ups and the raw evidence are in git history (see [Full record](#full-record)).
 
 ## Summary
 
@@ -14,6 +14,7 @@ What the spikes found, and the rules later work must follow because of them. The
 | iPhone storage | Data saved in the frame is lost when Safari or the home-screen app closes | Must be solved before the frame returns |
 | tsnet under test and on a real tailnet | Works against `testcontrol`; real HTTPS certificates are on | The tailnet adapter's shape |
 | How does each app get its own origin on a real tailnet? | A port per app on the store's one node works, with no credential and one certificate; WhoIs names invited family; cookies are shared between ports in Safari | Ports per app; the store sets no cookies |
+| Can the store let someone in with no API credential? | Yes: it sees every device and its owner, and gets Tailscale's link to turn on HTTPS; User Approval is on by default, device approval off | Two clicks per person; the store compares the tailnet's devices to notice a join |
 
 ## Packaging spike
 
@@ -234,6 +235,30 @@ The main iPhone finding. With budget-tracker-grok in setup (b):
 - Services and per-app nodes on the real tailnet.
 
 **What it led to:** the owner chose ports per app on 20 Dec 2026 ([ADR 0025](adr/0025-each-app-gets-its-own-port.md)), with each app served on its future frame port ([ADR 0028](adr/0028-each-app-is-served-on-its-future-frame-port.md)), and the [per-app port rules](#per-app-ports) below.
+
+## Letting someone in check
+
+**Result:** with no API credential, the store's node can list every device on the tailnet and who owns it, and can get Tailscale's link to turn on HTTPS certificates; invited users wait for the owner's approval, because User Approval is on by default; device approval is off; and under the default policy family could use any exit node the owner sets up ([ADR 0035](adr/0035-the-store-notices-a-join-by-comparing-the-tailnets-devices.md), [ADR 0036](adr/0036-invited-family-wait-for-the-owners-approval.md)).
+
+**Asked (the check by hand at the start of S8 of the [family security plan](../plans/family-security-layers.md), 21–23 Dec 2026):** can the store see a new person's device join, and get the link to turn on HTTPS certificates, without an API credential? Can family use an exit node the owner runs under the default policy? Is device approval off by default? And what does the owner's invite page look like? No code was written.
+
+**Setup:** the `tailscale` command (tailscaled v1.104.7) on the owner's Linux laptop, an untagged node the owner owns, under Tailscale's default policy, as the store's tsnet node (`humhive`) is; the LocalAPI calls it makes are the ones tsnet's `LocalClient` makes. The tailnet: the owner, two invited family members (each with an Android phone) and the owner's other devices, on the free Personal plan. The admin console was used signed in as the owner.
+
+**Findings:**
+
+- **Seeing who's on the tailnet:** `tailscale status --json` listed every device, both family members' phones included, each with its owner's user ID, and every user's login and display name. No API credential was needed.
+- **HTTPS:** with certificates on, `Status.CertDomains` lists the node's name, the node has the `https` capability, and the LocalAPI's `query-feature?feature=serve` (`LocalClient.QueryFeature`) answers `{"Complete":true}`. With HTTPS Certificates turned off on the admin console's DNS page, `CertDomains` was null, the `https` capability was gone, and `query-feature` answered `{"Text":"Serve is not enabled on your tailnet.\nTo enable, visit:","URL":"https://login.tailscale.com/f/serve?node=<stable node ID>","ShouldWait":true}`. Opening that link as the owner showed a "Start using Serve" page: "Enabling HTTPS is required to use Serve", an "HTTPS certificates" box already ticked (it warns that device names go to a public ledger), and one "Enable HTTPS" button. One click turned certificates back on ("Tailscale Serve is ready to use"), and `CertDomains` and `Complete:true` came back.
+- **The invite page:** `https://login.tailscale.com/admin/users` (the admin console now redirects to `console.tailscale.com`). "Invite users" opens an "Invite external user" dialog without changing the address, so there is no deep link to the dialog. It shows the seats (3 of 6 used on the free plan; an invited user takes a seat once they join) and opens on the "Copy invite link" tab (the other is "Invite via email"), with "Select role: Member" already picked ("Signing up via the link will grant this role") and a "Copy invite link" button.
+- **User Approval is on,** and the owner never turned it on. Tailscale's docs say it is on by default for tailnets created on or after 22 May 2025 ([user approval](https://tailscale.com/kb/1239/user-approval)), and "If your tailnet has user approval enabled, you must approve invited users before they can join the tailnet" ([invite any user](https://tailscale.com/kb/1271/invite-any-user)). An unapproved user "can connect their device to the Tailscale coordination server, but cannot connect to other devices in the tailnet".
+- **Device Approval is off** in the owner's Device management settings. Tailscale's [device approval](https://tailscale.com/kb/1099/device-approval) page doesn't state a default; it only says how to turn it on.
+- **Exit nodes and subnet routes:** there are none on the owner's tailnet (`ExitNodeOption` false and no routes on every device). Tailscale's [policy syntax](https://tailscale.com/kb/1337/policy-syntax) says "A device can select an exit node when any access rule grants it access to a public IP address", that the default policy's `*` destination "Includes any destination", and "You cannot restrict the use of specific exit nodes using ACLs". So under the default policy family could use any exit node the owner sets up and approves. This is read from the docs, not tried.
+
+**Not checked:**
+
+- A live join on the real tailnet. The owner judged that seeing the current list of users and devices is enough to notice a joiner.
+- Using an exit node, since the tailnet has none.
+
+**What it led to:** the owner kept User Approval on, so letting someone in is two clicks per person ([ADR 0036](adr/0036-invited-family-wait-for-the-owners-approval.md), the plan's D22); the store notices a join by comparing the tailnet's devices with the ones it saw when the walkthrough started ([ADR 0035](adr/0035-the-store-notices-a-join-by-comparing-the-tailnets-devices.md)); and when certificates are off, `humhive serve` no longer exits: it prints the HTTPS link from `QueryFeature` once (or the admin console's DNS page if the link isn't an `https` URL on `login.tailscale.com` or `console.tailscale.com`), checks every 3 s and carries on serving once they're on, and the walkthrough offers the same link.
 
 ## Rules for the implementation
 
