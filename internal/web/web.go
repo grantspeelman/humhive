@@ -45,6 +45,19 @@
 //   - every /graphql request must carry the X-Humhive: 1 header, which a page
 //     on another site can't send without CORS, which the store doesn't
 //     allow. That stops cross-site request forgery, uploads included.
+//
+// The store keeps nothing in cookies (S7 of plans/family-security-layers.md,
+// ADR 0029). Cookies ignore ports, so every app on the store's node, and,
+// through Domain=, every app on the tailnet, can read, set and overwrite the
+// cookies the store's origin gets. So the store sets none, and both handlers
+// drop a request's Cookie header before anything else sees it
+// (dropCookies): nothing in the store can sign anyone in, keep a session or
+// decide anything from a cookie an app could have planted. An app can still
+// fill the browser's cookie jar, which every request to the store and to
+// every app then carries. The store's servers keep Go's default 1 MiB header
+// limit (http.DefaultMaxHeaderBytes), which holds a full Chromium or Firefox
+// jar of about 720 KiB; WebKit was seen to keep more cookies than fit, which
+// ADR 0037 accepts.
 package web
 
 import (
@@ -82,7 +95,12 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}", redirectOldLink(service))
 	mux.Handle("GET /apps/{slug}/{rest...}", redirectOldLink(service))
-	return checkHost(service, requireCaller(mux))
+	return wrapStore(service, mux)
+}
+
+// wrapStore returns the store's routes behind the guards (guarded).
+func wrapStore(service *core.Service, routes http.Handler) http.Handler {
+	return guarded(service, routes)
 }
 
 // NewAppHandler returns the handler of the app on the port, for that port's
@@ -91,7 +109,30 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 // Every response carries the app headers (withAppHeaders), the guards'
 // refusals, 404s and 405s included.
 func NewAppHandler(service *core.Service, port int) http.Handler {
-	return withAppHeaders(checkHost(service, requireCaller(appRoutes(service, port))))
+	return wrapApp(service, appRoutes(service, port))
+}
+
+// wrapApp returns an app's routes behind the guards (guarded), with the app
+// headers on every response (withAppHeaders).
+func wrapApp(service *core.Service, routes http.Handler) http.Handler {
+	return withAppHeaders(guarded(service, routes))
+}
+
+// guarded returns routes behind the guards both handlers share: no
+// cookies (dropCookies), a Host the store answers to (checkHost) and a
+// caller it can tell (requireCaller).
+func guarded(service *core.Service, routes http.Handler) http.Handler {
+	return dropCookies(checkHost(service, requireCaller(routes)))
+}
+
+// dropCookies returns next with every request's Cookie header removed, so
+// nothing in the store reads a cookie, which any app could have set.
+func dropCookies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Del("Cookie")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // appRoutes serves the app on the port, at the root of its own origin: its

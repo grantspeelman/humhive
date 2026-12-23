@@ -202,8 +202,14 @@ ChatGPT, Grok) and dropping in a downloaded `.html` file.
 This is the goal. Today apps live only on your tailnet, and each app is on its own port
 of the store's address, so an app can't read another app's saved data (`localStorage`)
 or call the store's API to add or remove apps. The strict security policy, the sandboxed
-frame, the dependency allowlist and the upload checks come in later steps, and cookies
-are still shared across ports ([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+frame, the dependency allowlist and the upload checks come in later steps. Cookies are
+still shared across ports, so the store sets none and ignores any it gets, and an app
+that floods them doesn't break the store or other apps in Chromium
+([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+In Playwright's WebKit test browser, which keeps more cookies than Go's default 1 MiB
+header limit holds, an app can lock you out of the store until you clear the site's
+data; whether the iPhone's Safari does the same is unconfirmed
+([ADR 0037](docs/adr/0037-the-store-keeps-gos-default-1-mib-header-limit.md)).
 Only put apps you trust on it for now.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
