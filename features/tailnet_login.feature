@@ -8,3 +8,9 @@ Feature: Log in to put the store on my tailnet
     Then the store asks me to log in at "https://login.tailscale.com/a/test"
     When the store joins my tailnet as "humhive.tail-test.ts.net"
     Then the store no longer asks me to log in
+
+  @s8
+  Scenario: The store asks me to turn on HTTPS when it's off
+    Given HTTPS certificates are off in the tailnet
+    When I open the store
+    Then the store asks me to turn on HTTPS

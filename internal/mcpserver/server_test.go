@@ -69,7 +69,7 @@ func TestInstructionsAndTools(t *testing.T) {
 		"log in to Tailscale", "Ask the user to open the store page (the reply gives its address)",
 		"\"Log in to Tailscale\" link while Humhive waits for the login",
 		"\"Turn on HTTPS\" link while it waits for HTTPS certificates",
-		"the same link is in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
+		"If the page shows neither link, check `journalctl --user -u humhive`, the service log, which has the same link", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
@@ -261,12 +261,12 @@ func updateApp1(t *testing.T, store *fake.StoreAPI) (*mcp.ClientSession, *mcp.Ca
 func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 	_, res, text := updateApp1(t, &fake.StoreAPI{NotJoined: true})
 
-	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive isn't serving on the user's tailnet yet: ` +
-		"it waits for the user to log in to Tailscale, or, once it has joined, for HTTPS certificates to be turned on in their tailnet. " +
+	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive isn't serving on the user's tailnet yet. ` +
+		"It waits for the user to log in to Tailscale, or, once it has joined, for HTTPS certificates to be turned on in their tailnet. " +
 		"Ask the user to open the store page, http://store.test:4747: at the top it shows a \"Log in to Tailscale\" link " +
-		"while Humhive waits for the login, or a \"Turn on HTTPS\" link while it waits for HTTPS certificates " +
-		"(failing that, the same link is in the service log: `journalctl --user -u humhive`; " +
-		"if it's not there, `systemctl --user restart humhive` shows it again). Then call list_apps for the app's link."
+		"while Humhive waits for the login, or a \"Turn on HTTPS\" link while it waits for HTTPS certificates. " +
+		"If the page shows neither link, check `journalctl --user -u humhive`, the service log, which has the same link; " +
+		"if it's not there, `systemctl --user restart humhive` shows it again. Then call list_apps for the app's link."
 	// No link, store page or QR code, and what to do.
 	assert.False(t, res.IsError, text)
 	assert.Len(t, res.Content, 1)

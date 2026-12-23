@@ -60,15 +60,15 @@ func startedThenJoins(t *testing.T, service *core.Service, tailnet *fake.Tailnet
 const storePage = "https://" + fake.TailnetDomain + "/"
 
 // notStarted is how letting someone in goes before the admin starts.
-var notStarted = core.LetSomeoneIn{UsersPage: core.UsersPage, StorePage: storePage}
+var notStarted = core.LetSomeoneIn{UsersPage: core.UsersPage, MachinesPage: core.MachinesPage, StorePage: storePage}
 
 // waitingIn is how letting someone in goes once started, before anyone has
 // joined.
-var waitingIn = core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true, StorePage: storePage}
+var waitingIn = core.LetSomeoneIn{UsersPage: core.UsersPage, MachinesPage: core.MachinesPage, Started: true, StorePage: storePage}
 
 // joinedIn is how it goes once d has joined.
 func joinedIn(d core.Device) core.LetSomeoneIn {
-	return core.LetSomeoneIn{UsersPage: core.UsersPage, Started: true, Joined: &d, StorePage: storePage}
+	return core.LetSomeoneIn{UsersPage: core.UsersPage, MachinesPage: core.MachinesPage, Started: true, Joined: &d, StorePage: storePage}
 }
 
 func TestLettingSomeoneInStartsAtTailscalesUsersPage(t *testing.T) {
@@ -195,13 +195,17 @@ func TestLettingSomeoneInNeedsTheStoreOnTheTailnet(t *testing.T) {
 }
 
 func TestThereIsNoStorePageToShowBeforeTheStoreServesOnTheTailnet(t *testing.T) {
+	// On the tailnet, but with no name there: it waits for HTTPS
+	// certificates.
 	tailnet := fake.NewTailnet("")
+	tailnet.TurnHTTPSOff("")
 	service, _ := storetest.NewService(t, now, tailnet)
 
 	joined := startedThenJoins(t, service, tailnet, samsPhone)
 
 	want := joinedIn(samsPhone)
 	want.StorePage = ""
+	want.TurnOnHTTPS = &core.TurnOnHTTPS{Link: core.DNSPage}
 	assert.Equal(t, want, joined)
 }
 
@@ -288,10 +292,20 @@ func TestWhereToTurnOnHTTPSIsOfferedWhileItsOff(t *testing.T) {
 
 			assert.Equal(t, tc.want, before.TurnOnHTTPS, "before starting")
 			assert.Equal(t, tc.want, started.TurnOnHTTPS, "once started")
-			assert.Equal(t, tc.want, service.TurnOnHTTPS(t.Context()), "TurnOnHTTPS()")
+			assert.Equal(t, tc.want, service.TurnOnHTTPS(onLaptop(t)), "TurnOnHTTPS()")
 		})
 	}
 	assert.Equal(t, "https://login.tailscale.com/admin/dns", core.DNSPage)
+}
+
+// Only the admin, who turns HTTPS on, is told where.
+func TestOnlyTheAdminIsToldWhereToTurnOnHTTPS(t *testing.T) {
+	service, tailnet := lettingIn(t)
+	tailnet.TurnHTTPSOff("")
+
+	assert.Nil(t, service.TurnOnHTTPS(onTailnet(t, sam)), "for Sam")
+	assert.Nil(t, service.TurnOnHTTPS(t.Context()), "for no one")
+	assert.NotNil(t, service.TurnOnHTTPS(onTailnet(t, gman)), "for Gman")
 	assert.Equal(t, "https://login.tailscale.com/admin/machines", core.MachinesPage)
 }
 

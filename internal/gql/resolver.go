@@ -53,10 +53,11 @@ func letSomeoneIn(in core.LetSomeoneIn, err error) (*generated.LetSomeoneIn, err
 		return nil, err
 	}
 	return &generated.LetSomeoneIn{
-		UsersPage:   in.UsersPage,
-		TurnOnHTTPS: in.TurnOnHTTPS,
-		Started:     in.Started,
-		Joined:      in.Joined,
-		StorePage:   orNull(in.StorePage),
+		UsersPage:    in.UsersPage,
+		MachinesPage: in.MachinesPage,
+		TurnOnHTTPS:  in.TurnOnHTTPS,
+		Started:      in.Started,
+		Joined:       in.Joined,
+		StorePage:    orNull(in.StorePage),
 	}, nil
 }

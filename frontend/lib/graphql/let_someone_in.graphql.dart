@@ -9,6 +9,7 @@ import 'package:graphql/client.dart' as graphql;
 class Fragment$LettingIn {
   Fragment$LettingIn({
     required this.usersPage,
+    required this.machinesPage,
     this.turnOnHTTPS,
     required this.started,
     this.joined,
@@ -18,6 +19,7 @@ class Fragment$LettingIn {
 
   factory Fragment$LettingIn.fromJson(Map<String, dynamic> json) {
     final l$usersPage = json['usersPage'];
+    final l$machinesPage = json['machinesPage'];
     final l$turnOnHTTPS = json['turnOnHTTPS'];
     final l$started = json['started'];
     final l$joined = json['joined'];
@@ -25,6 +27,7 @@ class Fragment$LettingIn {
     final l$$__typename = json['__typename'];
     return Fragment$LettingIn(
       usersPage: (l$usersPage as String),
+      machinesPage: (l$machinesPage as String),
       turnOnHTTPS: l$turnOnHTTPS == null
           ? null
           : Fragment$LettingIn$turnOnHTTPS.fromJson(
@@ -43,6 +46,8 @@ class Fragment$LettingIn {
 
   final String usersPage;
 
+  final String machinesPage;
+
   final Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS;
 
   final bool started;
@@ -57,6 +62,8 @@ class Fragment$LettingIn {
     final _resultData = <String, dynamic>{};
     final l$usersPage = usersPage;
     _resultData['usersPage'] = l$usersPage;
+    final l$machinesPage = machinesPage;
+    _resultData['machinesPage'] = l$machinesPage;
     final l$turnOnHTTPS = turnOnHTTPS;
     _resultData['turnOnHTTPS'] = l$turnOnHTTPS?.toJson();
     final l$started = started;
@@ -73,6 +80,7 @@ class Fragment$LettingIn {
   @override
   int get hashCode {
     final l$usersPage = usersPage;
+    final l$machinesPage = machinesPage;
     final l$turnOnHTTPS = turnOnHTTPS;
     final l$started = started;
     final l$joined = joined;
@@ -80,6 +88,7 @@ class Fragment$LettingIn {
     final l$$__typename = $__typename;
     return Object.hashAll([
       l$usersPage,
+      l$machinesPage,
       l$turnOnHTTPS,
       l$started,
       l$joined,
@@ -99,6 +108,11 @@ class Fragment$LettingIn {
     final l$usersPage = usersPage;
     final lOther$usersPage = other.usersPage;
     if (l$usersPage != lOther$usersPage) {
+      return false;
+    }
+    final l$machinesPage = machinesPage;
+    final lOther$machinesPage = other.machinesPage;
+    if (l$machinesPage != lOther$machinesPage) {
       return false;
     }
     final l$turnOnHTTPS = turnOnHTTPS;
@@ -146,6 +160,7 @@ abstract class CopyWith$Fragment$LettingIn<TRes> {
 
   TRes call({
     String? usersPage,
+    String? machinesPage,
     Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS,
     bool? started,
     Fragment$LettingIn$joined? joined,
@@ -168,6 +183,7 @@ class _CopyWithImpl$Fragment$LettingIn<TRes>
 
   TRes call({
     Object? usersPage = _undefined,
+    Object? machinesPage = _undefined,
     Object? turnOnHTTPS = _undefined,
     Object? started = _undefined,
     Object? joined = _undefined,
@@ -178,6 +194,9 @@ class _CopyWithImpl$Fragment$LettingIn<TRes>
       usersPage: usersPage == _undefined || usersPage == null
           ? _instance.usersPage
           : (usersPage as String),
+      machinesPage: machinesPage == _undefined || machinesPage == null
+          ? _instance.machinesPage
+          : (machinesPage as String),
       turnOnHTTPS: turnOnHTTPS == _undefined
           ? _instance.turnOnHTTPS
           : (turnOnHTTPS as Fragment$LettingIn$turnOnHTTPS?),
@@ -225,6 +244,7 @@ class _CopyWithStubImpl$Fragment$LettingIn<TRes>
 
   call({
     String? usersPage,
+    String? machinesPage,
     Fragment$LettingIn$turnOnHTTPS? turnOnHTTPS,
     bool? started,
     Fragment$LettingIn$joined? joined,
@@ -249,6 +269,13 @@ const fragmentDefinitionLettingIn = FragmentDefinitionNode(
     selections: [
       FieldNode(
         name: NameNode(value: 'usersPage'),
+        alias: null,
+        arguments: [],
+        directives: [],
+        selectionSet: null,
+      ),
+      FieldNode(
+        name: NameNode(value: 'machinesPage'),
         alias: null,
         arguments: [],
         directives: [],

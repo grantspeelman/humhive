@@ -5,6 +5,7 @@
 # build.yaml).
 fragment LettingIn on LetSomeoneIn {
   usersPage
+  machinesPage
   turnOnHTTPS {
     link
     oneClick

@@ -51,11 +51,12 @@ type ComplexityRoot struct {
 	}
 
 	LetSomeoneIn struct {
-		Joined      func(childComplexity int) int
-		Started     func(childComplexity int) int
-		StorePage   func(childComplexity int) int
-		TurnOnHTTPS func(childComplexity int) int
-		UsersPage   func(childComplexity int) int
+		Joined       func(childComplexity int) int
+		MachinesPage func(childComplexity int) int
+		Started      func(childComplexity int) int
+		StorePage    func(childComplexity int) int
+		TurnOnHTTPS  func(childComplexity int) int
+		UsersPage    func(childComplexity int) int
 	}
 
 	Me struct {
@@ -187,6 +188,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LetSomeoneIn.Joined(childComplexity), true
+	case "LetSomeoneIn.machinesPage":
+		if e.ComplexityRoot.LetSomeoneIn.MachinesPage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.MachinesPage(childComplexity), true
 	case "LetSomeoneIn.started":
 		if e.ComplexityRoot.LetSomeoneIn.Started == nil {
 			break
@@ -615,8 +622,8 @@ type Tailnet {
   """
   Where to turn on HTTPS certificates in the tailnet, while they're off: the
   store waits for them before it serves there, so until then apps have no
-  link. Null when they're on, or while the store can't tell (it isn't on the
-  tailnet yet).
+  link. Only the admin is told. Null when they're on, while the store can't
+  tell (it isn't on the tailnet yet), or for anyone but the admin.
   """
   turnOnHTTPS: TurnOnHTTPS
 }
@@ -648,6 +655,11 @@ type LetSomeoneIn {
   them if someone else joined: https://login.tailscale.com/admin/users.
   """
   usersPage: String!
+  """
+  Tailscale's Machines page, where the admin removes a device that joined:
+  https://login.tailscale.com/admin/machines.
+  """
+  machinesPage: String!
   """
   Where to turn on HTTPS certificates in the tailnet, while they're off (as
   tailnet's turnOnHTTPS). Null when they're on, or while the store can't
@@ -714,6 +726,8 @@ func (ec *executionContext) childFields_LetSomeoneIn(ctx context.Context, field 
 	switch field.Name {
 	case "usersPage":
 		return ec.fieldContext_LetSomeoneIn_usersPage(ctx, field)
+	case "machinesPage":
+		return ec.fieldContext_LetSomeoneIn_machinesPage(ctx, field)
 	case "turnOnHTTPS":
 		return ec.fieldContext_LetSomeoneIn_turnOnHTTPS(ctx, field)
 	case "started":
@@ -1231,6 +1245,29 @@ func (ec *executionContext) _LetSomeoneIn_usersPage(ctx context.Context, field g
 	)
 }
 func (ec *executionContext) fieldContext_LetSomeoneIn_usersPage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
+}
+
+func (ec *executionContext) _LetSomeoneIn_machinesPage(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_machinesPage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MachinesPage, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_machinesPage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
 }
 
@@ -3138,6 +3175,11 @@ func (ec *executionContext) _LetSomeoneIn(ctx context.Context, sel ast.Selection
 			out.Values[i] = graphql.MarshalString("LetSomeoneIn")
 		case "usersPage":
 			out.Values[i] = ec._LetSomeoneIn_usersPage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "machinesPage":
+			out.Values[i] = ec._LetSomeoneIn_machinesPage(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

@@ -70,7 +70,37 @@ Feature: Let someone in
     And I am signed in as "Gman"
     And I have started letting someone in
     When "Sam"'s phone joins the tailnet
-    Then I'm told "Sam" has joined, named by their login "sam@example.com"
+    Then I'm told "sam@example.com" has joined
+
+  @assumed @s8
+  Scenario: While I wait, I can have them scan the store page's code
+    Given I am signed in as "Gman"
+    And I have started letting someone in
+    And nobody has joined yet
+    When I look at the store page
+    Then I'm shown a QR code for the store page
+
+  @assumed @s8
+  Scenario: A restart stops the wait, and I can start over
+    Given I am signed in as "Gman"
+    And I have started letting someone in
+    And the store has restarted
+    When I look at the store page
+    Then I'm told the store is no longer waiting for them
+    And I can start letting someone in again
+
+  @assumed @s8
+  Scenario: I can't let someone in before the store is on my tailnet
+    Given the store hasn't joined my tailnet yet
+    When I try to start letting someone in
+    Then I'm told "Humhive isn't on your tailnet yet; log in to Tailscale first"
+
+  @assumed @s8
+  Scenario: I'm told when the store can't check with Tailscale
+    Given Tailscale can't say which devices are on the tailnet
+    And I am signed in as "Gman"
+    When I try to start letting someone in
+    Then I'm told "Humhive couldn't check with Tailscale. Try again in a moment."
 
   @assumed @s8
   Scenario: If someone I didn't expect joins, I'm shown how to remove them

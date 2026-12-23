@@ -758,9 +758,11 @@ void main() {
         'again until it is on', (tester) async {
       await showPage(tester);
       source.calls.single.complete(
-        store([
-          app('todo', 'Todo').copyWith(link: null),
-        ], on: tailnet(domain: null, httpsLink: httpsLink)),
+        store(
+          [app('todo', 'Todo').copyWith(link: null)],
+          on: tailnet(domain: null, httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
       );
       await tester.pump();
 
@@ -789,6 +791,7 @@ void main() {
         store(
           [],
           on: tailnet(domain: null, httpsLink: dnsPage, oneClick: false),
+          me: signedIn('Gman', admin: true),
         ),
       );
       await tester.pump();
@@ -804,6 +807,84 @@ void main() {
         tester.getSemantics(turnOn()).getSemanticsData().linkUrl,
         Uri.parse(dnsPage),
       );
+    });
+
+    testWidgets('shows the banner only to the admin', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store([], on: tailnet(domain: null, httpsLink: httpsLink)),
+      );
+      await tester.pump();
+
+      expect(turnOn(), findsNothing);
+    });
+
+    testWidgets('keeps asking while HTTPS is off, even with a name', (
+      tester,
+    ) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump(joinPollInterval);
+
+      expect(source.calls, hasLength(2));
+    });
+
+    testWidgets('drops the banner when a later ask fails', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(domain: null, httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+      expect(turnOn(), findsOneWidget);
+
+      await tester.pump(joinPollInterval);
+      source.calls.last.completeError(Exception('store stopped'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(turnOn(), findsNothing);
+      expect(
+        find.text("Couldn't load the apps. Is Humhive running?"),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('scrolls with the apps on a small screen with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [app('todo', 'Todo').copyWith(link: null), app('budget', 'Budget')],
+          on: tailnet(domain: null, httpsLink: dnsPage, oneClick: false),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+      expect(turnOn(), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Let someone in'), 100);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Budget'), 100);
+      expect(tester.takeException(), isNull);
     });
   });
 }

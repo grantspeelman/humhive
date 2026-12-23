@@ -377,3 +377,23 @@ func TestTailnetHTTPSOff(t *testing.T) {
 	_, _, err = tailnet.HTTPSOff(t.Context())
 	assert.EqualError(t, err, "not running")
 }
+
+// Until the store's node is on the tailnet, it can't tell the devices on
+// it, nor whether HTTPS is off; with HTTPS off it's on the tailnet, with no
+// name there.
+func TestTailnetNeedsTheStoreOnIt(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+
+	_, err := tailnet.Devices(t.Context())
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "Devices() before joining")
+	_, _, err = tailnet.HTTPSOff(t.Context())
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "HTTPSOff() before joining")
+
+	tailnet.TurnHTTPSOff("")
+
+	_, err = tailnet.Devices(t.Context())
+	assert.NoError(t, err, "Devices() while HTTPS is off")
+	off, _, err := tailnet.HTTPSOff(t.Context())
+	require.NoError(t, err)
+	assert.True(t, off)
+}

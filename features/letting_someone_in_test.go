@@ -1,6 +1,7 @@
 package features
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,10 @@ import (
 // approves them, and removes them.
 const usersPage = "https://login.tailscale.com/admin/users"
 
+// machinesPage is Tailscale's Machines page, where the admin removes a
+// device.
+const machinesPage = "https://login.tailscale.com/admin/machines"
+
 // dnsPage is the admin console's DNS page, where HTTPS certificates are
 // turned on when Tailscale gives no link for it.
 const dnsPage = "https://login.tailscale.com/admin/dns"
@@ -23,8 +28,9 @@ const httpsLink = "https://login.tailscale.com/f/serve?node=nHumhive"
 
 // letSomeoneIn is how letting someone in is going, as the API gives it.
 type letSomeoneIn struct {
-	UsersPage   string `json:"usersPage"`
-	TurnOnHTTPS *struct {
+	UsersPage    string `json:"usersPage"`
+	MachinesPage string `json:"machinesPage"`
+	TurnOnHTTPS  *struct {
 		Link     string `json:"link"`
 		OneClick bool   `json:"oneClick"`
 	} `json:"turnOnHTTPS"`
@@ -40,7 +46,7 @@ type letSomeoneIn struct {
 }
 
 // letSomeoneInFields are the fields of LetSomeoneIn the steps ask for.
-const letSomeoneInFields = "{ usersPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }"
+const letSomeoneInFields = "{ usersPage machinesPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }"
 
 func (s *store) lettingSomeoneInSteps(sc *godog.ScenarioContext) {
 	sc.When(`^I start letting someone in$`, s.startLettingSomeoneIn)
@@ -70,7 +76,18 @@ func (s *store) lettingSomeoneInSteps(sc *godog.ScenarioContext) {
 	sc.Then(`^I'm taken to Tailscale's page for inviting people$`, s.takenToUsersPage)
 	sc.Then(`^I'm shown a QR code for the store page$`, s.shownStorePage)
 	sc.Then(`^I'm told "([^"]*)" has joined$`, s.toldJoined)
-	sc.Then(`^I'm told "([^"]*)" has joined, named by their login "([^"]*)"$`, s.toldJoinedAs)
+	sc.Then(`^I'm told the store is no longer waiting for them$`, s.toldNotWaiting)
+	sc.Then(`^I can start letting someone in again$`, func() error {
+		if err := s.startLettingSomeoneIn(); err != nil {
+			return err
+		}
+		return s.toldWaiting()
+	})
+	sc.Given(`^the store has restarted$`, s.start)
+	sc.Given(`^Tailscale can't say which devices are on the tailnet$`, func() {
+		s.tailnet.DevicesErr = errors.New("Tailscale isn't answering")
+	})
+	sc.Then(`^the store asks me to turn on HTTPS$`, s.asksToTurnOnHTTPS)
 	sc.Then(`^I'm told the store is waiting for them to join$`, s.toldWaiting)
 	sc.Then(`^I'm given Tailscale's link to remove "([^"]*)"$`, s.givenLinkToRemove)
 	sc.Then(`^I'm told to approve them on Tailscale's Users page$`, s.toldToApprove)
@@ -125,34 +142,34 @@ func (s *store) joined() (letSomeoneIn, error) {
 	return s.letIn, nil
 }
 
+// shownStorePage looks at the store page and checks it shows the store
+// page's address, for its QR code, whether or not someone has joined.
 func (s *store) shownStorePage() error {
-	in, err := s.joined()
-	if err != nil {
+	if err := s.lookAtLettingSomeoneIn(); err != nil {
 		return err
 	}
 	want := "https://humhive.tail-test.ts.net/"
-	if in.StorePage == nil || *in.StorePage != want {
-		return fmt.Errorf("the QR code is for %v, want the store page %q", in.StorePage, want)
+	if s.letIn.StorePage == nil || *s.letIn.StorePage != want {
+		return fmt.Errorf("the QR code is for %v, want the store page %q", s.letIn.StorePage, want)
 	}
 	return nil
 }
 
-// toldJoined checks the store page names name, shown by their display
-// name, as who joined, on their phone.
-func (s *store) toldJoined(name string) error {
-	return s.toldJoinedAs(name, name)
-}
-
-// toldJoinedAs checks the store page names name's phone as having joined,
-// with name shown as shown.
-func (s *store) toldJoinedAs(name, shown string) error {
+// toldJoined checks the store page names who as having joined on their
+// phone: who is the name shown, a display name or, for someone with none,
+// their login.
+func (s *store) toldJoined(who string) error {
+	name := who
+	if local, _, ok := strings.Cut(who, "@"); ok {
+		name = strings.ToUpper(local[:1]) + local[1:]
+	}
 	in, err := s.joined()
 	if err != nil {
 		return err
 	}
 	owner := in.Joined.Owner
-	if owner.Login != s.person(name).Login || owner.Name != shown || in.Joined.Name != name+"'s phone" {
-		return fmt.Errorf("I'm told %+v joined on %q, want %q, shown as %q, on their phone", owner, in.Joined.Name, name, shown)
+	if owner.Login != s.person(name).Login || owner.Name != who || in.Joined.Name != name+"'s phone" {
+		return fmt.Errorf("I'm told %+v joined on %q, want %q on %s's phone", owner, in.Joined.Name, who, name)
 	}
 	return nil
 }
@@ -169,11 +186,49 @@ func (s *store) toldWaiting() error {
 	return nil
 }
 
+// givenLinkToRemove checks the store page names name as having joined,
+// with Tailscale's Users and Machines pages to remove them or their device.
 func (s *store) givenLinkToRemove(name string) error {
 	if err := s.toldJoined(name); err != nil {
 		return err
 	}
+	if s.letIn.MachinesPage != machinesPage {
+		return fmt.Errorf("I'm given %q to remove a device, want Tailscale's Machines page %q", s.letIn.MachinesPage, machinesPage)
+	}
 	return s.takenToUsersPage()
+}
+
+// toldNotWaiting looks at the store page and checks it's no longer letting
+// anyone in: the store forgot when it restarted.
+func (s *store) toldNotWaiting() error {
+	if err := s.lookAtLettingSomeoneIn(); err != nil {
+		return err
+	}
+	if s.letIn.Started {
+		return fmt.Errorf("the store page says %+v, want it no longer waiting", s.letIn)
+	}
+	return nil
+}
+
+// asksToTurnOnHTTPS checks the store, opened as I last opened it, gives me
+// Tailscale's link to turn on HTTPS.
+func (s *store) asksToTurnOnHTTPS() error {
+	var data struct {
+		Tailnet struct {
+			TurnOnHTTPS *struct {
+				Link     string `json:"link"`
+				OneClick bool   `json:"oneClick"`
+			} `json:"turnOnHTTPS"`
+		} `json:"tailnet"`
+	}
+	if err := s.graphql(strings.NewReader(`{"query":"{ tailnet { turnOnHTTPS { link oneClick } } }"}`), "application/json", &data); err != nil {
+		return err
+	}
+	got := data.Tailnet.TurnOnHTTPS
+	if got == nil || got.Link != httpsLink || !got.OneClick {
+		return fmt.Errorf("the store asks me to turn on HTTPS at %+v, want %q", got, httpsLink)
+	}
+	return nil
 }
 
 func (s *store) toldToApprove() error {

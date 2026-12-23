@@ -149,6 +149,9 @@ func TestTailnetSaysWhereToTurnOnHTTPS(t *testing.T) {
 	assert.Equal(t, `{"tailnet":{"turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true}}}`, ask(), "with a link")
 	tailnet.TurnHTTPSOff("")
 	assert.Equal(t, `{"tailnet":{"turnOnHTTPS":{"link":"https://login.tailscale.com/admin/dns","oneClick":false}}}`, ask(), "with no link")
+	// Only the admin is told.
+	resp := doAs(t, h, query(`{ tailnet { turnOnHTTPS { link } } }`), sam)
+	assert.Equal(t, `{"tailnet":{"turnOnHTTPS":null}}`, string(resp.Data), "for Sam: errors %+v", resp.Errors)
 }
 
 func TestDeployWithoutATitleIsAnErrorAskingForOne(t *testing.T) {
@@ -392,7 +395,7 @@ func TestLettingSomeoneIn(t *testing.T) {
 	service, _ := storetest.NewService(t, time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC), tailnet)
 	require.NoError(t, service.Joined(t.Context(), gman.Person))
 	h := NewHandler(service)
-	fields := `{ usersPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }`
+	fields := `{ usersPage machinesPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }`
 	ask := func(q string) string {
 		t.Helper()
 		resp := doAs(t, h, query(q), gman)
@@ -400,14 +403,14 @@ func TestLettingSomeoneIn(t *testing.T) {
 		return string(resp.Data)
 	}
 
-	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","turnOnHTTPS":null,"started":false,"joined":null,"storePage":"https://humhive.tail-test.ts.net/"}}`,
+	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":null,"started":false,"joined":null,"storePage":"https://humhive.tail-test.ts.net/"}}`,
 		ask(`{ letSomeoneIn `+fields+` }`), "before starting")
 	tailnet.TurnHTTPSOff("https://login.tailscale.com/f/serve?node=n1")
-	assert.Equal(t, `{"startLettingSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":null,"storePage":"https://humhive.tail-test.ts.net/"}}`,
+	assert.Equal(t, `{"startLettingSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":null,"storePage":"https://humhive.tail-test.ts.net/"}}`,
 		ask(`mutation { startLettingSomeoneIn `+fields+` }`), "once started, with HTTPS off")
 	// A name with markup comes back as it is, as text.
 	tailnet.AddDevice(core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}})
-	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":{"name":"Pixel 10a","owner":{"login":"sam@example.com","name":"\u003cb\u003eSam\u003c/b\u003e"}},"storePage":"https://humhive.tail-test.ts.net/"}}`,
+	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":{"name":"Pixel 10a","owner":{"login":"sam@example.com","name":"\u003cb\u003eSam\u003c/b\u003e"}},"storePage":"https://humhive.tail-test.ts.net/"}}`,
 		ask(`{ letSomeoneIn `+fields+` }`), "once Sam's phone joined")
 }
 

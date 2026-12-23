@@ -7,10 +7,6 @@ import 'package:url_launcher/link.dart';
 import '../graphql/let_someone_in.graphql.dart';
 import 'store_page.dart';
 
-/// Tailscale's Machines page, where the admin removes a device. A fixed
-/// link: nothing about a person or a device goes into it.
-const machinesPage = 'https://login.tailscale.com/admin/machines';
-
 /// Tailscale's User management settings, where "Manually approve new users"
 /// (User Approval) keeps anyone out until the admin approves them.
 const userApprovalPage =
@@ -86,8 +82,8 @@ class _LetSomeoneInPageState extends State<LetSomeoneInPage> {
     super.dispose();
   }
 
-  /// Carries on waiting, if the store is waiting for someone to join;
-  /// otherwise starts.
+  /// Carries on waiting, if the store is waiting for someone to join, or
+  /// for the store page's address to show them; otherwise starts.
   Future<void> _open() async {
     setState(() => _problem = null);
     final Fragment$LettingIn letting;
@@ -98,7 +94,9 @@ class _LetSomeoneInPageState extends State<LetSomeoneInPage> {
       return;
     }
     if (!mounted) return;
-    if (letting.started && letting.joined == null) {
+    // Waiting for someone, or for the code to show them: carry on.
+    if (letting.started &&
+        (letting.joined == null || letting.storePage == null)) {
       setState(() => _letting = letting);
       _go(_Step.waiting);
     } else {
@@ -180,8 +178,9 @@ class _LetSomeoneInPageState extends State<LetSomeoneInPage> {
       body: Align(
         alignment: Alignment.topCenter,
         child: SingleChildScrollView(
-          // A new step opens at its top.
-          key: ValueKey(_step),
+          // A new step opens at its top, and so does the news that someone
+          // joined.
+          key: ValueKey((_step, _letting?.joined != null)),
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
@@ -349,8 +348,8 @@ class _LetSomeoneInPageState extends State<LetSomeoneInPage> {
           _ExternalLink(link: https.link, label: 'Turn on HTTPS', filled: true),
         ] else
           const Text(
-            "The store page has no address yet: Humhive hasn't joined your "
-            'tailnet.',
+            "Getting the store page's address. The code shows here in a "
+            'moment.',
           ),
         if (problem != null) _Problem(problem),
         const Text(
@@ -359,8 +358,8 @@ class _LetSomeoneInPageState extends State<LetSomeoneInPage> {
           "Tailscale's Users page, or a device on the Machines page.",
         ),
         _ExternalLink(link: usersPage, label: "Open Tailscale's Users page"),
-        const _ExternalLink(
-          link: machinesPage,
+        _ExternalLink(
+          link: letting.machinesPage,
           label: "Open Tailscale's Machines page",
         ),
         FilledButton(

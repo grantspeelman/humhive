@@ -462,9 +462,10 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"Paste it as Markdown, not inside a code block of its own, and leave out the note to you that comes before it",
 		"one short line of your own, such as `Here's your tracker:`, then the message pasted whole, line for line",
 		"If the deploy's reply says the app has no link yet", "the store page has the QR code to scan",
-		"every deploy that gives a link, updates included", "no link yet", "log in to Tailscale",
-		"the store page shows the login link; the reply gives its address",
-		"Once the user has logged in, call `list_apps`", "To change or fix an app, update it",
+		"every deploy that gives a link, updates included", "no link yet",
+		"open the store page (the reply gives its address) and follow the link at the top",
+		`"Log in to Tailscale" or "Turn on HTTPS"`,
+		"Once the user has done that, call `list_apps`", "To change or fix an app, update it",
 		"run `humhive install` and then start a new Claude Code session",
 	} {
 		assert.Contains(t, body, want)

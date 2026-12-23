@@ -23,22 +23,54 @@ void main() {
   /// The links url_launcher was asked to open.
   List<String> launched() => [for (final (url, _) in launcher.launches) url];
 
-  /// Shows the store page, with no apps, to Gman, the admin if [admin].
-  Future<void> showStorePage(WidgetTester tester, {required bool admin}) async {
+  /// Shows the store page, with no apps, to Gman, the admin if [admin],
+  /// signed in as [login] (gman@example.com by default).
+  Future<void> showStorePage(
+    WidgetTester tester, {
+    required bool admin,
+    String? login,
+  }) async {
     await tester.pumpWidget(StoreApp(apps: source));
-    source.calls.single.complete(store([], me: signedIn('Gman', admin: admin)));
+    source.calls.single.complete(
+      store(
+        [],
+        me: signedIn('Gman', login: login, admin: admin),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the walkthrough from the store page, as the admin, signed in as
+  /// [login], and answers its first ask with [answer].
+  Future<void> openAnswering(
+    WidgetTester tester,
+    Fragment$LettingIn answer, {
+    String? login,
+  }) async {
+    await showStorePage(tester, admin: true, login: login);
+    await tester.tap(find.text('Let someone in'));
+    await tester.pump();
+    source.asks.single.complete(answer);
+    await tester.pump();
+  }
+
+  /// Taps "Start over", and answers the start with [letting] (by default,
+  /// waiting with HTTPS on).
+  Future<void> startOver(
+    WidgetTester tester, {
+    Fragment$LettingIn? letting,
+  }) async {
+    await tester.ensureVisible(find.text('Start over'));
+    await tester.tap(find.text('Start over'));
+    await tester.pump();
+    source.starts.last.complete(letting ?? lettingIn());
     await tester.pumpAndSettle();
   }
 
   /// Opens the walkthrough from the store page, as the admin, and answers
   /// its first ask with a store that hasn't started, so it starts.
-  Future<void> openToStart(WidgetTester tester) async {
-    await showStorePage(tester, admin: true);
-    await tester.tap(find.text('Let someone in'));
-    await tester.pump();
-    source.asks.single.complete(lettingIn(started: false));
-    await tester.pump();
-  }
+  Future<void> openToStart(WidgetTester tester, {String? login}) =>
+      openAnswering(tester, lettingIn(started: false), login: login);
 
   /// Opens the walkthrough from the store page, as the admin, answers its
   /// first ask with a store that hasn't started, and its start with
@@ -46,8 +78,9 @@ void main() {
   Future<void> openWalkthrough(
     WidgetTester tester, {
     Fragment$LettingIn? letting,
+    String? login,
   }) async {
-    await openToStart(tester);
+    await openToStart(tester, login: login);
     source.starts.single.complete(letting ?? lettingIn());
     await tester.pumpAndSettle();
   }
@@ -130,12 +163,7 @@ void main() {
   testWidgets('starts afresh when reopened after someone joined', (
     tester,
   ) async {
-    await showStorePage(tester, admin: true);
-    await tester.tap(find.text('Let someone in'));
-    await tester.pump();
-
-    source.asks.single.complete(lettingIn(joined: 'Sam'));
-    await tester.pump();
+    await openAnswering(tester, lettingIn(joined: 'Sam'));
 
     expect(source.starts, hasLength(1));
   });
@@ -344,11 +372,7 @@ void main() {
     source.asks.last.complete(lettingIn(httpsLink: httpsLink));
     await tester.pump();
 
-    await tester.ensureVisible(find.text('Start over'));
-    await tester.tap(find.text('Start over'));
-    await tester.pump();
-    source.starts.last.complete(lettingIn(httpsLink: httpsLink));
-    await tester.pumpAndSettle();
+    await startOver(tester, letting: lettingIn(httpsLink: httpsLink));
 
     expect(find.text('First, turn on HTTPS'), findsOneWidget);
   });
@@ -426,7 +450,7 @@ void main() {
     expect(source.asks, hasLength(4));
   });
 
-  testWidgets('says there is no store page address before the store joins', (
+  testWidgets('says the code is coming while there is no store page address', (
     tester,
   ) async {
     await openWalkthrough(tester);
@@ -437,7 +461,22 @@ void main() {
 
     expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
-    expect(find.textContaining("Humhive hasn't joined"), findsOneWidget);
+    expect(
+      find.text(
+        "Getting the store page's address. The code shows here in a moment.",
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('carries on when reopened while the code has yet to show', (
+    tester,
+  ) async {
+    await openAnswering(tester, lettingIn(joined: 'Sam', storePage: null));
+    await tester.pumpAndSettle();
+
+    expect(source.starts, isEmpty);
+    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
   });
 
   testWidgets('says when Humhive restarted while it waited', (tester) async {
@@ -452,11 +491,59 @@ void main() {
     await tester.pump(joinPollInterval * 3);
     expect(source.asks, hasLength(2), reason: 'it stops asking');
 
-    await tester.tap(find.text('Start over'));
-    await tester.pump();
-    source.starts.last.complete(lettingIn());
-    await tester.pumpAndSettle();
+    await startOver(tester);
     expect(find.text('Invite them'), findsOneWidget);
+
+    // Starting over forgets the restart: it waits again.
+    await goToWaiting(tester);
+    expect(find.text('Waiting for them to join\u2026'), findsOneWidget);
+    expect(find.text('Humhive restarted'), findsNothing);
+  });
+
+  testWidgets('starting over drops the ask it had waiting', (tester) async {
+    await openWalkthrough(tester);
+    await goToWaiting(tester);
+    // Answered, so the next ask waits on its timer.
+    source.asks.last.complete(lettingIn());
+    await tester.pump();
+
+    await startOver(tester);
+    await tester.pump(joinPollInterval * 3);
+
+    expect(source.asks, hasLength(2), reason: 'no ask after starting over');
+  });
+
+  testWidgets('each step, and the news that someone joined, opens at its '
+      'top', (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    double scrolled() => tester
+        .state<ScrollableState>(find.byType(Scrollable).last)
+        .position
+        .pixels;
+    await openWalkthrough(tester);
+
+    await tester.scrollUntilVisible(find.text('Next'), 100);
+    expect(scrolled(), greaterThan(0));
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('What they do'), findsOneWidget);
+    expect(scrolled(), 0);
+
+    await tester.scrollUntilVisible(find.text('Next'), 100);
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+    expect(scrolled(), 0);
+    source.asks.last.complete(lettingIn());
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Start over'), 100);
+    expect(scrolled(), greaterThan(0));
+    await tester.pump(joinPollInterval);
+    source.asks.last.complete(lettingIn(joined: 'Sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(scrolled(), 0);
   });
 
   testWidgets('stops asking once the page is closed', (tester) async {
@@ -605,5 +692,16 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(source.asks, hasLength(3));
+  });
+
+  testWidgets('names no tailnet to pick for an admin with no login', (
+    tester,
+  ) async {
+    await openWalkthrough(tester, login: '');
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('they pick yours.'), findsOneWidget);
   });
 }

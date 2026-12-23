@@ -148,6 +148,9 @@ const httpsLink = 'https://login.tailscale.com/f/serve?node=nHumhive';
 /// when Tailscale gives no one-click page.
 const dnsPage = 'https://login.tailscale.com/admin/dns';
 
+/// Tailscale's Machines page, as the store gives it.
+const machinesPage = 'https://login.tailscale.com/admin/machines';
+
 /// The store page's address, for the QR code once someone has joined.
 const storePageAddress = 'https://humhive.tail-test.ts.net/';
 
@@ -167,6 +170,7 @@ Fragment$LettingIn lettingIn({
   String? storePage = storePageAddress,
 }) => Fragment$LettingIn(
   usersPage: users,
+  machinesPage: machinesPage,
   turnOnHTTPS: httpsLink == null
       ? null
       : Fragment$LettingIn$turnOnHTTPS(link: httpsLink, oneClick: oneClick),

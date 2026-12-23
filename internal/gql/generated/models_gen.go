@@ -15,6 +15,9 @@ type LetSomeoneIn struct {
 	// then "Copy invite link"), approves them once they've joined, and removes
 	// them if someone else joined: https://login.tailscale.com/admin/users.
 	UsersPage string `json:"usersPage"`
+	// Tailscale's Machines page, where the admin removes a device that joined:
+	// https://login.tailscale.com/admin/machines.
+	MachinesPage string `json:"machinesPage"`
 	// Where to turn on HTTPS certificates in the tailnet, while they're off (as
 	// tailnet's turnOnHTTPS). Null when they're on, or while the store can't
 	// tell.
@@ -49,7 +52,7 @@ type Tailnet struct {
 	Domain *string `json:"domain,omitempty"`
 	// Where to turn on HTTPS certificates in the tailnet, while they're off: the
 	// store waits for them before it serves there, so until then apps have no
-	// link. Null when they're on, or while the store can't tell (it isn't on the
-	// tailnet yet).
+	// link. Only the admin is told. Null when they're on, while the store can't
+	// tell (it isn't on the tailnet yet), or for anyone but the admin.
 	TurnOnHTTPS *core.TurnOnHTTPS `json:"turnOnHTTPS,omitempty"`
 }

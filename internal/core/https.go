@@ -31,9 +31,13 @@ func TurnOnHTTPSAt(link string) TurnOnHTTPS {
 }
 
 // TurnOnHTTPS returns where to turn on HTTPS certificates while the tailnet
-// gives out none, or nil when it does, or when the store can't tell (its
-// node isn't on the tailnet).
+// gives out none, for the admin, who turns them on; or nil when it does,
+// when the store can't tell (its node isn't on the tailnet), or for anyone
+// else.
 func (s *Service) TurnOnHTTPS(ctx context.Context) *TurnOnHTTPS {
+	if s.admin(ctx) != nil {
+		return nil
+	}
 	off, link, err := s.tailnet.HTTPSOff(ctx)
 	if err != nil || !off {
 		return nil

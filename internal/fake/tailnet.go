@@ -228,19 +228,32 @@ func (t *Tailnet) AddDevice(d core.Device) {
 	t.devices = append(t.devices, d)
 }
 
+// onTailnet reports whether the store's node is on the tailnet: it has
+// joined, so it has a name there, or it has joined and waits for HTTPS
+// certificates, which are off. It's called with mu held.
+func (t *Tailnet) onTailnet() bool {
+	return t.domain != "" || t.httpsOff
+}
+
 // Devices returns the devices on the tailnet, in the order they joined, or
-// DevicesErr when that's set.
+// DevicesErr when that's set, or core.ErrNotOnTailnet while the store's
+// node isn't on the tailnet.
 func (t *Tailnet) Devices(context.Context) ([]core.Device, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.DevicesErr != nil {
 		return nil, t.DevicesErr
 	}
+	if !t.onTailnet() {
+		return nil, core.ErrNotOnTailnet
+	}
 	return slices.Clone(t.devices), nil
 }
 
 // TurnHTTPSOff makes the tailnet give out no HTTPS certificates, with link
-// as Tailscale's link to turn them on ("" for none).
+// as Tailscale's link to turn them on ("" for none). The store's node is on
+// the tailnet then, even without a name there, as the real one is while it
+// waits for certificates.
 func (t *Tailnet) TurnHTTPSOff(link string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -248,12 +261,16 @@ func (t *Tailnet) TurnHTTPSOff(link string) {
 }
 
 // HTTPSOff reports whether TurnHTTPSOff has turned HTTPS certificates
-// off, with the link it gave; or fails with HTTPSErr when that's set.
+// off, with the link it gave; or fails with HTTPSErr when that's set, or
+// with core.ErrNotOnTailnet while the store's node isn't on the tailnet.
 func (t *Tailnet) HTTPSOff(context.Context) (bool, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.HTTPSErr != nil {
 		return false, "", t.HTTPSErr
+	}
+	if !t.onTailnet() {
+		return false, "", core.ErrNotOnTailnet
 	}
 	return t.httpsOff, t.httpsLink, nil
 }

@@ -253,6 +253,7 @@ void main() {
     Map<String, Object?> letting({String? joined}) => {
       '__typename': 'LetSomeoneIn',
       'usersPage': 'https://login.tailscale.com/admin/users',
+      'machinesPage': 'https://login.tailscale.com/admin/machines',
       'turnOnHTTPS': {
         '__typename': 'TurnOnHTTPS',
         'link': 'https://login.tailscale.com/f/serve?node=n1',
@@ -274,7 +275,7 @@ void main() {
     };
 
     const fields =
-        'fragment LettingIn on LetSomeoneIn { usersPage '
+        'fragment LettingIn on LetSomeoneIn { usersPage machinesPage '
         'turnOnHTTPS { link oneClick __typename } started '
         'joined { name owner { login name __typename } __typename } '
         'storePage __typename }';
@@ -287,6 +288,10 @@ void main() {
       final started = await source.startLettingSomeoneIn();
 
       expect(started.usersPage, 'https://login.tailscale.com/admin/users');
+      expect(
+        started.machinesPage,
+        'https://login.tailscale.com/admin/machines',
+      );
       expect(
         started.turnOnHTTPS?.link,
         'https://login.tailscale.com/f/serve?node=n1',

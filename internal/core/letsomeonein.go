@@ -36,6 +36,9 @@ type LetSomeoneIn struct {
 	// UsersPage is Tailscale's Users page, where the admin invites them,
 	// approves them, and removes them if someone else joined.
 	UsersPage string
+	// MachinesPage is Tailscale's Machines page, where the admin removes a
+	// device that joined.
+	MachinesPage string
 	// TurnOnHTTPS says where to turn on HTTPS certificates in the tailnet,
 	// while they're off; nil when they're on, or the store can't tell.
 	TurnOnHTTPS *TurnOnHTTPS
@@ -133,7 +136,7 @@ func (s *Service) noting(note func() error) (LetSomeoneIn, error) {
 	if err := note(); err != nil {
 		return LetSomeoneIn{}, err
 	}
-	in := LetSomeoneIn{UsersPage: UsersPage, Started: s.letting.before != nil}
+	in := LetSomeoneIn{UsersPage: UsersPage, MachinesPage: MachinesPage, Started: s.letting.before != nil}
 	if joined := s.letting.joined; joined != nil {
 		// A copy, so no one changes the one noted.
 		d := *joined
