@@ -106,6 +106,10 @@ and stops with a message saying so.
 To build humhive, run `rake build`: it builds the Flutter store page and then `bin/humhive` with the
 page built in. A plain `go build` works without Flutter, but its binary has no store page.
 
+`rake quality` runs the quality scenarios in `quality/` ([ADR 0030](docs/adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)):
+it builds humhive, as released and as the end-to-end test build, and checks each quality requirement
+against it, so it needs no Flutter or browser.
+
 `rake e2e` runs the Playwright tests in Chromium and WebKit, and stops early if their browsers aren't installed.
 Install them once with `cd e2e && npm ci && npx playwright install chromium webkit` (on Linux, then
 `npx playwright install-deps chromium webkit` for their system libraries). On a machine without
@@ -123,8 +127,8 @@ pinned in `tools/remark/`, and the task installs it there with `npm ci` when its
 The pre-commit hook formats the staged Go files with `gofmt -w` (and stages the result), then runs
 `go vet` in each Go module with staged files (`lefthook.yml` has an entry per module), so it needs
 mise's Go on PATH.
-It then runs `go test` on the packages with staged Go files (only those; `features/` when a feature
-file is staged), through `rake go:test_staged`, and `flutter test` when files in `frontend/` other
+It then runs `go test` on the packages with staged Go files (only those; `features/` or `quality/`
+when a feature file there is staged), through `rake go:test_staged`, and `flutter test` when files in `frontend/` other
 than Markdown are staged (not on Linux arm64), so it needs mise's Ruby and Flutter on PATH too.
 It tests the working tree, so changes you haven't staged in other files count; to test exactly
 what you commit, stash them first (`git stash -k`).

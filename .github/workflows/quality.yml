@@ -1,0 +1,57 @@
+# Runs the quality suite (quality/, ADR 0030) with `rake quality`: godog
+# scenarios that build humhive, as released and as the end-to-end test
+# build (-tags e2e), and check its quality requirements against it. Every
+# scenario runs here, @security and @privacy ones included, so they're all
+# in the per-PR gate; a noisy measure, such as a timing, may later run apart
+# from it. Called by ci.yml, which runs it only when the store, the suite or
+# the toolchain change (the path list is there).
+name: quality
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    # Two builds of humhive, then the scenarios, which start it many times.
+    timeout-minutes: 15
+    env:
+      # Trusts the repository's mise.toml, which mise otherwise won't read.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The scenarios build humhive with Go, and rake quality runs them;
+      # both at mise.toml's versions, checked against mise.lock.
+      - name: Install Go and Ruby with mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.2
+          # The linux-x64 mise binary (mise-v2026.12.2-linux-x64 in the release).
+          sha256: dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5
+          install_args: go ruby
+          cache: false
+
+      # As in go.yml: a warm cache makes the tsnet build take seconds. Its
+      # own key (go-quality-), so this job never saves the cache go.yml
+      # restores.
+      - name: Cache Go builds and modules
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-quality-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          restore-keys: |
+            go-quality-${{ runner.os }}-
+
+      # Runs as the runner's own user, not root: humhive install refuses
+      # root, and the scenario that checks that runs it as root in a user
+      # namespace of its own.
+      - name: Quality scenarios
+        run: rake quality

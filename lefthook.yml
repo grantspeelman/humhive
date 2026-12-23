@@ -58,8 +58,8 @@ pre-commit:
 
     # Runs go test on the root module's packages that have staged Go files
     # (only those, not the packages that import them, and without -tags
-    # e2e), and on features/ (the godog scenarios) when a feature file there
-    # is staged. Mapping the staged files to packages is in
+    # e2e), and on features/ (the godog scenarios) or quality/ (the quality
+    # scenarios) when a feature file there is staged. Mapping the staged files to packages is in
     # `rake go:test_staged` (rakelib/lib/humhive/go_test_staged.rb), which
     # asks git for them, deleted and renamed files included. After go vet,
     # so it only runs on code that vets. It tests the working tree, so
@@ -72,6 +72,8 @@ pre-commit:
         - "**/*.go"
         - "features/*.feature"
         - "features/**/*.feature"
+        - "quality/*.feature"
+        - "quality/**/*.feature"
       run: rake go:test_staged
 
     # Runs the store page's Flutter tests when a file in frontend/ is staged,

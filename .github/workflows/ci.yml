@@ -1,14 +1,14 @@
 # The one workflow that runs on pushes to main, on pull requests and in a merge
 # queue. It calls the other workflows (sbx-ci.yml, tooling.yml, go.yml,
-# flutter.yml, e2e.yml, secret-scan.yml, conventions.yml, duplication.yml,
+# flutter.yml, e2e.yml, quality.yml, secret-scan.yml, conventions.yml, duplication.yml,
 # docs.yml), which only run when called from here, and ends with the `ci` job,
 # which passes only if every other job did.
 # Make `ci` the ruleset's one required status check.
 #
 # It has no path filters, so `ci` always reports: a path-filtered workflow that
 # is skipped leaves a required check pending forever. The `changes` job works
-# out which paths changed instead, and the sbx, tooling, go, flutter and e2e
-# jobs are skipped when theirs didn't.
+# out which paths changed instead, and the sbx, tooling, go, flutter, e2e and
+# quality jobs are skipped when theirs didn't.
 name: ci
 
 on:
@@ -35,6 +35,7 @@ jobs:
       go: ${{ steps.filter.outputs.go }}
       flutter: ${{ steps.filter.outputs.flutter }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      quality: ${{ steps.filter.outputs.quality }}
     steps:
       # On a push or in a merge queue paths-filter diffs two commits with git
       # (the push's `before` and the pushed commit; the queue's base_sha and
@@ -160,6 +161,27 @@ jobs:
               - "mise.lock"
               - ".github/workflows/ci.yml"
               - ".github/workflows/e2e.yml"
+            # Everything the quality scenarios build and run: the store (the
+            # root Go module), the scenarios, the files they read from
+            # testdata/, the Rake task that runs them and the toolchain pins.
+            quality:
+              - "**/*.go"
+              - "**/*.feature"
+              - "go.mod"
+              - "go.sum"
+              - "schema.graphql"
+              - "internal/**"
+              - "quality/**"
+              - "testdata/**"
+              - "Rakefile"
+              - "rakelib/quality.rake"
+              - "rakelib/lib/humhive/quality.rb"
+              - "rakelib/lib/humhive/streaming.rb"
+              - "rakelib/lib/humhive/error.rb"
+              - "mise.toml"
+              - "mise.lock"
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/quality.yml"
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml
@@ -198,23 +220,29 @@ jobs:
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
 
+  quality:
+    needs: changes
+    if: needs.changes.outputs.quality == 'true'
+    uses: ./.github/workflows/quality.yml
+
   ci:
     name: ci
     if: always()
     # Every CI job that must pass before merge is listed here. A new job must be
     # added to this list when it is introduced, or it does not gate merging.
-    needs: [changes, secret-scan, conventions, duplication, docs, sbx, tooling, go, flutter, e2e]
+    needs: [changes, secret-scan, conventions, duplication, docs, sbx, tooling, go, flutter, e2e, quality]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       NEEDS: ${{ toJSON(needs) }}
     steps:
       # The rule: every needed job must have succeeded, except that sbx,
-      # tooling, go, flutter and e2e may also be skipped (their paths didn't
-      # change). changes, secret-scan, conventions, duplication and docs
-      # always run, so they must succeed; a failed, cancelled or missing
-      # result anywhere fails the gate. If changes fails, sbx, tooling, go,
-      # flutter and e2e are skipped, but the gate still fails on changes.
+      # tooling, go, flutter, e2e and quality may also be skipped (their
+      # paths didn't change). changes, secret-scan, conventions, duplication
+      # and docs always run, so they must succeed; a failed, cancelled or
+      # missing result anywhere fails the gate. If changes fails, sbx,
+      # tooling, go, flutter, e2e and quality are skipped, but the gate still
+      # fails on changes.
       - name: Require every needed job to have succeeded
         run: |
           {
@@ -225,7 +253,7 @@ jobs:
             jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if ! jq -e '
-            ["sbx", "tooling", "go", "flutter", "e2e"] as $may_skip
+            ["sbx", "tooling", "go", "flutter", "e2e", "quality"] as $may_skip
             | length > 0
               and .changes.result == "success"
               and .["secret-scan"].result == "success"

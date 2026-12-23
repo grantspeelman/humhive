@@ -58,12 +58,6 @@ Feature: Apps get their own address
     Then I'm sent on to "Todo list" at its own address
 
   @s5
-  Scenario: An app's address can't be used to manage the store
-    Given I have added an app titled "Todo list"
-    When I try to manage the store from "Todo list"'s own address
-    Then the store isn't found there
-
-  @s5
   Scenario: A removed app's address is never given to a later app
     Given I have added an app titled "Todo list"
     And I have removed the app with the slug "todo-list"

@@ -22,7 +22,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 
 ## What you check
 
-- **Captured.** List the quality requirements the change adds or alters, from the request, the plan slice and the diff: the served app's headers and the CSP, outbound calls, timings, what goes into the binary and how it is built (`internal/web/`, `internal/storepage/`, `internal/tailnet/`, `cmd/`, `frontend/web/`). Once `quality/` exists, a requirement without a scenario there is blocking (a rule in `AGENTS.md`), and so is a scenario the change has made wrong. Until then (the quality suite item in `ROADMAP.md`), report a missing scenario as Minor, naming that item and the scenario it will need; it is blocking only when nothing (no ADR, test or doc) states the requirement.
+- **Captured.** List the quality requirements the change adds or alters, from the request, the plan slice and the diff: the served app's headers and the CSP, outbound calls, timings, what goes into the binary and how it is built (`internal/web/`, `internal/storepage/`, `internal/tailnet/`, `cmd/`, `frontend/web/`). A requirement without a scenario there is blocking (a rule in `AGENTS.md`), and so is a scenario the change has made wrong. The one exception, until the suite can drive a browser (its item in `ROADMAP.md`): a requirement only a browser can check may stay in the Playwright tests (`e2e/`) alone; report it as Minor, naming the scenario it will need.
 - **A quality attribute scenario.** `Given` is the environment, `When` is the stimulus, `Then` is the response with its measure, named only there (a header, the CSP, a timing). A requirement that can't be stated as pass or fail isn't one yet.
 - **Tagged** with its ISO 25010 quality (`@security`, `@privacy`, `@performance`, `@reliability`, and so on), one quality per scenario, plus the Cucumber style's `@pending`, `@sN` and `@assumed` where they apply.
 - **The right suite.** A rule a user or the API can see, such as who may do what, is a business scenario in `features/`; a property of how the store is built or served is a `quality/` scenario; nothing is written in both. Report a quality property put in `features/`; a business behaviour put in `quality/` is `feature-reviewer`'s to report.
@@ -32,7 +32,7 @@ The primary agent gives you the user's request word for word (and the plan slice
 - **The ADRs on quality requirements and the quality suite.** Find them yourself in the list in `docs/adr/README.md` (titles and statuses) and hold the change to them; where one is "Superseded by" or "will supersede" another, follow it to the current decision, read both (the newer one may keep parts of the older) and judge the change against the current one.
 - An ADR that rests on a quality links to the scenario that holds its bar, and nothing restates the measure in a separate quality requirements document.
 
-Checks that may help: `go test ./quality/` once the suite exists, `go test ./cmd/humhive/`.
+Checks that may help: `rake quality` (or `go test -count=1 ./quality/`), `go test ./cmd/humhive/`.
 
 ## Your report
 
@@ -54,5 +54,5 @@ VERDICT: PASS | CHANGES
 - `VERDICT: CHANGES` only when there is at least one blocking finding; otherwise `VERDICT: PASS`.
 - Earlier findings lists your blocking findings from the last round; in round 1 it is `None.`.
 - Each finding names a file and line, and says what to change, not only what's wrong. For example: `- internal/web/web.go:42 — the frame's CSP allows data: scripts — drop data: from script-src`.
-- Blocking is what must change before the work is done: a quality requirement with no scenario once `quality/` exists, or stated nowhere before it does; a scenario that no longer matches what the store does, has no measure in its `Then` step, carries no ISO 25010 tag or sits in the wrong suite; steps that reach the store's state other than through the GraphQL API, add a way into the store, or aren't defined; or a test hook outside a build tag. Everything else is minor.
+- Blocking is what must change before the work is done: a quality requirement with no scenario in `quality/` (but for a browser-only one, as above); a scenario that no longer matches what the store does, has no measure in its `Then` step, carries no ISO 25010 tag or sits in the wrong suite; steps that reach the store's state other than through the GraphQL API, add a way into the store, or aren't defined; or a test hook outside a build tag. Everything else is minor.
 - If nothing in the change is in your area and you have no earlier findings, send only the heading, `VERDICT: PASS` and the one line "No quality requirement changes here."; this is the one exception to the shape.
