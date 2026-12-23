@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,14 @@ func newHandler(t *testing.T) (http.Handler, *core.Service) {
 	t.Helper()
 	service, _ := newStore(t)
 	return Loopback(storeHandler(service, testPage)), service
+}
+
+// newAppHandler returns the handler of the app on port 8400, the first
+// app deployed, with the laptop's caller, and its store.
+func newAppHandler(t *testing.T) (http.Handler, *core.Service) {
+	t.Helper()
+	service, _ := newStore(t)
+	return Loopback(NewAppHandler(service, 8400)), service
 }
 
 // deploy adds an app from doc, as the MCP server does on the laptop.
@@ -289,7 +298,7 @@ func TestStoreFailureIs500(t *testing.T) {
 	app := Loopback(NewAppHandler(service, 8400))
 	h := Loopback(NewHandler(service))
 	store.Close()
-	for _, path := range appPaths {
+	for _, path := range append(slices.Clone(appPaths), "/__inline/"+strings.Repeat("0", 64)+".js") {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "localhost"
 
@@ -392,12 +401,17 @@ var (
 	kim = core.Caller{Person: core.Person{Login: "kim@example.com", Name: "Kim"}}
 )
 
+// samsScript is the file of the inline script in samsTodo's page, on the
+// app's port.
+var samsScript = "/__inline/" + hexSHA("go()") + ".js"
+
 // samsTodo returns a store with an app titled Todo, on port 8400, that Sam
-// deployed from the tailnet: Just me, as every new app is.
+// deployed from the tailnet: Just me, as every new app is. Its page has an
+// inline script, served as samsScript.
 func samsTodo(t *testing.T) *core.Service {
 	t.Helper()
 	service, _ := newStore(t)
-	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title>"))
+	_, err := service.Deploy(core.WithCaller(t.Context(), sam), []byte("<title>Todo</title><script>go()</script>"))
 	require.NoError(t, err)
 	return service
 }
@@ -430,18 +444,25 @@ func TestLoopbackCallersAreOnTheLaptop(t *testing.T) {
 
 // An app that isn't shared with the caller is a plain 403 that says so, and
 // names no one, on its port and at its old link; shared with the family, it
-// opens.
+// opens. The inline scripts moved out of its page are its own code, so
+// they get the same 403 as the page, even at a name that isn't one of
+// them, and on the app's port the 403 carries the app headers' checklist
+// with the locked CSP, like every response there.
 func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 	service := samsTodo(t)
 	app, h := as(kim, NewAppHandler(service, 8400)), as(kim, storeHandler(service, testPage))
+	port := "https://" + domain + ":8400"
 	routes := []struct {
 		h       http.Handler
 		address string
 	}{
-		{app, "https://" + domain + ":8400/"},
-		{app, "https://" + domain + ":8400/manifest.webmanifest"},
-		{app, "https://" + domain + ":8400/icon-192.png"},
-		{app, "https://" + domain + ":8400/icon-512.png"},
+		{app, port + "/"},
+		{app, port + samsScript},
+		{app, port + "/manifest.webmanifest"},
+		{app, port + "/icon-192.png"},
+		{app, port + "/icon-512.png"},
+		{app, port + "/__inline/" + hexSHA("other()") + ".js"},
+		{app, port + "/__inline/not-a-script"},
 		{h, "https://" + domain + "/apps/todo/"},
 	}
 
@@ -458,11 +479,14 @@ func TestAnAppNotSharedWithTheCallerIsForbidden(t *testing.T) {
 		} {
 			assert.Equal(t, v, w.Header().Get(k), "GET %s as Kim: %s", route.address, k)
 		}
+		if strings.HasPrefix(route.address, port) {
+			checkAppHeaders(t, "GET "+route.address+" as Kim", w, lockedCSP)
+		}
 	}
 
 	_, err := service.Share(core.WithCaller(t.Context(), sam), "todo", core.Family)
 	require.NoError(t, err)
-	for _, route := range routes[:4] {
+	for _, route := range routes[:5] {
 		w := serve(route.h, httptest.NewRequest(http.MethodGet, route.address, nil))
 		assert.Equal(t, http.StatusOK, w.Code, "GET %s as Kim once shared: %q", route.address, w.Body)
 	}
@@ -477,11 +501,12 @@ func TestACallerTheStoreCantTellCantOpenAFamilyApp(t *testing.T) {
 	require.NoError(t, err)
 	h := as(core.Caller{}, NewAppHandler(service, 8400))
 
-	for _, path := range appPaths {
+	for _, path := range append(slices.Clone(appPaths), samsScript) {
 		w := serve(h, httptest.NewRequest(http.MethodGet, "https://"+domain+":8400"+path, nil))
 
 		want := "humhive: the store can't tell who you are. " + unidentifiedHelp + "\n"
 		assert.Equal(t, http.StatusForbidden, w.Code, "GET %s unidentified", path)
 		assert.Equal(t, want, w.Body.String(), "GET %s unidentified", path)
+		checkAppHeaders(t, "GET "+path+" unidentified", w, lockedCSP)
 	}
 }
