@@ -13,11 +13,14 @@ import (
 	"github.com/grantspeelman/humhive/internal/storetest"
 )
 
-func TestAFullJarFitsTheLimit(t *testing.T) {
+// A browser's full Chromium or Firefox jar fits under Go's default 1 MiB
+// header limit, which the store's servers keep (ADR 0037), with room for
+// 64 KiB of other headers.
+func TestAFullJarFitsGosDefaultHeaderLimit(t *testing.T) {
 	jar := len("Cookie: " + storetest.FullCookieJar())
 
 	assert.Greater(t, jar, 720*1024, "a full jar's Cookie header")
-	assert.Less(t, jar+64*1024, MaxHeaderBytes, "a full jar's Cookie header with 64 KiB of other headers")
+	assert.Less(t, jar+64*1024, http.DefaultMaxHeaderBytes, "a full jar's Cookie header with 64 KiB of other headers")
 }
 
 // cookieRequest is a request the store or an app answers, as Sam, on the
@@ -122,13 +125,28 @@ func TestCookiesDontReachTheStore(t *testing.T) {
 	assert.Equal(t, []string{"session=planted-by-an-app", "other=1"}, r.Header.Values("Cookie"), "the caller's request")
 }
 
-// Over a real connection, a server with MaxHeaderBytes takes a full jar and
-// turns away a Cookie header past the limit with 431.
-func TestAServerWithMaxHeaderBytesTakesAFullJar(t *testing.T) {
-	srv := httptest.NewUnstartedServer(Loopback(NewAppHandler(samsTodo(t), 8400)))
-	srv.Config.MaxHeaderBytes = MaxHeaderBytes
-	srv.Start()
+// Both handlers put their routes behind guarded, which drops the Cookie
+// header first: the routes never see it.
+func TestBothHandlersRoutesGetNoCookies(t *testing.T) {
+	service := samsTodo(t)
+	var seen []string
+	routes := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Cookie"))
+	})
+	r := httptest.NewRequest(http.MethodGet, "https://"+domain+"/", nil)
+	r.Header.Set("Cookie", "session=planted-by-an-app")
+
+	serve(as(sam, guarded(service, routes)), r)
+
+	assert.Equal(t, []string{""}, seen, "the Cookie header the routes saw")
+}
+
+// Over a real connection, a server with Go's default header limit takes a
+// full jar and turns away a Cookie header past the limit with 431.
+func TestADefaultServerTakesAFullJar(t *testing.T) {
+	srv := httptest.NewServer(Loopback(NewAppHandler(samsTodo(t), 8400)))
 	defer srv.Close()
+	require.Zero(t, srv.Config.MaxHeaderBytes, "Go's default")
 	send := func(cookie string) (int, string) {
 		r, err := http.NewRequest(http.MethodGet, srv.URL+"/", nil)
 		require.NoError(t, err)
@@ -145,6 +163,6 @@ func TestAServerWithMaxHeaderBytesTakesAFullJar(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code, "GET / with a full jar")
 	assert.Contains(t, body, "<title>Todo</title>", "GET / with a full jar")
 
-	code, _ = send(strings.Repeat("x", MaxHeaderBytes+8192))
+	code, _ = send(strings.Repeat("x", http.DefaultMaxHeaderBytes+8192))
 	assert.Equal(t, http.StatusRequestHeaderFieldsTooLarge, code, "GET / with a Cookie header past the limit")
 }

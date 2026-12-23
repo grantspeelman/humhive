@@ -54,8 +54,10 @@
 // (dropCookies): nothing in the store can sign anyone in, keep a session or
 // decide anything from a cookie an app could have planted. An app can still
 // fill the browser's cookie jar, which every request to the store and to
-// every app then carries; every server of the store and the apps takes a
-// Cookie header that big (MaxHeaderBytes).
+// every app then carries. The store's servers keep Go's default 1 MiB header
+// limit (http.DefaultMaxHeaderBytes), which holds a full Chromium or Firefox
+// jar of about 720 KiB; WebKit was seen to keep more cookies than fit, which
+// ADR 0037 accepts.
 package web
 
 import (
@@ -76,18 +78,6 @@ import (
 // Header is the custom header every GraphQL request needs, set to "1".
 const Header = "X-Humhive"
 
-// MaxHeaderBytes is the size of request headers every server of the store
-// and its apps accepts (http.Server's MaxHeaderBytes): enough for a
-// browser's full cookie jar, which an app can fill (ADR 0029), with room to
-// spare. Chromium and Firefox keep at most 180 cookies per site, each a
-// name and value of up to 4096 bytes, and every host on a tailnet is one
-// site (ts.net is on the Public Suffix List), so a full jar makes a Cookie
-// header of about 720 KiB. 1 MiB leaves about 300 KiB for the rest. It's
-// Go's default (http.DefaultMaxHeaderBytes), set on purpose so it stays.
-// The servers speak HTTP/1.1 only (none offers HTTP/2 in TLS's ALPN); Go's
-// HTTP/2 server would take the same limit for its header list.
-const MaxHeaderBytes = 1 << 20
-
 // NewHandler returns the store's HTTP handler, the same on localhost and on
 // the tailnet's port 443, with the store page built into the binary.
 func NewHandler(service *core.Service) http.Handler {
@@ -105,7 +95,7 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}", redirectOldLink(service))
 	mux.Handle("GET /apps/{slug}/{rest...}", redirectOldLink(service))
-	return dropCookies(checkHost(service, requireCaller(mux)))
+	return guarded(service, mux)
 }
 
 // NewAppHandler returns the handler of the app on the port, for that port's
@@ -114,7 +104,14 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 // Every response carries the app headers (withAppHeaders), the guards'
 // refusals, 404s and 405s included.
 func NewAppHandler(service *core.Service, port int) http.Handler {
-	return withAppHeaders(dropCookies(checkHost(service, requireCaller(appRoutes(service, port)))))
+	return withAppHeaders(guarded(service, appRoutes(service, port)))
+}
+
+// guarded returns routes behind the guards both handlers share: no
+// cookies (dropCookies), a Host the store answers to (checkHost) and a
+// caller it can tell (requireCaller).
+func guarded(service *core.Service, routes http.Handler) http.Handler {
+	return dropCookies(checkHost(service, requireCaller(routes)))
 }
 
 // dropCookies returns next with every request's Cookie header removed, so

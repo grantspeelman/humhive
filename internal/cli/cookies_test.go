@@ -14,15 +14,10 @@ import (
 
 	"github.com/grantspeelman/humhive/internal/fake"
 	"github.com/grantspeelman/humhive/internal/storetest"
-	"github.com/grantspeelman/humhive/internal/web"
 )
 
-func TestTheLoopbackServerTakesAFullCookieJar(t *testing.T) {
-	assert.Equal(t, web.MaxHeaderBytes, loopbackServer(http.NotFoundHandler(), io.Discard).MaxHeaderBytes)
-}
-
 // Over the loopback listener, a request carrying a browser's full cookie
-// jar gets through to the handler.
+// jar gets through to the handler, under Go's default 1 MiB header limit.
 func TestRunServesARequestWithAFullCookieJar(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)

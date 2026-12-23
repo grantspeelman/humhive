@@ -55,14 +55,8 @@ import (
 // family member's address of its port.
 type LocalTailnet struct {
 	*Tailnet
-	// MaxHeaderBytes is the size of request headers each of its servers
-	// accepts (http.Server's MaxHeaderBytes; Go's default when 0). The e2e
-	// build sets it to web.MaxHeaderBytes, as the real node's servers have,
-	// so a browser's full cookie jar gets through as it does there; this
-	// package can't import web, whose tests import it.
-	MaxHeaderBytes int
-	out            io.Writer
-	needsLogin     bool
+	out        io.Writer
+	needsLogin bool
 
 	mu sync.Mutex
 	// apps are the app ports asked for, each with its listeners once open
@@ -228,11 +222,10 @@ func (l *appListeners) close() {
 }
 
 // serveTLS starts serving handler over HTTPS on a free port of 127.0.0.1,
-// with httptest's self-signed certificate and MaxHeaderBytes, logging the server's errors to
+// with httptest's self-signed certificate, logging the server's errors to
 // out but for handshake errors.
 func (t *LocalTailnet) serveTLS(handler http.Handler) *httptest.Server {
 	srv := httptest.NewUnstartedServer(handler)
-	srv.Config.MaxHeaderBytes = t.MaxHeaderBytes
 	srv.Config.ErrorLog = log.New(withoutHandshakeErrors{t.out}, "humhive: on the local tailnet: ", 0)
 	srv.StartTLS()
 	return srv

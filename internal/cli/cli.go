@@ -226,19 +226,6 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string, stdi
 	return 0
 }
 
-// loopbackServer returns the server of handler on the loopback listener,
-// where every caller is whoever is on the laptop, logging its errors to
-// stderr. It takes a Cookie header as big as a browser's full jar
-// (web.MaxHeaderBytes).
-func loopbackServer(handler http.Handler, stderr io.Writer) *http.Server {
-	return &http.Server{
-		Handler:           web.Loopback(handler),
-		ReadHeaderTimeout: 10 * time.Second,
-		MaxHeaderBytes:    web.MaxHeaderBytes,
-		ErrorLog:          log.New(stderr, "humhive serve: ", 0),
-	}
-}
-
 // run serves handler on ln, and on the tailnet through node, until ctx is
 // cancelled or either fails, then shuts both down. The local listener serves
 // at once, with every caller there counted as whoever is on the laptop
@@ -251,7 +238,7 @@ func run(ctx context.Context, ln net.Listener, handler http.Handler, apps func(p
 	joined func(context.Context, core.Person) error, stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	srv := loopbackServer(handler, stderr)
+	srv := &http.Server{Handler: web.Loopback(handler), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(stderr, "humhive serve: ", 0)}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	// failed gets the node's error only when it stopped on its own, not

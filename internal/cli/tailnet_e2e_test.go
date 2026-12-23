@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/grantspeelman/humhive/internal/fake"
-	"github.com/grantspeelman/humhive/internal/web"
 )
 
 func TestTheE2EBuildUsesTheLocalTailnet(t *testing.T) {
@@ -18,5 +17,4 @@ func TestTheE2EBuildUsesTheLocalTailnet(t *testing.T) {
 
 	require.IsType(t, &fake.LocalTailnet{}, node)
 	assert.Empty(t, node.Domain(), "a local tailnet that hasn't joined yet has no domain")
-	assert.Equal(t, web.MaxHeaderBytes, node.(*fake.LocalTailnet).MaxHeaderBytes, "the size of headers its servers take")
 }
