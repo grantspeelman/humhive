@@ -83,11 +83,12 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0025](0025-each-app-gets-its-own-port.md) | Each app gets its own port on the store's one node | 20 Dec 2026 | Accepted (supersedes 0002; its grant for a restricted policy is superseded by 0032) | Family plan D11 |
 | [0026](0026-schema-migrations-with-goose.md) | Schema migrations with goose | 20 Dec 2026 | Accepted | Family plan D12 |
 | [0028](0028-each-app-is-served-on-its-future-frame-port.md) | Each app is served on its future frame port | 20 Dec 2026 | Accepted (supersedes 0023 and 0013) | Family plan D15 |
-| [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
+| [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010; its tolerance of oversized `Cookie` headers is refined by [0037](0037-the-store-keeps-gos-default-1-mib-header-limit.md)) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
 | [0030](0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 | [0031](0031-inline-scripts-are-served-as-same-origin-files.md) | Inline scripts are served as same-origin files | 20 Dec 2026 | Accepted (supersedes 0009) | Family plan D17, after the S6 security review |
 | [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
 | [0033](0033-go-tests-use-testify-assert-and-require.md) | Go tests use testify's assert and require | 20 Dec 2026 | Accepted | The owner's request in a Claude Code session |
+| [0037](0037-the-store-keeps-gos-default-1-mib-header-limit.md) | The store keeps Go's default 1 MiB header limit | 23 Dec 2026 | Accepted (refines 0029's tolerance of oversized `Cookie` headers) | Family plan D24, while S7 was built |
 
 Notes:
 
