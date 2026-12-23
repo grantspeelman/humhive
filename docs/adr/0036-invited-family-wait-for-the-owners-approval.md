@@ -22,10 +22,10 @@ Keep User Approval on, as Tailscale sets it. Letting someone in costs the owner 
 
 ## Consequences
 
-- A stranger who gets hold of an invite link no longer gets in silently: they wait until the owner approves them. This closes most of the leaked-invite-link risk ADR 0032 accepts. The owner must still look at whom they approve; the walkthrough names who joined once they're approved.
+- While User Approval is on, a stranger who gets hold of an invite link no longer gets in silently: they wait until the owner approves them. This closes most of the leaked-invite-link risk ADR 0032 accepts, but only while the setting stays on. The owner must still look at whom they approve; the walkthrough names who joined once they're approved.
 - One more click per person, and one more step in the walkthrough. The click to turn on HTTPS certificates, once per tailnet, is unchanged.
 - Device approval stays off, so further devices an approved person signs in on join silently with the same reach.
-- If the owner turns User Approval off in the admin console, an invite link lets its user in at once, as ADR 0032 described; Humhive doesn't check the setting.
+- If User Approval is off (turned off by the owner, or a tailnet created before 22 May 2025), whoever uses a leaked invite link gets in at once, as ADR 0032 accepted. Humhive doesn't check the setting, but the walkthrough's invite step tells the owner where to check it (the admin console's User management settings, "Manually approve new users").
 
 ## Source
 

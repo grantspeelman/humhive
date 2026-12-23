@@ -82,8 +82,10 @@ banner goes and the store is on your tailnet at `https://humhive.<tailnet>.ts.ne
 its own on that name, like `https://humhive.<tailnet>.ts.net:8400/`, so apps can't read each
 other's saved data.
 
-If HTTPS certificates are off in your tailnet, the service log says so once, with Tailscale's link:
-open it and click "Enable HTTPS". The store waits, checks every few seconds, and carries on by
+If HTTPS certificates are off in your tailnet, the service log says so once, with Tailscale's link,
+and the store page shows it in a banner: open it and click "Enable HTTPS". If Tailscale gives no
+usable link, you get the admin console's DNS page instead: click Enable under "HTTPS Certificates",
+and turn on MagicDNS there if it's off. The store waits, checks every few seconds, and carries on by
 itself once they're on, with no restart.
 
 To check it worked, run `systemctl --user status humhive`, then start a new Claude Code session
@@ -233,9 +235,12 @@ Only put apps you trust on it for now.
   decides who opens each app. Tailscale's default rules let every device on your tailnet
   reach every other, both ways: family can reach all your devices and each other's, any
   home network you share through Tailscale and any exit node you run, and the store can
-  reach their devices. A hacked family device gets the same reach. A leaked invite link
-  doesn't let a stranger in without your approval, but once someone is in, any further
-  devices they sign in on join without asking.
+  reach their devices. A hacked family device gets the same reach. While User Approval is
+  on in your tailnet (Tailscale's default for tailnets created since 22 May 2025; Humhive
+  doesn't check it, but the walkthrough tells you where to check), a leaked invite link
+  waits for your approval; with it off, whoever uses a leaked link gets in at once, as
+  ADR 0032 accepted. Once someone is in, any further devices they sign in on join without
+  asking.
 - **No surprise dependencies.** Libraries from the internet come only from an approved
   list, and are pinned and stored locally.
 - **Simple for users, more work for us.** When a choice trades our effort against the
