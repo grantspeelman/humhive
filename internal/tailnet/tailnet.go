@@ -19,6 +19,11 @@
 // the node comes up, Serve reports the login it joined as (none once it's
 // tagged), so the store records its admin at the first join (D9).
 //
+// While it runs, the node also tells the store about the tailnet from its
+// own status, with no API credential (ADR 0035): the other devices on it,
+// with who owns each (Devices), and whether the tailnet gives out no HTTPS
+// certificates, with Tailscale's link to turn them on (HTTPSOff).
+//
 // Tailscale's log upload to log.tailscale.com is turned off (ADR 0019):
 // Humhive is a private home for the owner's apps.
 package tailnet
@@ -26,12 +31,12 @@ package tailnet
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,8 +45,10 @@ import (
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/logtail"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
+	"tailscale.com/types/views"
 
 	"github.com/grantspeelman/humhive/internal/core"
 )
@@ -50,10 +57,14 @@ import (
 // its ts.net name.
 const Hostname = "humhive"
 
-// ErrNoCertificates is returned by Serve when the tailnet can't give the
-// node an HTTPS certificate: HTTPS certificates (or MagicDNS) are off.
-var ErrNoCertificates = errors.New("your tailnet doesn't give out HTTPS certificates: " +
-	"turn on MagicDNS and HTTPS certificates in the Tailscale admin console (the DNS page), then restart humhive serve")
+// certificatesOffLine is what Serve says, once, while the tailnet gives out
+// no HTTPS certificates: where to turn them on.
+const certificatesOffLine = "humhive: HTTPS certificates are off in your tailnet; to turn them on, open this link and %s: %s " +
+	"(the store waits, and carries on by itself once they're on)\n"
+
+// defaultCertificatePoll is how often Serve asks Tailscale again whether
+// the tailnet gives out HTTPS certificates yet, while it waits for them.
+const defaultCertificatePoll = 3 * time.Second
 
 // certificates is where the node's HTTPS certificate comes from. The real
 // one is the node's LocalClient, which gets it from Let's Encrypt through
@@ -75,6 +86,17 @@ type whoIs interface {
 
 var _ whoIs = (*local.Client)(nil)
 
+// localAPI is what the node asks Tailscale about the tailnet: its status
+// (the devices on it, and whether it gives out HTTPS certificates) and how
+// to turn a feature on. The real one is the node's LocalClient; tests use
+// their own too.
+type localAPI interface {
+	Status(ctx context.Context) (*ipnstate.Status, error)
+	QueryFeature(ctx context.Context, feature string) (*tailcfg.QueryFeatureResponse, error)
+}
+
+var _ localAPI = (*local.Client)(nil)
+
 // Node is the store's node on the tailnet.
 type Node struct {
 	server *tsnet.Server
@@ -84,6 +106,9 @@ type Node struct {
 	// who tells who is calling; nil means the node's own WhoIs (its
 	// LocalClient).
 	who whoIs
+	// api answers Devices and HTTPSOff; nil means the node's own
+	// LocalClient.
+	api localAPI
 	// out gets the messages for the owner, like the login link.
 	out io.Writer
 
@@ -98,6 +123,12 @@ type Node struct {
 	// openApp opens an app port, while Serve serves; nil otherwise, when
 	// ServeApp only records the port.
 	openApp func(port int) *http.Server
+	// running answers Devices and HTTPSOff while Serve runs Tailscale; nil
+	// otherwise.
+	running localAPI
+	// certificatePoll is how often Serve asks again for HTTPS certificates
+	// while the tailnet gives out none; 0 means defaultCertificatePoll.
+	certificatePoll time.Duration
 }
 
 var _ core.Tailnet = (*Node)(nil)
@@ -228,7 +259,9 @@ func (n *Node) serveApps(open func(port int) *http.Server) {
 // on out and through LoginLink. Once joined, and before it listens, it
 // reports the login the node joined as to joined (an empty Person for a
 // tagged node), and stops if that fails; joined is called without the
-// node's lock, so it can call ServeApp. An app port that can't be opened is
+// node's lock, so it can call ServeApp. If the tailnet gives out no HTTPS
+// certificates, it says on out where to turn them on, and waits until it
+// does (certificateDomain). An app port that can't be opened is
 // told on out, and the rest serve on. It always returns an error: ctx's
 // once ctx ends, or why it couldn't join or stopped serving. It closes the
 // node when it returns.
@@ -250,6 +283,12 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler, apps func(port i
 	if who == nil {
 		who = lc
 	}
+	api := n.api
+	if api == nil {
+		api = lc
+	}
+	n.setRunning(api)
+	defer n.setRunning(nil)
 
 	watching, stopWatching := context.WithCancel(ctx)
 	watched := make(chan struct{})
@@ -271,11 +310,12 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler, apps func(port i
 		return fmt.Errorf("record who joined the store: %w", err)
 	}
 	// ListenTLS would check this; with an injected certificate function the
-	// check is the node's own.
-	if len(status.CertDomains) == 0 {
-		return ErrNoCertificates
+	// check is the node's own. Without certificates it waits for the owner
+	// to turn them on.
+	domain, err := n.certificateDomain(ctx, api, status)
+	if err != nil {
+		return err
 	}
-	domain := status.CertDomains[0]
 
 	ln, err := n.server.Listen("tcp", ":443")
 	if err != nil {
@@ -323,6 +363,57 @@ func (n *Node) Serve(ctx context.Context, handler http.Handler, apps func(port i
 	srv.Close()
 	<-fetched
 	return err
+}
+
+// certificateDomain returns the domain the tailnet gives the node HTTPS
+// certificates for, from status. While it gives out none (HTTPS
+// certificates are off), it says so on out, once, with where to turn them
+// on, and asks api again every certificatePoll until it does, or until ctx
+// ends, which it returns ctx's error for.
+func (n *Node) certificateDomain(ctx context.Context, api localAPI, status *ipnstate.Status) (string, error) {
+	if len(status.CertDomains) > 0 {
+		return status.CertDomains[0], nil
+	}
+	do, link := n.turnOnHTTPS(ctx, api)
+	fmt.Fprintf(n.out, certificatesOffLine, do, link)
+	poll := n.certificatePoll
+	if poll == 0 {
+		poll = defaultCertificatePoll
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(poll):
+		}
+		// A status Tailscale can't give now is asked for again next time.
+		if status, err := api.Status(ctx); err == nil && len(status.CertDomains) > 0 {
+			return status.CertDomains[0], nil
+		}
+	}
+}
+
+// turnOnHTTPS returns what to do and the link to do it at, for
+// certificatesOffLine: as core.TurnOnHTTPSAt decides, Tailscale's one-click
+// link, if it gives one the store may offer (core.SafeHTTPSLink), or else
+// the admin console's DNS page.
+func (n *Node) turnOnHTTPS(ctx context.Context, api localAPI) (string, string) {
+	at := core.TurnOnHTTPSAt(oneClickLink(ctx, api))
+	if at.OneClick {
+		return `click "Enable HTTPS"`, at.Link
+	}
+	return `click Enable under "HTTPS Certificates" (and turn on MagicDNS if it's off)`, at.Link
+}
+
+// oneClickLink returns the link Tailscale gives for turning on HTTPS (its
+// "serve" feature), as Tailscale gave it, or "" when it gives none, says
+// it's on already, or can't be asked.
+func oneClickLink(ctx context.Context, api localAPI) string {
+	feature, err := api.QueryFeature(ctx, "serve")
+	if err != nil || feature.Complete {
+		return ""
+	}
+	return feature.URL
 }
 
 // httpServer returns a server of handler on the tailnet, with each
@@ -373,11 +464,99 @@ func (n *Node) fetchCertificate(ctx context.Context, certs certificates, domain 
 // which belongs to no login.
 func owner(status *ipnstate.Status) core.Person {
 	self := status.Self
-	if self == nil || (self.Tags != nil && self.Tags.Len() > 0) {
+	if self == nil || tagged(self.Tags) {
 		return core.Person{}
 	}
 	user := status.User[self.UserID]
 	return core.Person{Login: user.LoginName, Name: user.DisplayName}
+}
+
+// tagged reports whether a device with the tags is a tagged one, which
+// belongs to no login.
+func tagged(tags *views.Slice[string]) bool {
+	return tags != nil && tags.Len() > 0
+}
+
+func (n *Node) setRunning(api localAPI) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.running = api
+}
+
+// status returns the node's status from Tailscale, and what gave it, or
+// core.ErrNotOnTailnet while the node isn't on the tailnet: Serve isn't
+// running Tailscale, or Tailscale isn't running yet (it waits for the
+// owner's login, say), when its status lists no devices to go by.
+func (n *Node) status(ctx context.Context) (*ipnstate.Status, localAPI, error) {
+	n.mu.Lock()
+	api := n.running
+	n.mu.Unlock()
+	if api == nil {
+		return nil, nil, core.ErrNotOnTailnet
+	}
+	status, err := api.Status(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ask Tailscale about the tailnet: %w", err)
+	}
+	if status.BackendState != ipn.Running.String() {
+		return nil, nil, core.ErrNotOnTailnet
+	}
+	return status, api, nil
+}
+
+// Devices returns the devices on the tailnet, from the node's status: its
+// peers (not the node itself), each with its stable ID, its name and the
+// login that owns it (none for a tagged device). It needs no API
+// credential: every device on the tailnet sees its peers and their owners.
+// It returns core.ErrNotOnTailnet while the node isn't on the tailnet.
+func (n *Node) Devices(ctx context.Context) ([]core.Device, error) {
+	status, _, err := n.status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return devices(status), nil
+}
+
+// devices returns the peers in status as devices.
+func devices(status *ipnstate.Status) []core.Device {
+	devices := make([]core.Device, 0, len(status.Peer))
+	for _, peer := range status.Peer {
+		d := core.Device{ID: string(peer.ID), Name: deviceName(peer)}
+		if !tagged(peer.Tags) {
+			user := status.User[peer.UserID]
+			d.Owner = core.Person{Login: user.LoginName, Name: user.DisplayName}
+		}
+		devices = append(devices, d)
+	}
+	return devices
+}
+
+// deviceName returns the name the admin console shows for peer: the first
+// label of its MagicDNS name, or, without one, the host name it reports
+// (which can be as unhelpful as "localhost").
+func deviceName(peer *ipnstate.PeerStatus) string {
+	if name, _, _ := strings.Cut(peer.DNSName, "."); name != "" {
+		return name
+	}
+	return peer.HostName
+}
+
+// HTTPSOff reports whether the tailnet gives the node no HTTPS
+// certificate (its status names no certificate domain), and then the link
+// Tailscale gives for turning HTTPS on (its "serve" feature), as Tailscale
+// gave it, or "" when it gives none or can't be asked. Like Serve's line
+// about it, the store offers the link only if core.SafeHTTPSLink accepts
+// it (core.TurnOnHTTPSAt), else the admin console's DNS page. It returns
+// core.ErrNotOnTailnet while the node isn't on the tailnet.
+func (n *Node) HTTPSOff(ctx context.Context) (bool, string, error) {
+	status, api, err := n.status(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if len(status.CertDomains) > 0 {
+		return false, "", nil
+	}
+	return true, oneClickLink(ctx, api), nil
 }
 
 // identify returns next with each request's caller set to who WhoIs says is

@@ -94,6 +94,33 @@ type Tailnet interface {
 	// StopApp closes the app's listener on the port, if it has one, and
 	// forgets the port, so it isn't opened at the next join.
 	StopApp(port int)
+	// Devices returns the devices on the tailnet now, other than the
+	// store's own node, each with Tailscale's stable ID for it, its name
+	// and who owns it (an empty Person for a tagged device, which belongs
+	// to no login). The order isn't significant. It returns
+	// ErrNotOnTailnet while the node isn't on the tailnet (it isn't
+	// running, or waits for the owner's login), and another error when
+	// Tailscale can't say.
+	Devices(ctx context.Context) ([]Device, error)
+	// HTTPSOff reports whether the tailnet gives out no HTTPS
+	// certificates, and, when so, the link Tailscale gives for turning them
+	// on ("" when it gives none, or couldn't be asked). The link is as
+	// Tailscale gave it: the Service checks it before offering it to anyone
+	// (TurnOnHTTPSAt). It returns an error when the node can't tell (it
+	// isn't on the tailnet).
+	HTTPSOff(ctx context.Context) (off bool, link string, err error)
+}
+
+// Device is a device on the owner's tailnet, as Tailscale knows it.
+type Device struct {
+	// ID is Tailscale's stable ID for the device, which never changes.
+	ID string
+	// Name is its name on the tailnet, as the admin console shows it, like
+	// "pixel-10a".
+	Name string
+	// Owner is who it belongs to: the login signed in on it. It's empty for
+	// a tagged device.
+	Owner Person
 }
 
 // Who is calling (the identity port) comes with each request instead of

@@ -5,7 +5,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/link.dart';
 
 import '../graphql/apps.graphql.dart';
+import '../graphql/let_someone_in.graphql.dart';
 import '../graphql/schema.graphql.dart';
+import 'let_someone_in.dart';
 
 // The page's port: what it needs from the outside world. It has a real
 // adapter (graphql_apps_source.dart) and a fake for the widget tests
@@ -22,6 +24,15 @@ abstract interface class AppsSource {
   /// throws a [StoreRefusal] when the store refuses, with the store's
   /// reason, and another error when it can't ask the store.
   Future<void> share(String slug, Enum$Sharing sharing);
+
+  /// Starts letting someone in (or starts over), and returns how it's
+  /// going. Only the admin may: the store refuses anyone else. It throws as
+  /// [share] does.
+  Future<Fragment$LettingIn> startLettingSomeoneIn();
+
+  /// How letting someone in is going: asking is how the store notices
+  /// someone join. It throws as [share] does.
+  Future<Fragment$LettingIn> letSomeoneIn();
 }
 
 /// The store's refusal of a change, with its reason, to show as it is.
@@ -105,10 +116,13 @@ class _StorePageState extends State<StorePage> {
     if (!mounted) return;
     setState(() => _store = store);
     final tailnet = store.tailnet;
-    // Until the store has joined (and so while it waits for the login),
-    // ask again, so the page changes by itself after the login. Once it
-    // has joined, the page is as the store gives it, without asking again.
-    if (tailnet.domain == null || tailnet.loginLink != null) {
+    // Until the store has joined (and so while it waits for the login, or
+    // for HTTPS certificates), ask again, so the page changes by itself
+    // after the login, or once HTTPS is on. Once it has joined, the page is
+    // as the store gives it, without asking again.
+    if (tailnet.domain == null ||
+        tailnet.loginLink != null ||
+        tailnet.turnOnHTTPS != null) {
       _poll = Timer(widget.pollInterval, _load);
     }
   }
@@ -144,6 +158,21 @@ class _StorePageState extends State<StorePage> {
     setState(() => _sharing.remove(app.slug));
   }
 
+  /// Opens the walkthrough for letting someone in, on a page of its own.
+  void _letSomeoneIn() {
+    final login = _store?.me.login;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LetSomeoneInPage(
+          source: widget.apps,
+          // No login, or an empty one, names no tailnet to pick.
+          adminLogin: login == null || login.isEmpty ? null : login,
+          pollInterval: widget.pollInterval,
+        ),
+      ),
+    );
+  }
+
   void _retry() {
     setState(() {
       _failed = false;
@@ -156,32 +185,79 @@ class _StorePageState extends State<StorePage> {
   Widget build(BuildContext context) {
     final store = _store;
     final loginLink = store?.tailnet.loginLink;
+    // Only the admin turns HTTPS on (the store tells no one else).
+    final https = store != null && store.me.admin
+        ? store.tailnet.turnOnHTTPS
+        : null;
     return Scaffold(
       appBar: AppBar(title: const Text('Humhive')),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      // One scroll view, banners and all, so nothing overflows on a small
+      // screen with large text. Its padding replaces the list's own, so it
+      // keeps the safe area's bottom inset.
+      body: ListView(
+        padding: EdgeInsets.only(
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
-          if (!_failed && loginLink != null) _LoginBanner(link: loginLink),
+          if (!_failed && loginLink != null)
+            _LinkBanner(
+              text:
+                  'Put Humhive on your tailnet, so your apps get their links:',
+              label: 'Log in to Tailscale',
+              link: loginLink,
+            ),
+          if (!_failed && https != null)
+            _LinkBanner(
+              text: https.oneClick
+                  ? 'Turn on HTTPS in your tailnet, so your apps get their '
+                        'links. Tailscale\'s page says "Start using Serve": '
+                        'click "Enable HTTPS".'
+                  : 'Turn on HTTPS in your tailnet, so your apps get their '
+                        "links. On Tailscale's DNS page, click Enable under "
+                        "HTTPS Certificates (and turn on MagicDNS if it's "
+                        'off).',
+              label: 'Turn on HTTPS',
+              link: https.link,
+            ),
           if (!_failed && store != null) _SignedInAs(me: store.me),
-          Expanded(child: _body(store)),
+          // Only the admin lets people in (the store checks too), once the
+          // store is on the tailnet.
+          if (!_failed && store != null && store.me.admin && loginLink == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonal(
+                  onPressed: _letSomeoneIn,
+                  child: const Text('Let someone in'),
+                ),
+              ),
+            ),
+          ..._body(store),
         ],
       ),
     );
   }
 
-  Widget _body(Query$Apps? store) {
+  /// The page's items under the header: the apps, or why there are none.
+  List<Widget> _body(Query$Apps? store) {
     if (_failed) {
-      return _ErrorView(onRetry: _retry);
+      return [_ErrorView(onRetry: _retry)];
     }
     if (store == null) {
-      return const Center(
-        child: CircularProgressIndicator(semanticsLabel: 'Loading apps'),
-      );
+      return const [
+        Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(
+            child: CircularProgressIndicator(semanticsLabel: 'Loading apps'),
+          ),
+        ),
+      ];
     }
     final apps = store.apps;
     if (apps.isEmpty) {
-      return const Center(
-        child: Padding(
+      return const [
+        Padding(
           padding: EdgeInsets.all(24),
           child: Text(
             'No apps yet. Ask Claude to build one and put it on your '
@@ -189,14 +265,18 @@ class _StorePageState extends State<StorePage> {
             textAlign: TextAlign.center,
           ),
         ),
-      );
+      ];
     }
     final me = store.me;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        for (final app in apps)
-          _AppCard(
+    return [
+      // With the cards' own margins of 4: 20 above the first card and at
+      // its sides, and 8 between cards, as before the header scrolled with
+      // them.
+      const SizedBox(height: 16),
+      for (final app in apps)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _AppCard(
             app: app,
             // Someone else's app says whose it is.
             owner: app.owner?.login == me.login ? null : app.owner?.name,
@@ -207,57 +287,66 @@ class _StorePageState extends State<StorePage> {
                 : null,
             busy: _sharing.contains(app.slug),
           ),
-      ],
-    );
+        ),
+    ];
   }
 }
 
-/// Asks the owner to log in to Tailscale, with the link the store gave,
-/// while the store waits for that login to join their tailnet.
-class _LoginBanner extends StatelessWidget {
-  const _LoginBanner({required this.link});
+/// Asks the owner to do something in Tailscale before the store can give
+/// their apps links, with the link the store gave: log in to Tailscale,
+/// while the store waits for that login to join their tailnet, or turn on
+/// HTTPS certificates, while the store waits for those.
+class _LinkBanner extends StatelessWidget {
+  const _LinkBanner({
+    required this.text,
+    required this.label,
+    required this.link,
+  });
 
+  final String text;
+  final String label;
   final String link;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final uri = Uri.tryParse(link);
-    const label = 'Log in to Tailscale';
-    return Material(
-      color: colors.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            Text(
-              'Put Humhive on your tailnet, so your apps get their links:',
-              style: TextStyle(color: colors.onSecondaryContainer),
-            ),
-            if (uri == null)
-              // The store gives the link, but a malformed one must not break
-              // the page: it is shown as plain text, without a tap action.
-              Text(link)
-            else
-              // Opens the login in a new tab, as an app's link does (D34).
-              Link(
-                uri: uri,
-                target: LinkTarget.blank,
-                builder: (context, followLink) => Semantics(
-                  link: true,
-                  linkUrl: uri,
-                  label: label,
-                  onTap: followLink,
-                  excludeSemantics: true,
-                  child: FilledButton(
-                    onPressed: followLink,
-                    child: const Text(label),
+    // The text and the link are nodes of their own, for screen readers
+    // (and Playwright), rather than one list item's merged label.
+    return Semantics(
+      explicitChildNodes: true,
+      child: Material(
+        color: colors.secondaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(text, style: TextStyle(color: colors.onSecondaryContainer)),
+              if (uri == null)
+                // The store gives the link, but a malformed one must not break
+                // the page: it is shown as plain text, without a tap action.
+                Text(link)
+              else
+                // Opens Tailscale in a new tab, as an app's link does (D34).
+                Link(
+                  uri: uri,
+                  target: LinkTarget.blank,
+                  builder: (context, followLink) => Semantics(
+                    link: true,
+                    linkUrl: uri,
+                    label: label,
+                    onTap: followLink,
+                    excludeSemantics: true,
+                    child: FilledButton(
+                      onPressed: followLink,
+                      child: Text(label),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

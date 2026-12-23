@@ -20,7 +20,7 @@ The core holds the domain logic, the GraphQL layer and SQLite. App files are sto
 
 | Port | Real adapter | Fake (Cucumber) | Mock service (end-to-end) |
 | --- | --- | --- | --- |
-| Tailnet: per-app ports, certificates | tsnet | In-memory fake | Tailscale test control server, wrapped with a control API |
+| Tailnet: per-app ports, certificates, the tailnet's devices and the link to turn on HTTPS ([ADR 0035](adr/0035-the-store-notices-a-join-by-comparing-the-tailnets-devices.md)) | tsnet | In-memory fake | Tailscale test control server, wrapped with a control API |
 | Identity: who is calling | Tailscale WhoIs | "Given I am signed in as Gman" | Identities added through the mock's control API |
 | CDN fetcher | HTTPS client | Canned library files | Mock CDN serving files set through its control API |
 | Clock and IDs | System | Fixed values, for repeatable tests | Fixed values |

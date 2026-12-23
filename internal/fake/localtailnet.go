@@ -53,6 +53,13 @@ import (
 // the owner's listeners, so it prints both addresses of each app port as it
 // opens them (appLine), and a test opens an app as FamilyMember at the
 // family member's address of its port.
+//
+// Owner's laptop and FamilyMember's phone are on it from the start
+// (Devices). Someone else's device can join it, as when a family member
+// the owner invited is let in: once joined, it serves a page over HTTP on
+// another port of 127.0.0.1, prints its address (joinLine), and a form
+// posted there with a name, a login and a device's name puts that person's
+// device on the tailnet (AddDevice).
 type LocalTailnet struct {
 	*Tailnet
 	out        io.Writer
@@ -82,6 +89,10 @@ type appListeners struct {
 // address of it.
 const appLine = "humhive: on the local test tailnet; app port %d is at %s/, and a family member, %s, has it at %s/\n"
 
+// joinLine is the line Serve prints with the address a device joins the
+// tailnet at.
+const joinLine = "humhive: on the local test tailnet; a device joins it when a form with its owner's name and login and its own name is posted to %s/join\n"
+
 // LoginEnv is the environment variable that, set to 1, makes the local
 // tailnet wait for a login on a fake login page before it joins.
 const LoginEnv = "HUMHIVE_E2E_LOGIN"
@@ -100,6 +111,8 @@ var FamilyMember = core.Person{Login: "sam@example.com", Name: "Sam"}
 func NewLocalTailnet(out io.Writer, getenv func(string) string) *LocalTailnet {
 	t := &LocalTailnet{Tailnet: NewTailnet(""), out: out, needsLogin: getenv(LoginEnv) == "1", apps: map[int]*appListeners{}, stopped: map[int]string{}}
 	t.AddPeer("127.0.0.1", Owner)
+	t.AddDevice(core.Device{ID: "local-laptop", Name: "laptop", Owner: Owner})
+	t.AddDevice(core.Device{ID: "local-phone", Name: "phone", Owner: FamilyMember})
 	return t
 }
 
@@ -142,6 +155,9 @@ func (t *LocalTailnet) Serve(ctx context.Context, handler http.Handler, apps fun
 	defer family.Close()
 	fmt.Fprintf(t.out, "humhive: on the local test tailnet; a family member, %s, has the store page at %s/\n",
 		FamilyMember.Name, family.URL)
+	join := httptest.NewServer(t.joinPage())
+	defer join.Close()
+	fmt.Fprintf(t.out, joinLine, join.URL)
 	t.serveApps(apps)
 	defer t.serveApps(nil)
 	<-ctx.Done()
@@ -264,4 +280,23 @@ func loginPage() (*httptest.Server, <-chan struct{}) {
 		once.Do(func() { close(opened) })
 	}))
 	return srv, opened
+}
+
+// joinPage answers a form posted to /join, with its owner's name and login
+// and its own name (name, login and device), by putting that device on the
+// tailnet, with an ID of its own. Nothing else is there.
+func (t *LocalTailnet) joinPage() http.Handler {
+	joined := 0
+	var mu sync.Mutex
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		joined++
+		id := fmt.Sprintf("local-joined-%d", joined)
+		mu.Unlock()
+		owner := core.Person{Login: r.PostFormValue("login"), Name: r.PostFormValue("name")}
+		t.AddDevice(core.Device{ID: id, Name: r.PostFormValue("device"), Owner: owner})
+		io.WriteString(w, "joined\n")
+	})
+	return mux
 }

@@ -21,12 +21,14 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"tailscale.com/envknob"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/logtail"
 	"tailscale.com/net/netns"
@@ -336,18 +338,100 @@ func TestStoppingBeforeTheLoginClearsTheLink(t *testing.T) {
 	assert.Empty(t, node.LoginLink(), "LoginLink() after Serve")
 }
 
-func TestTailnetWithoutHTTPSCertificates(t *testing.T) {
-	url, _ := startControl(t, "")
-	// No certificate function: the node's own, which is never asked for
-	// one here.
+// offLine is what the node says while the tailnet gives out no HTTPS
+// certificates, with what to click at the link.
+func offLine(click, link string) string {
+	return "humhive: HTTPS certificates are off in your tailnet; to turn them on, open this link and " + click + ": " + link +
+		" (the store waits, and carries on by itself once they're on)\n"
+}
+
+// Without HTTPS certificates the node says where to turn them on, once,
+// and waits, until it's stopped.
+func TestTailnetWithoutHTTPSCertificatesWaits(t *testing.T) {
+	url, control := startControl(t, "")
+	// The test control server knows nothing of turning HTTPS on; here it
+	// says so, so the node points to the admin console's DNS page.
+	control.MaybeRejectRequest = func(r *http.Request) (int, string, string) {
+		if r.URL.Path == "/machine/feature/query" {
+			return http.StatusNotFound, "", "no such feature"
+		}
+		return 0, "", ""
+	}
+	// No certificate function or local API: the node's own.
 	node := &Node{server: testServer(t, url, Hostname)}
 
 	s := start(t, node, echoHost)
 
-	err := s.wait(t)
-	assert.ErrorIs(t, err, ErrNoCertificates)
-	assert.ErrorContains(t, err, "turn on MagicDNS and HTTPS certificates in the Tailscale admin console")
-	assert.Empty(t, node.Domain())
+	want := offLine(`click Enable under "HTTPS Certificates" (and turn on MagicDNS if it's off)`, "https://login.tailscale.com/admin/dns")
+	eventually(t, "the line about HTTPS", func() bool { return strings.HasSuffix(s.out.String(), want) })
+	assert.Empty(t, node.Domain(), "Domain() while it waits")
+	s.cancel()
+	assert.ErrorIs(t, s.wait(t), context.Canceled, "Serve after cancel")
+}
+
+// certsTurnedOn is a local API whose tailnet gives out HTTPS certificates
+// for domain once on is set, whose status Tailscale can't give before
+// then (until on), and which gives link to turn them on.
+type certsTurnedOn struct {
+	on   atomic.Bool
+	link string
+	// asked counts the statuses asked for.
+	asked atomic.Int32
+}
+
+func (a *certsTurnedOn) Status(context.Context) (*ipnstate.Status, error) {
+	a.asked.Add(1)
+	if !a.on.Load() {
+		return nil, errors.New("not yet")
+	}
+	return &ipnstate.Status{BackendState: "Running", CertDomains: []string{domain}}, nil
+}
+
+func (a *certsTurnedOn) QueryFeature(context.Context, string) (*tailcfg.QueryFeatureResponse, error) {
+	return &tailcfg.QueryFeatureResponse{URL: a.link}, nil
+}
+
+// Once the owner turns HTTPS certificates on, the node carries on by
+// itself and serves.
+func TestTailnetCarriesOnOnceHTTPSCertificatesAreOn(t *testing.T) {
+	url, _ := startControl(t, "")
+	cert, _ := selfSigned(t)
+	link := "https://login.tailscale.com/f/serve?node=nHumhive"
+	api := &certsTurnedOn{link: link}
+	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert}, api: api, certificatePoll: 10 * time.Millisecond}
+
+	s := start(t, node, echoHost)
+	eventually(t, "the line about HTTPS", func() bool { return strings.HasSuffix(s.out.String(), offLine(`click "Enable HTTPS"`, link)) })
+	// Asked again, Tailscale can't say yet: it waits on.
+	eventually(t, "the node to ask again", func() bool { return api.asked.Load() >= 2 })
+	assert.Empty(t, node.Domain(), "Domain() before HTTPS is on")
+
+	api.on.Store(true)
+
+	eventually(t, "the node to serve", func() bool { return node.Domain() == domain })
+	where := "humhive: on your tailnet; the store page is at https://" + domain + "/\n"
+	eventually(t, "where the store page is", func() bool { return strings.HasSuffix(s.out.String(), where) })
+}
+
+// A link to turn HTTPS on that isn't on Tailscale's own site isn't shown,
+// nor one Tailscale can't give: the admin console's DNS page is.
+func TestTailnetGivesTheDNSPageForNoSafeHTTPSLink(t *testing.T) {
+	for name, api := range map[string]*testAPI{
+		"a link elsewhere": {status: &ipnstate.Status{}, feature: &tailcfg.QueryFeatureResponse{URL: "https://evil.example/f/serve"}},
+		"no link":          {status: &ipnstate.Status{}, featureErr: errors.New("control unreachable")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			node := &Node{out: &out, certificatePoll: time.Millisecond}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+
+			_, err := node.certificateDomain(ctx, api, &ipnstate.Status{})
+
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Equal(t, offLine(`click Enable under "HTTPS Certificates" (and turn on MagicDNS if it's off)`, core.DNSPage), out.String())
+		})
+	}
 }
 
 func TestServeFailsWhenTailscaleCantStart(t *testing.T) {

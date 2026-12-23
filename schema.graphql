@@ -24,6 +24,12 @@ type Query {
   link to log in to Tailscale with while it waits for that.
   """
   tailnet: Tailnet!
+  """
+  How letting someone into the owner's tailnet is going, for the admin's
+  walkthrough on the store page. Only the admin can ask; anyone else gets an
+  error with the message: "only the admin can let someone in".
+  """
+  letSomeoneIn: LetSomeoneIn!
 }
 
 type Mutation {
@@ -74,6 +80,21 @@ type Mutation {
   app's sharing stays as it was.
   """
   shareApp(slug: String!, with: Sharing!): App!
+
+  """
+  Starts letting someone into the owner's tailnet, and returns how it's going.
+  The store notes the devices on the tailnet now; the first device signed in
+  to Tailscale that joins after that is who joined, as letSomeoneIn shows
+  while the store page asks. Starting again starts over, forgetting whoever
+  joined before. The store forgets it all when it restarts. Only the admin
+  can start; anyone else gets an error with the message:
+  "only the admin can let someone in". Until the store is on the tailnet it
+  can't start, with the message: "Humhive isn't on your tailnet yet; log in
+  to Tailscale first". When Tailscale can't say which devices are on the
+  tailnet, the message is: "Humhive couldn't check with Tailscale. Try again
+  in a moment." (letSomeoneIn's messages are the same.)
+  """
+  startLettingSomeoneIn: LetSomeoneIn!
 }
 
 "An app in the store."
@@ -163,4 +184,72 @@ type Tailnet {
   the store has joined it (until then, apps have no link).
   """
   domain: String
+  """
+  Where to turn on HTTPS certificates in the tailnet, while they're off: the
+  store waits for them before it serves there, so until then apps have no
+  link. Only the admin is told. Null when they're on, while the store can't
+  tell (it isn't on the tailnet yet), or for anyone but the admin.
+  """
+  turnOnHTTPS: TurnOnHTTPS
+}
+
+"Where to turn on HTTPS certificates in the owner's tailnet."
+type TurnOnHTTPS {
+  """
+  Tailscale's one-click page (it says "Start using Serve", with an "Enable
+  HTTPS" button) when oneClick is true. Otherwise the admin console's DNS
+  page, https://login.tailscale.com/admin/dns, where the owner clicks Enable
+  under HTTPS Certificates (and turns on MagicDNS if it's off): the store
+  offers Tailscale's own link only when it's on Tailscale's own site.
+  """
+  link: String!
+  "Whether link is Tailscale's one-click page rather than the DNS page."
+  oneClick: Boolean!
+}
+
+"""
+How letting someone into the owner's tailnet is going: the admin invites
+them on Tailscale's Users page and sends them the invite link; they sign up,
+install Tailscale and join; the admin approves them on that page; then the
+store page shows who joined, and a QR code of its address for them.
+"""
+type LetSomeoneIn {
+  """
+  Tailscale's Users page, where the admin invites someone ("Invite users",
+  then "Copy invite link"), approves them once they've joined, and removes
+  them if someone else joined: https://login.tailscale.com/admin/users.
+  """
+  usersPage: String!
+  """
+  Tailscale's Machines page, where the admin removes a device that joined:
+  https://login.tailscale.com/admin/machines.
+  """
+  machinesPage: String!
+  """
+  Where to turn on HTTPS certificates in the tailnet, while they're off (as
+  tailnet's turnOnHTTPS). Null when they're on, or while the store can't
+  tell.
+  """
+  turnOnHTTPS: TurnOnHTTPS
+  "Whether the admin has started letting someone in since the store started."
+  started: Boolean!
+  """
+  The first device signed in to Tailscale to join the tailnet since the admin
+  started, with who it belongs to. Null while the store waits for one.
+  """
+  joined: Device
+  """
+  The store page's address, like https://humhive.tail1234.ts.net/, for the
+  one who joins to open and add to their Home Screen. Null until the store
+  serves on the tailnet: it hasn't joined it, or HTTPS certificates are off.
+  """
+  storePage: String
+}
+
+"A device on the owner's tailnet."
+type Device {
+  "Its name on the tailnet, as the admin console shows it, like pixel-10a."
+  name: String!
+  "Who it belongs to: who is signed in to Tailscale on it."
+  owner: Person!
 }

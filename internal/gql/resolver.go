@@ -45,3 +45,19 @@ func orNull(s string) *string {
 	}
 	return &s
 }
+
+// letSomeoneIn returns in as the API gives it, with null for each link
+// there's none of, or err.
+func letSomeoneIn(in core.LetSomeoneIn, err error) (*generated.LetSomeoneIn, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &generated.LetSomeoneIn{
+		UsersPage:    in.UsersPage,
+		MachinesPage: in.MachinesPage,
+		TurnOnHTTPS:  in.TurnOnHTTPS,
+		Started:      in.Started,
+		Joined:       in.Joined,
+		StorePage:    orNull(in.StorePage),
+	}, nil
+}

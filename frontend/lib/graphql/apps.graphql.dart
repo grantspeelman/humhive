@@ -349,6 +349,37 @@ const documentNodeQueryApps = DocumentNode(
                   selectionSet: null,
                 ),
                 FieldNode(
+                  name: NameNode(value: 'turnOnHTTPS'),
+                  alias: null,
+                  arguments: [],
+                  directives: [],
+                  selectionSet: SelectionSetNode(
+                    selections: [
+                      FieldNode(
+                        name: NameNode(value: 'link'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                      FieldNode(
+                        name: NameNode(value: 'oneClick'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                      FieldNode(
+                        name: NameNode(value: '__typename'),
+                        alias: null,
+                        arguments: [],
+                        directives: [],
+                        selectionSet: null,
+                      ),
+                    ],
+                  ),
+                ),
+                FieldNode(
                   name: NameNode(value: '__typename'),
                   alias: null,
                   arguments: [],
@@ -960,16 +991,23 @@ class Query$Apps$tailnet {
   Query$Apps$tailnet({
     this.loginLink,
     this.domain,
+    this.turnOnHTTPS,
     this.$__typename = 'Tailnet',
   });
 
   factory Query$Apps$tailnet.fromJson(Map<String, dynamic> json) {
     final l$loginLink = json['loginLink'];
     final l$domain = json['domain'];
+    final l$turnOnHTTPS = json['turnOnHTTPS'];
     final l$$__typename = json['__typename'];
     return Query$Apps$tailnet(
       loginLink: (l$loginLink as String?),
       domain: (l$domain as String?),
+      turnOnHTTPS: l$turnOnHTTPS == null
+          ? null
+          : Query$Apps$tailnet$turnOnHTTPS.fromJson(
+              (l$turnOnHTTPS as Map<String, dynamic>),
+            ),
       $__typename: (l$$__typename as String),
     );
   }
@@ -977,6 +1015,8 @@ class Query$Apps$tailnet {
   final String? loginLink;
 
   final String? domain;
+
+  final Query$Apps$tailnet$turnOnHTTPS? turnOnHTTPS;
 
   final String $__typename;
 
@@ -986,6 +1026,8 @@ class Query$Apps$tailnet {
     _resultData['loginLink'] = l$loginLink;
     final l$domain = domain;
     _resultData['domain'] = l$domain;
+    final l$turnOnHTTPS = turnOnHTTPS;
+    _resultData['turnOnHTTPS'] = l$turnOnHTTPS?.toJson();
     final l$$__typename = $__typename;
     _resultData['__typename'] = l$$__typename;
     return _resultData;
@@ -995,8 +1037,14 @@ class Query$Apps$tailnet {
   int get hashCode {
     final l$loginLink = loginLink;
     final l$domain = domain;
+    final l$turnOnHTTPS = turnOnHTTPS;
     final l$$__typename = $__typename;
-    return Object.hashAll([l$loginLink, l$domain, l$$__typename]);
+    return Object.hashAll([
+      l$loginLink,
+      l$domain,
+      l$turnOnHTTPS,
+      l$$__typename,
+    ]);
   }
 
   @override
@@ -1015,6 +1063,11 @@ class Query$Apps$tailnet {
     final l$domain = domain;
     final lOther$domain = other.domain;
     if (l$domain != lOther$domain) {
+      return false;
+    }
+    final l$turnOnHTTPS = turnOnHTTPS;
+    final lOther$turnOnHTTPS = other.turnOnHTTPS;
+    if (l$turnOnHTTPS != lOther$turnOnHTTPS) {
       return false;
     }
     final l$$__typename = $__typename;
@@ -1040,7 +1093,13 @@ abstract class CopyWith$Query$Apps$tailnet<TRes> {
   factory CopyWith$Query$Apps$tailnet.stub(TRes res) =
       _CopyWithStubImpl$Query$Apps$tailnet;
 
-  TRes call({String? loginLink, String? domain, String? $__typename});
+  TRes call({
+    String? loginLink,
+    String? domain,
+    Query$Apps$tailnet$turnOnHTTPS? turnOnHTTPS,
+    String? $__typename,
+  });
+  CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> get turnOnHTTPS;
 }
 
 class _CopyWithImpl$Query$Apps$tailnet<TRes>
@@ -1056,6 +1115,7 @@ class _CopyWithImpl$Query$Apps$tailnet<TRes>
   TRes call({
     Object? loginLink = _undefined,
     Object? domain = _undefined,
+    Object? turnOnHTTPS = _undefined,
     Object? $__typename = _undefined,
   }) => _then(
     Query$Apps$tailnet(
@@ -1063,11 +1123,24 @@ class _CopyWithImpl$Query$Apps$tailnet<TRes>
           ? _instance.loginLink
           : (loginLink as String?),
       domain: domain == _undefined ? _instance.domain : (domain as String?),
+      turnOnHTTPS: turnOnHTTPS == _undefined
+          ? _instance.turnOnHTTPS
+          : (turnOnHTTPS as Query$Apps$tailnet$turnOnHTTPS?),
       $__typename: $__typename == _undefined || $__typename == null
           ? _instance.$__typename
           : ($__typename as String),
     ),
   );
+
+  CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> get turnOnHTTPS {
+    final local$turnOnHTTPS = _instance.turnOnHTTPS;
+    return local$turnOnHTTPS == null
+        ? CopyWith$Query$Apps$tailnet$turnOnHTTPS.stub(_then(_instance))
+        : CopyWith$Query$Apps$tailnet$turnOnHTTPS(
+            local$turnOnHTTPS,
+            (e) => call(turnOnHTTPS: e),
+          );
+  }
 }
 
 class _CopyWithStubImpl$Query$Apps$tailnet<TRes>
@@ -1076,5 +1149,140 @@ class _CopyWithStubImpl$Query$Apps$tailnet<TRes>
 
   TRes _res;
 
-  call({String? loginLink, String? domain, String? $__typename}) => _res;
+  call({
+    String? loginLink,
+    String? domain,
+    Query$Apps$tailnet$turnOnHTTPS? turnOnHTTPS,
+    String? $__typename,
+  }) => _res;
+
+  CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> get turnOnHTTPS =>
+      CopyWith$Query$Apps$tailnet$turnOnHTTPS.stub(_res);
+}
+
+class Query$Apps$tailnet$turnOnHTTPS {
+  Query$Apps$tailnet$turnOnHTTPS({
+    required this.link,
+    required this.oneClick,
+    this.$__typename = 'TurnOnHTTPS',
+  });
+
+  factory Query$Apps$tailnet$turnOnHTTPS.fromJson(Map<String, dynamic> json) {
+    final l$link = json['link'];
+    final l$oneClick = json['oneClick'];
+    final l$$__typename = json['__typename'];
+    return Query$Apps$tailnet$turnOnHTTPS(
+      link: (l$link as String),
+      oneClick: (l$oneClick as bool),
+      $__typename: (l$$__typename as String),
+    );
+  }
+
+  final String link;
+
+  final bool oneClick;
+
+  final String $__typename;
+
+  Map<String, dynamic> toJson() {
+    final _resultData = <String, dynamic>{};
+    final l$link = link;
+    _resultData['link'] = l$link;
+    final l$oneClick = oneClick;
+    _resultData['oneClick'] = l$oneClick;
+    final l$$__typename = $__typename;
+    _resultData['__typename'] = l$$__typename;
+    return _resultData;
+  }
+
+  @override
+  int get hashCode {
+    final l$link = link;
+    final l$oneClick = oneClick;
+    final l$$__typename = $__typename;
+    return Object.hashAll([l$link, l$oneClick, l$$__typename]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! Query$Apps$tailnet$turnOnHTTPS ||
+        runtimeType != other.runtimeType) {
+      return false;
+    }
+    final l$link = link;
+    final lOther$link = other.link;
+    if (l$link != lOther$link) {
+      return false;
+    }
+    final l$oneClick = oneClick;
+    final lOther$oneClick = other.oneClick;
+    if (l$oneClick != lOther$oneClick) {
+      return false;
+    }
+    final l$$__typename = $__typename;
+    final lOther$$__typename = other.$__typename;
+    if (l$$__typename != lOther$$__typename) {
+      return false;
+    }
+    return true;
+  }
+}
+
+extension UtilityExtension$Query$Apps$tailnet$turnOnHTTPS
+    on Query$Apps$tailnet$turnOnHTTPS {
+  CopyWith$Query$Apps$tailnet$turnOnHTTPS<Query$Apps$tailnet$turnOnHTTPS>
+  get copyWith => CopyWith$Query$Apps$tailnet$turnOnHTTPS(this, (i) => i);
+}
+
+abstract class CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> {
+  factory CopyWith$Query$Apps$tailnet$turnOnHTTPS(
+    Query$Apps$tailnet$turnOnHTTPS instance,
+    TRes Function(Query$Apps$tailnet$turnOnHTTPS) then,
+  ) = _CopyWithImpl$Query$Apps$tailnet$turnOnHTTPS;
+
+  factory CopyWith$Query$Apps$tailnet$turnOnHTTPS.stub(TRes res) =
+      _CopyWithStubImpl$Query$Apps$tailnet$turnOnHTTPS;
+
+  TRes call({String? link, bool? oneClick, String? $__typename});
+}
+
+class _CopyWithImpl$Query$Apps$tailnet$turnOnHTTPS<TRes>
+    implements CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> {
+  _CopyWithImpl$Query$Apps$tailnet$turnOnHTTPS(this._instance, this._then);
+
+  final Query$Apps$tailnet$turnOnHTTPS _instance;
+
+  final TRes Function(Query$Apps$tailnet$turnOnHTTPS) _then;
+
+  static const _undefined = <dynamic, dynamic>{};
+
+  TRes call({
+    Object? link = _undefined,
+    Object? oneClick = _undefined,
+    Object? $__typename = _undefined,
+  }) => _then(
+    Query$Apps$tailnet$turnOnHTTPS(
+      link: link == _undefined || link == null
+          ? _instance.link
+          : (link as String),
+      oneClick: oneClick == _undefined || oneClick == null
+          ? _instance.oneClick
+          : (oneClick as bool),
+      $__typename: $__typename == _undefined || $__typename == null
+          ? _instance.$__typename
+          : ($__typename as String),
+    ),
+  );
+}
+
+class _CopyWithStubImpl$Query$Apps$tailnet$turnOnHTTPS<TRes>
+    implements CopyWith$Query$Apps$tailnet$turnOnHTTPS<TRes> {
+  _CopyWithStubImpl$Query$Apps$tailnet$turnOnHTTPS(this._res);
+
+  TRes _res;
+
+  call({String? link, bool? oneClick, String? $__typename}) => _res;
 }

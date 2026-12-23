@@ -45,6 +45,20 @@ type ComplexityRoot struct {
 		Slug    func(childComplexity int) int
 	}
 
+	Device struct {
+		Name  func(childComplexity int) int
+		Owner func(childComplexity int) int
+	}
+
+	LetSomeoneIn struct {
+		Joined       func(childComplexity int) int
+		MachinesPage func(childComplexity int) int
+		Started      func(childComplexity int) int
+		StorePage    func(childComplexity int) int
+		TurnOnHTTPS  func(childComplexity int) int
+		UsersPage    func(childComplexity int) int
+	}
+
 	Me struct {
 		Admin func(childComplexity int) int
 		Login func(childComplexity int) int
@@ -52,9 +66,10 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		DeployApp func(childComplexity int, file graphql.Upload, slug *string) int
-		RemoveApp func(childComplexity int, slug string) int
-		ShareApp  func(childComplexity int, slug string, with core.Sharing) int
+		DeployApp             func(childComplexity int, file graphql.Upload, slug *string) int
+		RemoveApp             func(childComplexity int, slug string) int
+		ShareApp              func(childComplexity int, slug string, with core.Sharing) int
+		StartLettingSomeoneIn func(childComplexity int) int
 	}
 
 	Person struct {
@@ -63,14 +78,21 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		Apps    func(childComplexity int) int
-		Me      func(childComplexity int) int
-		Tailnet func(childComplexity int) int
+		Apps         func(childComplexity int) int
+		LetSomeoneIn func(childComplexity int) int
+		Me           func(childComplexity int) int
+		Tailnet      func(childComplexity int) int
 	}
 
 	Tailnet struct {
-		Domain    func(childComplexity int) int
-		LoginLink func(childComplexity int) int
+		Domain      func(childComplexity int) int
+		LoginLink   func(childComplexity int) int
+		TurnOnHTTPS func(childComplexity int) int
+	}
+
+	TurnOnHTTPS struct {
+		Link     func(childComplexity int) int
+		OneClick func(childComplexity int) int
 	}
 }
 
@@ -89,11 +111,13 @@ type MutationResolver interface {
 	DeployApp(ctx context.Context, file graphql.Upload, slug *string) (*core.App, error)
 	RemoveApp(ctx context.Context, slug string) (*core.App, error)
 	ShareApp(ctx context.Context, slug string, with core.Sharing) (*core.App, error)
+	StartLettingSomeoneIn(ctx context.Context) (*LetSomeoneIn, error)
 }
 type QueryResolver interface {
 	Me(ctx context.Context) (*core.Me, error)
 	Apps(ctx context.Context) ([]core.App, error)
 	Tailnet(ctx context.Context) (*Tailnet, error)
+	LetSomeoneIn(ctx context.Context) (*LetSomeoneIn, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -144,6 +168,56 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.App.Slug(childComplexity), true
+
+	case "Device.name":
+		if e.ComplexityRoot.Device.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Device.Name(childComplexity), true
+	case "Device.owner":
+		if e.ComplexityRoot.Device.Owner == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Device.Owner(childComplexity), true
+
+	case "LetSomeoneIn.joined":
+		if e.ComplexityRoot.LetSomeoneIn.Joined == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.Joined(childComplexity), true
+	case "LetSomeoneIn.machinesPage":
+		if e.ComplexityRoot.LetSomeoneIn.MachinesPage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.MachinesPage(childComplexity), true
+	case "LetSomeoneIn.started":
+		if e.ComplexityRoot.LetSomeoneIn.Started == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.Started(childComplexity), true
+	case "LetSomeoneIn.storePage":
+		if e.ComplexityRoot.LetSomeoneIn.StorePage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.StorePage(childComplexity), true
+	case "LetSomeoneIn.turnOnHTTPS":
+		if e.ComplexityRoot.LetSomeoneIn.TurnOnHTTPS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.TurnOnHTTPS(childComplexity), true
+	case "LetSomeoneIn.usersPage":
+		if e.ComplexityRoot.LetSomeoneIn.UsersPage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LetSomeoneIn.UsersPage(childComplexity), true
 
 	case "Me.admin":
 		if e.ComplexityRoot.Me.Admin == nil {
@@ -197,6 +271,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ShareApp(childComplexity, args["slug"].(string), args["with"].(core.Sharing)), true
+	case "Mutation.startLettingSomeoneIn":
+		if e.ComplexityRoot.Mutation.StartLettingSomeoneIn == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.StartLettingSomeoneIn(childComplexity), true
 
 	case "Person.login":
 		if e.ComplexityRoot.Person.Login == nil {
@@ -218,6 +298,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Apps(childComplexity), true
 
+	case "Query.letSomeoneIn":
+		if e.ComplexityRoot.Query.LetSomeoneIn == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.LetSomeoneIn(childComplexity), true
 	case "Query.me":
 		if e.ComplexityRoot.Query.Me == nil {
 			break
@@ -243,6 +329,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Tailnet.LoginLink(childComplexity), true
+	case "Tailnet.turnOnHTTPS":
+		if e.ComplexityRoot.Tailnet.TurnOnHTTPS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tailnet.TurnOnHTTPS(childComplexity), true
+
+	case "TurnOnHTTPS.link":
+		if e.ComplexityRoot.TurnOnHTTPS.Link == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TurnOnHTTPS.Link(childComplexity), true
+	case "TurnOnHTTPS.oneClick":
+		if e.ComplexityRoot.TurnOnHTTPS.OneClick == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TurnOnHTTPS.OneClick(childComplexity), true
 
 	}
 	return 0, false
@@ -354,6 +459,12 @@ type Query {
   link to log in to Tailscale with while it waits for that.
   """
   tailnet: Tailnet!
+  """
+  How letting someone into the owner's tailnet is going, for the admin's
+  walkthrough on the store page. Only the admin can ask; anyone else gets an
+  error with the message: "only the admin can let someone in".
+  """
+  letSomeoneIn: LetSomeoneIn!
 }
 
 type Mutation {
@@ -404,6 +515,21 @@ type Mutation {
   app's sharing stays as it was.
   """
   shareApp(slug: String!, with: Sharing!): App!
+
+  """
+  Starts letting someone into the owner's tailnet, and returns how it's going.
+  The store notes the devices on the tailnet now; the first device signed in
+  to Tailscale that joins after that is who joined, as letSomeoneIn shows
+  while the store page asks. Starting again starts over, forgetting whoever
+  joined before. The store forgets it all when it restarts. Only the admin
+  can start; anyone else gets an error with the message:
+  "only the admin can let someone in". Until the store is on the tailnet it
+  can't start, with the message: "Humhive isn't on your tailnet yet; log in
+  to Tailscale first". When Tailscale can't say which devices are on the
+  tailnet, the message is: "Humhive couldn't check with Tailscale. Try again
+  in a moment." (letSomeoneIn's messages are the same.)
+  """
+  startLettingSomeoneIn: LetSomeoneIn!
 }
 
 "An app in the store."
@@ -493,6 +619,74 @@ type Tailnet {
   the store has joined it (until then, apps have no link).
   """
   domain: String
+  """
+  Where to turn on HTTPS certificates in the tailnet, while they're off: the
+  store waits for them before it serves there, so until then apps have no
+  link. Only the admin is told. Null when they're on, while the store can't
+  tell (it isn't on the tailnet yet), or for anyone but the admin.
+  """
+  turnOnHTTPS: TurnOnHTTPS
+}
+
+"Where to turn on HTTPS certificates in the owner's tailnet."
+type TurnOnHTTPS {
+  """
+  Tailscale's one-click page (it says "Start using Serve", with an "Enable
+  HTTPS" button) when oneClick is true. Otherwise the admin console's DNS
+  page, https://login.tailscale.com/admin/dns, where the owner clicks Enable
+  under HTTPS Certificates (and turns on MagicDNS if it's off): the store
+  offers Tailscale's own link only when it's on Tailscale's own site.
+  """
+  link: String!
+  "Whether link is Tailscale's one-click page rather than the DNS page."
+  oneClick: Boolean!
+}
+
+"""
+How letting someone into the owner's tailnet is going: the admin invites
+them on Tailscale's Users page and sends them the invite link; they sign up,
+install Tailscale and join; the admin approves them on that page; then the
+store page shows who joined, and a QR code of its address for them.
+"""
+type LetSomeoneIn {
+  """
+  Tailscale's Users page, where the admin invites someone ("Invite users",
+  then "Copy invite link"), approves them once they've joined, and removes
+  them if someone else joined: https://login.tailscale.com/admin/users.
+  """
+  usersPage: String!
+  """
+  Tailscale's Machines page, where the admin removes a device that joined:
+  https://login.tailscale.com/admin/machines.
+  """
+  machinesPage: String!
+  """
+  Where to turn on HTTPS certificates in the tailnet, while they're off (as
+  tailnet's turnOnHTTPS). Null when they're on, or while the store can't
+  tell.
+  """
+  turnOnHTTPS: TurnOnHTTPS
+  "Whether the admin has started letting someone in since the store started."
+  started: Boolean!
+  """
+  The first device signed in to Tailscale to join the tailnet since the admin
+  started, with who it belongs to. Null while the store waits for one.
+  """
+  joined: Device
+  """
+  The store page's address, like https://humhive.tail1234.ts.net/, for the
+  one who joins to open and add to their Home Screen. Null until the store
+  serves on the tailnet: it hasn't joined it, or HTTPS certificates are off.
+  """
+  storePage: String
+}
+
+"A device on the owner's tailnet."
+type Device {
+  "Its name on the tailnet, as the admin console shows it, like pixel-10a."
+  name: String!
+  "Who it belongs to: who is signed in to Tailscale on it."
+  owner: Person!
 }
 `, BuiltIn: false},
 }
@@ -516,6 +710,34 @@ func (ec *executionContext) childFields_App(ctx context.Context, field graphql.C
 		return ec.fieldContext_App_sharing(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type App", field.Name)
+}
+
+func (ec *executionContext) childFields_Device(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_Device_name(ctx, field)
+	case "owner":
+		return ec.fieldContext_Device_owner(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Device", field.Name)
+}
+
+func (ec *executionContext) childFields_LetSomeoneIn(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "usersPage":
+		return ec.fieldContext_LetSomeoneIn_usersPage(ctx, field)
+	case "machinesPage":
+		return ec.fieldContext_LetSomeoneIn_machinesPage(ctx, field)
+	case "turnOnHTTPS":
+		return ec.fieldContext_LetSomeoneIn_turnOnHTTPS(ctx, field)
+	case "started":
+		return ec.fieldContext_LetSomeoneIn_started(ctx, field)
+	case "joined":
+		return ec.fieldContext_LetSomeoneIn_joined(ctx, field)
+	case "storePage":
+		return ec.fieldContext_LetSomeoneIn_storePage(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type LetSomeoneIn", field.Name)
 }
 
 func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -546,8 +768,20 @@ func (ec *executionContext) childFields_Tailnet(ctx context.Context, field graph
 		return ec.fieldContext_Tailnet_loginLink(ctx, field)
 	case "domain":
 		return ec.fieldContext_Tailnet_domain(ctx, field)
+	case "turnOnHTTPS":
+		return ec.fieldContext_Tailnet_turnOnHTTPS(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Tailnet", field.Name)
+}
+
+func (ec *executionContext) childFields_TurnOnHTTPS(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "link":
+		return ec.fieldContext_TurnOnHTTPS_link(ctx, field)
+	case "oneClick":
+		return ec.fieldContext_TurnOnHTTPS_oneClick(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TurnOnHTTPS", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -936,6 +1170,217 @@ func (ec *executionContext) fieldContext_App_sharing(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("App", field, false, false, "Sharing")
 }
 
+func (ec *executionContext) _Device_name(ctx context.Context, field graphql.CollectedField, obj *core.Device) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Device_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Device_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Device", field, false, false, "String")
+}
+
+func (ec *executionContext) _Device_owner(ctx context.Context, field graphql.CollectedField, obj *core.Device) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Device_owner(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Owner, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v core.Person) graphql.Marshaler {
+			return ec.marshalNPerson2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐPerson(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Device_owner(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Device",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Person(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LetSomeoneIn_usersPage(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_usersPage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UsersPage, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_usersPage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
+}
+
+func (ec *executionContext) _LetSomeoneIn_machinesPage(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_machinesPage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MachinesPage, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_machinesPage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
+}
+
+func (ec *executionContext) _LetSomeoneIn_turnOnHTTPS(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_turnOnHTTPS(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TurnOnHTTPS, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+			return ec.marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_turnOnHTTPS(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LetSomeoneIn",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TurnOnHTTPS(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LetSomeoneIn_started(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_started(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Started, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_started(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _LetSomeoneIn_joined(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_joined(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Joined, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.Device) graphql.Marshaler {
+			return ec.marshalODevice2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐDevice(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_joined(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LetSomeoneIn",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Device(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LetSomeoneIn_storePage(ctx context.Context, field graphql.CollectedField, obj *LetSomeoneIn) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LetSomeoneIn_storePage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StorePage, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LetSomeoneIn_storePage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LetSomeoneIn", field, false, false, "String")
+}
+
 func (ec *executionContext) _Me_login(ctx context.Context, field graphql.CollectedField, obj *core.Me) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -1137,6 +1582,38 @@ func (ec *executionContext) fieldContext_Mutation_shareApp(ctx context.Context, 
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_startLettingSomeoneIn(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_startLettingSomeoneIn(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().StartLettingSomeoneIn(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *LetSomeoneIn) graphql.Marshaler {
+			return ec.marshalNLetSomeoneIn2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋgqlᚋgeneratedᚐLetSomeoneIn(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_startLettingSomeoneIn(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LetSomeoneIn(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Person_login(ctx context.Context, field graphql.CollectedField, obj *core.Person) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -1279,6 +1756,38 @@ func (ec *executionContext) fieldContext_Query_tailnet(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_letSomeoneIn(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_letSomeoneIn(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().LetSomeoneIn(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *LetSomeoneIn) graphql.Marshaler {
+			return ec.marshalNLetSomeoneIn2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋgqlᚋgeneratedᚐLetSomeoneIn(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_letSomeoneIn(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LetSomeoneIn(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -1399,6 +1908,84 @@ func (ec *executionContext) _Tailnet_domain(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_Tailnet_domain(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Tailnet", field, false, false, "String")
+}
+
+func (ec *executionContext) _Tailnet_turnOnHTTPS(ctx context.Context, field graphql.CollectedField, obj *Tailnet) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tailnet_turnOnHTTPS(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TurnOnHTTPS, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+			return ec.marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Tailnet_turnOnHTTPS(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tailnet",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TurnOnHTTPS(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TurnOnHTTPS_link(ctx context.Context, field graphql.CollectedField, obj *core.TurnOnHTTPS) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TurnOnHTTPS_link(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Link, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TurnOnHTTPS_link(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TurnOnHTTPS", field, false, false, "String")
+}
+
+func (ec *executionContext) _TurnOnHTTPS_oneClick(ctx context.Context, field graphql.CollectedField, obj *core.TurnOnHTTPS) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TurnOnHTTPS_oneClick(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OneClick, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TurnOnHTTPS_oneClick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TurnOnHTTPS", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -2537,6 +3124,102 @@ func (ec *executionContext) _App(ctx context.Context, sel ast.SelectionSet, obj 
 	return out
 }
 
+var deviceImplementors = []string{"Device"}
+
+func (ec *executionContext) _Device(ctx context.Context, sel ast.SelectionSet, obj *core.Device) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, deviceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Device")
+		case "name":
+			out.Values[i] = ec._Device_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "owner":
+			out.Values[i] = ec._Device_owner(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var letSomeoneInImplementors = []string{"LetSomeoneIn"}
+
+func (ec *executionContext) _LetSomeoneIn(ctx context.Context, sel ast.SelectionSet, obj *LetSomeoneIn) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, letSomeoneInImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LetSomeoneIn")
+		case "usersPage":
+			out.Values[i] = ec._LetSomeoneIn_usersPage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "machinesPage":
+			out.Values[i] = ec._LetSomeoneIn_machinesPage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "turnOnHTTPS":
+			out.Values[i] = ec._LetSomeoneIn_turnOnHTTPS(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "started":
+			out.Values[i] = ec._LetSomeoneIn_started(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "joined":
+			out.Values[i] = ec._LetSomeoneIn_joined(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "storePage":
+			out.Values[i] = ec._LetSomeoneIn_storePage(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var meImplementors = []string{"Me"}
 
 func (ec *executionContext) _Me(ctx context.Context, sel ast.SelectionSet, obj *core.Me) graphql.Marshaler {
@@ -2617,6 +3300,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "shareApp":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_shareApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startLettingSomeoneIn":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_startLettingSomeoneIn(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -2713,6 +3403,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_tailnet(ctx, field)
 				})
+		case "letSomeoneIn":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_letSomeoneIn(ctx, field)
+				})
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -2763,6 +3459,49 @@ func (ec *executionContext) _Tailnet(ctx context.Context, sel ast.SelectionSet, 
 		case "domain":
 			out.Values[i] = ec._Tailnet_domain(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "turnOnHTTPS":
+			out.Values[i] = ec._Tailnet_turnOnHTTPS(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var turnOnHTTPSImplementors = []string{"TurnOnHTTPS"}
+
+func (ec *executionContext) _TurnOnHTTPS(ctx context.Context, sel ast.SelectionSet, obj *core.TurnOnHTTPS) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, turnOnHTTPSImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TurnOnHTTPS")
+		case "link":
+			out.Values[i] = ec._TurnOnHTTPS_link(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "oneClick":
+			out.Values[i] = ec._TurnOnHTTPS_oneClick(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -3186,12 +3925,24 @@ func (ec *executionContext) marshalNBoolean2bool(ctx context.Context, sel ast.Se
 	return res
 }
 
+func (ec *executionContext) marshalNLetSomeoneIn2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋgqlᚋgeneratedᚐLetSomeoneIn(ctx context.Context, sel ast.SelectionSet, v *LetSomeoneIn) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "LetSomeoneIn!")
+		return graphql.Null
+	}
+	return ec._LetSomeoneIn(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNMe2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐMe(ctx context.Context, sel ast.SelectionSet, v *core.Me) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "Me!")
 		return graphql.Null
 	}
 	return ec._Me(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPerson2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐPerson(ctx context.Context, sel ast.SelectionSet, v core.Person) graphql.Marshaler {
+	return ec._Person(ctx, sel, &v)
 }
 
 func (ec *executionContext) unmarshalNSharing2githubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐSharing(ctx context.Context, v any) (core.Sharing, error) {
@@ -3428,6 +4179,13 @@ func (ec *executionContext) marshalOBoolean2ᚖbool(ctx context.Context, sel ast
 	return res
 }
 
+func (ec *executionContext) marshalODevice2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐDevice(ctx context.Context, sel ast.SelectionSet, v *core.Device) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Device(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOPerson2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐPerson(ctx context.Context, sel ast.SelectionSet, v *core.Person) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -3451,6 +4209,13 @@ func (ec *executionContext) marshalOString2ᚖstring(ctx context.Context, sel as
 	_ = ctx
 	res := graphql.MarshalString(*v)
 	return res
+}
+
+func (ec *executionContext) marshalOTurnOnHTTPS2ᚖgithubᚗcomᚋgrantspeelmanᚋhumhiveᚋinternalᚋcoreᚐTurnOnHTTPS(ctx context.Context, sel ast.SelectionSet, v *core.TurnOnHTTPS) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TurnOnHTTPS(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalO__EnumValue2ᚕgithubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐEnumValueᚄ(ctx context.Context, sel ast.SelectionSet, v []introspection.EnumValue) graphql.Marshaler {

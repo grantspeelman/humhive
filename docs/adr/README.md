@@ -86,8 +86,10 @@ Files are named `NNNN-kebab-title.md`. The first list below is numbered in the o
 | [0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md) | The store sets no cookies, and apps share host-only cookies across ports | 20 Dec 2026 | Accepted (supersedes 0010) | Family plan D11, after Spike S4; BRAINSTORM row "Cookies" (0010's source) |
 | [0030](0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md) | Quality requirements are godog scenarios in their own suite | 20 Dec 2026 | Accepted | Discussion with the owner, 20 Dec 2026 |
 | [0031](0031-inline-scripts-are-served-as-same-origin-files.md) | Inline scripts are served as same-origin files | 20 Dec 2026 | Accepted (supersedes 0009) | Family plan D17, after the S6 security review |
-| [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy) | Family plan D18 (and D4) |
+| [0032](0032-family-use-a-standard-tailnet.md) | Family use a standard tailnet: invited with one click, no policy change | 20 Dec 2026 | Accepted (supersedes 0022, and 0025's grant for a restricted policy; its one click per person is superseded by [0036](0036-invited-family-wait-for-the-owners-approval.md): two clicks, with the owner's approval) | Family plan D18 (and D4) |
 | [0033](0033-go-tests-use-testify-assert-and-require.md) | Go tests use testify's assert and require | 20 Dec 2026 | Accepted | The owner's request in a Claude Code session |
+| [0035](0035-the-store-notices-a-join-by-comparing-the-tailnets-devices.md) | The store notices a join by comparing the tailnet's devices | 23 Dec 2026 | Accepted | Family plan D23, after the S8 check by hand |
+| [0036](0036-invited-family-wait-for-the-owners-approval.md) | Invited family wait for the owner's approval | 23 Dec 2026 | Accepted (supersedes 0032's one click per person) | Family plan D22 |
 
 Notes:
 

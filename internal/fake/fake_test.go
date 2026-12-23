@@ -334,3 +334,66 @@ func TestTailnetServesTheAppPortsAskedFor(t *testing.T) {
 	assert.False(t, tailnet.Serves(8400), "after StopApp(8400): Serves(8400)")
 	assert.True(t, tailnet.Serves(8401), "after StopApp(8400): Serves(8401)")
 }
+
+func TestTailnetDevicesAreThoseThatJoined(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	none, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	laptop := core.Device{ID: "n1", Name: "laptop", Owner: core.Person{Login: "gman@example.com", Name: "Gman"}}
+	phone := core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "Sam"}}
+
+	tailnet.AddDevice(laptop)
+	tailnet.AddDevice(phone)
+
+	devices, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{laptop, phone}, devices)
+	// A copy: changing it changes nothing on the tailnet.
+	devices[0].Name = "changed"
+	again, err := tailnet.Devices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []core.Device{laptop, phone}, again)
+
+	tailnet.DevicesErr = errors.New("not running")
+	_, err = tailnet.Devices(t.Context())
+	assert.EqualError(t, err, "not running")
+}
+
+func TestTailnetHTTPSOff(t *testing.T) {
+	tailnet := fake.NewTailnet(fake.TailnetDomain)
+	off, link, err := tailnet.HTTPSOff(t.Context())
+	require.NoError(t, err)
+	assert.False(t, off, "HTTPSOff() while HTTPS is on")
+	assert.Empty(t, link)
+
+	tailnet.TurnHTTPSOff("https://login.tailscale.com/f/serve?node=n1")
+
+	off, link, err = tailnet.HTTPSOff(t.Context())
+	require.NoError(t, err)
+	assert.True(t, off, "HTTPSOff() once HTTPS is off")
+	assert.Equal(t, "https://login.tailscale.com/f/serve?node=n1", link)
+	tailnet.HTTPSErr = errors.New("not running")
+	_, _, err = tailnet.HTTPSOff(t.Context())
+	assert.EqualError(t, err, "not running")
+}
+
+// Until the store's node is on the tailnet, it can't tell the devices on
+// it, nor whether HTTPS is off; with HTTPS off it's on the tailnet, with no
+// name there.
+func TestTailnetNeedsTheStoreOnIt(t *testing.T) {
+	tailnet := fake.NewTailnet("")
+
+	_, err := tailnet.Devices(t.Context())
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "Devices() before joining")
+	_, _, err = tailnet.HTTPSOff(t.Context())
+	assert.ErrorIs(t, err, core.ErrNotOnTailnet, "HTTPSOff() before joining")
+
+	tailnet.TurnHTTPSOff("")
+
+	_, err = tailnet.Devices(t.Context())
+	assert.NoError(t, err, "Devices() while HTTPS is off")
+	off, _, err := tailnet.HTTPSOff(t.Context())
+	require.NoError(t, err)
+	assert.True(t, off)
+}

@@ -45,7 +45,7 @@ To change an app that's already in Humhive, update it: write the whole new HTML 
 
 To remove an app, call remove_app with its slug, only when the user asks for that. Its link then stops working. If there's no app with that slug, call list_apps for the right one.
 
-Until Humhive has joined the user's tailnet, apps have no link yet: the reply says so. Ask the user to log in to Tailscale with the "Log in to Tailscale" link at the top of the store page (the reply gives its address; or, failing that, the login link in the service log: ` + "`journalctl --user -u humhive`" + `; if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again), then call list_apps for the links.
+Until Humhive serves on the user's tailnet, apps have no link yet: the reply says so. Humhive first waits for the user to log in to Tailscale, then, if HTTPS certificates are off in their tailnet, for those to be turned on. Ask the user to open the store page (the reply gives its address): at the top it shows a "Log in to Tailscale" link while Humhive waits for the login, or a "Turn on HTTPS" link while it waits for HTTPS certificates. If the page shows neither link, check ` + "`journalctl --user -u humhive`" + `, the service log, which has the same link; if it's not there, ` + "`systemctl --user restart humhive`" + ` shows it again. Then call list_apps for the links.
 
 list_apps lists the apps already in Humhive, with their slugs and links.`
 
@@ -204,14 +204,17 @@ var markdownEscaper = strings.NewReplacer(
 // markdownText returns text with Markdown's special characters escaped.
 func markdownText(text string) string { return markdownEscaper.Replace(text) }
 
-// notJoined tells the assistant what to do when the store hasn't joined the
-// tailnet yet, so its apps have no links: log in with the link on the store
-// page at page, the store's local address.
+// notJoined tells the assistant what to do when the store doesn't serve on
+// the tailnet yet, so its apps have no links: it waits for the user's
+// Tailscale login, or for HTTPS certificates to be turned on, and the store
+// page at page, the store's local address, gives the link for whichever.
 func notJoined(page string) string {
-	return "Humhive hasn't joined the user's tailnet yet. Ask the user to log in to Tailscale with the " +
-		"\"Log in to Tailscale\" link at the top of the store page, " + page + " (or, failing that, the login link " +
-		"in the service log: `journalctl --user -u humhive`; if it's not there, `systemctl --user restart humhive` " +
-		"shows it again), then call list_apps for the app's link."
+	return "Humhive isn't serving on the user's tailnet yet. It waits for the user to log in to Tailscale, or, " +
+		"once it has joined, for HTTPS certificates to be turned on in their tailnet. Ask the user to open the store page, " +
+		page + ": at the top it shows a \"Log in to Tailscale\" link while Humhive waits for the login, or a " +
+		"\"Turn on HTTPS\" link while it waits for HTTPS certificates. If the page shows neither link, check " +
+		"`journalctl --user -u humhive`, the service log, which has the same link; if it's not there, " +
+		"`systemctl --user restart humhive` shows it again. Then call list_apps for the app's link."
 }
 
 func listApps(store Store, noLink string) mcp.ToolHandlerFor[struct{}, any] {
