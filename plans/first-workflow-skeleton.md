@@ -51,7 +51,7 @@ As when the plan was agreed (13 Dec 2026).
   - Playwright for end-to-end tests against the Flutter web build.
 - Spike code isn't imported by the store.
 - When a manual check in Claude Code shows a gap, look at the raw tool output first (Ctrl+O, or the MCP result itself) before deciding why; D37 fixed the wording for a cause that D38 later showed was wrong.
-- Security layers are deliberately left out of this plan: CSP, the sandboxed frame, per-app origins, the dependency allowlist and caller identity (WhoIs). Nothing in the skeleton should make them harder to add. The local API is still guarded against cross-site requests and DNS rebinding (S1).
+- Security layers are deliberately left out of this plan: CSP (since the family plan's S6), the sandboxed frame, per-app origins, the dependency allowlist and caller identity (WhoIs). Nothing in the skeleton should make them harder to add. The local API is still guarded against cross-site requests and DNS rebinding (S1).
 
 ## Decisions
 
@@ -60,7 +60,7 @@ As when the plan was agreed (13 Dec 2026).
 | D1 | First platform and client | Linux (Omarchy) and Claude Code | Claude desktop on macOS or Windows; an unofficial Linux build of Claude desktop | User |
 | D2 | Where the store runs | On the same machine as Claude Code. One `humhive` binary does both jobs: `humhive serve` runs the store, and `humhive mcp` is a stdio MCP server that Claude Code starts. Recorded as [ADR 0012](../docs/adr/0012-one-binary-store-and-local-mcp-server-for-now.md) | A separate host on the tailnet | User |
 | D3 | How apps are reached | tsnet as **one** tailnet node, with apps at `https://humhive.<tailnet>.ts.net/apps/<slug>/` and a real `ts.net` certificate. All apps share one origin for now. Recorded as [ADR 0013](../docs/adr/0013-one-tsnet-node-and-one-origin-for-now.md) | The host's `tailscale serve`; one tailnet node per app | User |
-| D4 | What the store does to an app's HTML | Serves it as-is, plus an injected web manifest and a generated icon (name from `<title>`). The stored HTML stays as uploaded and the tags are injected when serving, so later slices can change them and nothing is injected twice. No CSP, wrapper or service worker | Serving it fully as-is; adding a service worker now | User |
+| D4 | What the store does to an app's HTML | Serves it as-is, plus an injected web manifest and a generated icon (name from `<title>`). The stored HTML stays as uploaded and the tags are injected when serving, so later slices can change them and nothing is injected twice. No CSP, wrapper or service worker (CSP since the family plan's S6) | Serving it fully as-is; adding a service worker now | User |
 | D5 | How Claude learns the rules | The MCP server's instructions and tool descriptions, plus one minimal `SKILL.md`. Recorded as [ADR 0014](../docs/adr/0014-claude-learns-the-rules-from-the-mcp-server-and-one-skill.md) | MCP instructions only; a Claude Code plugin | User |
 | D6 | What "install" means | `go build`, then `humhive install`. That command runs `claude mcp add`, installs the skill into `~/.claude/skills`, and sets up a systemd user service for `humhive serve`. The first run prints the Tailscale login link. Recorded as [ADR 0015](../docs/adr/0015-humhive-install-sets-up-a-systemd-user-service.md) | Manual steps in a README; a curl install script | User |
 | D7 | Code bar | The full design from BRAINSTORM ([Code design](../docs/code-design.md)), from the first slice. Recorded as [ADR 0016](../docs/adr/0016-ports-and-adapters-with-fakes-and-the-testing-bar.md), its GraphQL part as [ADR 0005](../docs/adr/0005-one-graphql-schema-is-the-api-contract.md) | Go only with plain tests; ports and 100% without GraphQL or Flutter | User |
@@ -328,7 +328,7 @@ These are now tracked in the [roadmap](../ROADMAP.md).
   - different names for the wrapper and the frame.
 - **Security layers:**
   - each app on its own origins ([step 6](../docs/architecture.md#the-original-target-drop-an-html-file): per-app names, and how they're authorised);
-  - the CSP with inline-script hashes;
+  - the CSP with inline-script hashes (built in the family plan's S6, with inline scripts as same-origin files, [ADR 0031](../docs/adr/0031-inline-scripts-are-served-as-same-origin-files.md));
   - the sandboxed frame and wrapper (setup b);
   - the dependency allowlist and vendoring;
   - the upload checks (WebRTC, resource hints, cookies);

@@ -60,6 +60,9 @@ func TestEveryRouteIgnoresAFullCookieJarAndSetsNoCookies(t *testing.T) {
 			requests: []cookieRequest{
 				{http.MethodGet, "/", false},
 				{http.MethodHead, "/", false},
+				{http.MethodGet, samsScript, false},
+				{http.MethodHead, samsScript, false},
+				{http.MethodGet, "/__inline/" + hexSHA("other()") + ".js", false},
 				{http.MethodGet, "/manifest.webmanifest", false},
 				{http.MethodGet, "/icon-192.png", false},
 				{http.MethodGet, "/icon-512.png", false},
@@ -71,7 +74,7 @@ func TestEveryRouteIgnoresAFullCookieJarAndSetsNoCookies(t *testing.T) {
 		"an app not shared with the caller": {
 			handler:  as(kim, NewAppHandler(service, 8400)),
 			host:     domain + ":8400",
-			requests: []cookieRequest{{http.MethodGet, "/", false}},
+			requests: []cookieRequest{{http.MethodGet, "/", false}, {http.MethodGet, samsScript, false}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
