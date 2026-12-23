@@ -1,10 +1,16 @@
 # Runs the quality suite (quality/, ADR 0030) with `rake quality`: godog
 # scenarios that build humhive, as released and as the end-to-end test
 # build (-tags e2e), and check its quality requirements against it. Every
-# scenario runs here, @security and @privacy ones included, so they're all
-# in the per-PR gate; a noisy measure, such as a timing, may later run apart
-# from it. Called by ci.yml, which runs it only when the store, the suite or
-# the toolchain change (the path list is there).
+# scenario runs here, @security and @privacy ones included. Called by
+# ci.yml, which runs it on every push, pull request and merge-queue entry
+# that touches the suite's inputs: its path list covers everything the
+# scenarios build humhive from or read (the Go module, schema.graphql,
+# testdata/, quality/) and what runs them (the Rake task, the toolchain
+# pins, these workflows). A change to nothing on that list can't change a
+# scenario's result, so skipping it there still has the @security and
+# @privacy scenarios hold on every change, as ADR 0030 asks ("always run in
+# the per-PR gate"). A noisy measure, such as a timing, may later run apart
+# from the gate.
 name: quality
 
 on:

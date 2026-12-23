@@ -202,12 +202,7 @@ func (w *world) graphQL(body io.Reader, contentType string, data any) error {
 	if err != nil {
 		return err
 	}
-	var reply struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
+	var reply apiReply
 	if err := json.Unmarshal([]byte(a.body), &reply); err != nil {
 		return fmt.Errorf("the API answered %v", a)
 	}
@@ -215,6 +210,14 @@ func (w *world) graphQL(body io.Reader, contentType string, data any) error {
 		return fmt.Errorf("the API said: %s", reply.Errors[0].Message)
 	}
 	return json.Unmarshal(reply.Data, data)
+}
+
+// apiReply is a GraphQL answer, its data left undecoded.
+type apiReply struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
 }
 
 // listed is the apps the store lists for its admin.
@@ -542,10 +545,35 @@ func (w *world) storeSteps(sc *godog.ScenarioContext) {
 			return nil
 		})
 	})
-	sc.Then(`^the store refuses it$`, func() error {
+	sc.Then(`^the store refuses it as too large$`, func() error {
 		return w.everyAnswer(func(a answer) error {
-			if a.status == http.StatusOK && !strings.Contains(a.body, `"errors"`) {
-				return errors.New("the store took it")
+			var reply apiReply
+			if err := json.Unmarshal([]byte(a.body), &reply); err != nil {
+				return fmt.Errorf("it isn't an API answer: %w", err)
+			}
+			if string(reply.Data) != "null" || len(reply.Errors) != 1 || !strings.Contains(reply.Errors[0].Message, "request body too large") {
+				return errors.New(`want no data and the one error "request body too large"`)
+			}
+			return nil
+		})
+	})
+	sc.When(`^I open the store page, its API and "([^"]*)" at each of their addresses$`, func(title string) error {
+		requests, err := w.appFiles(title)
+		if err != nil {
+			return err
+		}
+		for _, address := range []string{w.store.loopback, w.store.tailnet} {
+			api, _ := http.NewRequest(http.MethodPost, address+"/graphql", strings.NewReader(`{"query":"{ me { login } apps { slug } tailnet { loginLink domain } }"}`))
+			api.Header.Set("Content-Type", "application/json")
+			api.Header.Set("X-Humhive", "1")
+			requests = append(requests, mustGet(address+"/"), api, mustGet(address+"/apps/"+w.apps[title].Slug+"/"))
+		}
+		return w.askAll(requests...)
+	})
+	sc.Then(`^no answer sets a cookie$`, func() error {
+		return w.everyAnswer(func(a answer) error {
+			if cookies := a.header.Values("Set-Cookie"); len(cookies) > 0 {
+				return fmt.Errorf("it sets the cookies %q", cookies)
 			}
 			return nil
 		})
@@ -646,7 +674,10 @@ func (w *world) deployWithMCP(title string, mib int) error {
 
 // olderDatabase writes a store database as humhive wrote it before apps had
 // owners (testdata/before-owners.sql), holding two apps, each with an
-// earlier version, where the store started next will find it.
+// earlier version, where the store started next will find it. It's a file
+// the binary reads as it starts, laid out before it runs, as Testing levels
+// in docs/code-design.md allows; once the store runs, its state is reached
+// only through its API.
 func (w *world) olderDatabase(first, second string) error {
 	home, err := w.temp("data")
 	if err != nil {

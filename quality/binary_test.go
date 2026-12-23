@@ -173,13 +173,15 @@ func (w *world) binarySteps(sc *godog.ScenarioContext) {
 		return err
 	})
 	sc.Then(`^it stops within (\d+) seconds with exit code (\d+), saying "([^"]*)"$`, func(seconds, code int, says string) error {
-		if !w.run.failed || w.run.code != code || !strings.Contains(w.run.output, says) {
-			return fmt.Errorf("humhive exited with code %d, want %d saying %q:\n%s", w.run.code, code, says, w.run.output)
-		}
-		if limit := time.Duration(seconds) * time.Second; w.run.took > limit {
-			return fmt.Errorf("humhive took %v to stop, want at most %v", w.run.took, limit)
-		}
-		return nil
+		return w.stoppedSaying(seconds, code, func(output string) bool { return strings.Contains(output, says) }, says)
+	})
+	sc.Then(`^it stops within (\d+) seconds with exit code (\d+), saying the tailnet failed$`, func(seconds, code int) error {
+		// Its last line, the error it stopped with: the earlier ones say
+		// it's joining the tailnet.
+		return w.stoppedSaying(seconds, code, func(output string) bool {
+			lines := strings.Split(strings.TrimSpace(output), "\n")
+			return strings.Contains(strings.ToLower(lines[len(lines)-1]), "tailnet")
+		}, "that the tailnet failed")
 	})
 
 	var released []string
@@ -220,7 +222,10 @@ func (w *world) binarySteps(sc *godog.ScenarioContext) {
 	})
 
 	var started time.Time
-	sc.Given(`^the laptop's only way to the internet is a proxy that records where each connection goes$`, w.startProxy)
+	// Only what the store sends through the proxy is recorded: it's told
+	// to use it, as Tailscale's code does for every connection it makes to
+	// Tailscale, but nothing stops a direct connection.
+	sc.Given(`^the laptop has a proxy to the internet that records where each connection through it goes$`, w.startProxy)
 	sc.When(`^the store starts and tries to join Tailscale for (\d+) seconds$`, func(seconds int) error {
 		bin, err := release.binary()
 		if err != nil {
@@ -257,4 +262,16 @@ func (w *world) binarySteps(sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+}
+
+// stoppedSaying checks the last command stopped within seconds with the
+// exit code, and that its output passes says (described by what).
+func (w *world) stoppedSaying(seconds, code int, says func(string) bool, what string) error {
+	if !w.run.failed || w.run.code != code || !says(w.run.output) {
+		return fmt.Errorf("humhive exited with code %d, want %d saying %s:\n%s", w.run.code, code, what, w.run.output)
+	}
+	if limit := time.Duration(seconds) * time.Second; w.run.took > limit {
+		return fmt.Errorf("humhive took %v to stop, want at most %v", w.run.took, limit)
+	}
+	return nil
 }

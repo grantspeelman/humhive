@@ -84,7 +84,8 @@ func (w *world) runInstall(asRoot bool) error {
 	cmd := exec.Command(bin, "install")
 	cmd.Env = []string{"HOME=" + in.home, "PATH=" + in.bin + ":/usr/bin:/bin"}
 	switch {
-	case asRoot && os.Geteuid() != 0:
+	case asRoot:
+		// Never as the machine's real root, even when the suite is root.
 		if err := asRootUser(cmd); err != nil {
 			return err
 		}
@@ -106,7 +107,7 @@ func (w *world) runInstall(asRoot bool) error {
 	start := time.Now()
 	done := make(chan error, 1)
 	if err := cmd.Start(); err != nil {
-		return err
+		return fmt.Errorf("starting humhive install: %w", err)
 	}
 	go func() { done <- cmd.Wait() }()
 	select {

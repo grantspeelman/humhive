@@ -16,7 +16,7 @@ Go tests use [testify](https://github.com/stretchr/testify) ([ADR 0033](../adr/0
 - Add a short failure message when the values alone wouldn't say which check failed: in a loop without a subtest, or among several similar checks in one test.
 - For a service on an in-memory SQLite store with fakes, use `storetest.NewService` from `internal/storetest` rather than wiring one up again.
 
-godog step functions, in `features/` and in the planned `quality/` suite ([ADR 0030](../adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)), return errors, because godog needs that, and are outside this convention.
+godog step functions, in `features/` and in the `quality/` suite ([ADR 0030](../adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)), return errors, because godog needs that, and are outside this convention.
 
 `internal/core/name_test.go` is a worked example; `internal/sqlite/store_test.go` shows `require.NoError` for setup and error assertions such as `assert.ErrorIs`.
 

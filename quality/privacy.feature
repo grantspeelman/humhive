@@ -4,7 +4,7 @@ Feature: The store keeps what I do to itself
 
   @privacy
   Scenario: The store sends no logs to Tailscale
-    Given the laptop's only way to the internet is a proxy that records where each connection goes
+    Given the laptop has a proxy to the internet that records where each connection through it goes
     When the store starts and tries to join Tailscale for 5 seconds
     Then it has tried Tailscale's control server, "controlplane.tailscale.com", but never "log.tailscale.com"
 

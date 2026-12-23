@@ -8,10 +8,10 @@ import (
 	"syscall"
 )
 
-// asRootUser can't make cmd run as root without the suite being root: that
-// needs Linux's user namespaces.
+// asRootUser can't make cmd run as root confined to a user namespace: that
+// needs Linux.
 func asRootUser(*exec.Cmd) error {
-	return errors.New("running humhive install as root needs the suite to run as root, or on Linux")
+	return errors.New("running humhive install as root, confined to a user namespace, needs Linux")
 }
 
 // asUser makes cmd run as the user and group uid, which needs the suite to

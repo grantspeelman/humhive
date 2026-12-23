@@ -2,10 +2,11 @@ Feature: The store works whatever apps do with cookies
   So that an app can't sign me out or break the store,
   the store needs no cookies and copes with a full cookie jar.
 
-  @security @pending @s7
+  @security @s7
   Scenario: The store sets no cookies
     Given the store is running
-    When I open the store page and an app
+    And I have added an app titled "Todo list"
+    When I open the store page, its API and "Todo list" at each of their addresses
     Then no answer sets a cookie
 
   @security @pending @s7

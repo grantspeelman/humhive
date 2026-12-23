@@ -6,7 +6,7 @@ Feature: The store keeps working, and says so when it can't
   Scenario: The store stops with a message when it can't join the tailnet
     Given the store can't keep its Tailscale state
     When the store starts
-    Then it stops within 30 seconds with exit code 1, saying "humhive serve: on the tailnet:"
+    Then it stops within 30 seconds with exit code 1, saying the tailnet failed
 
   @reliability
   Scenario: Apps from an older store survive its upgrade
@@ -18,7 +18,7 @@ Feature: The store keeps working, and says so when it can't
   Scenario: The store refuses an upload over 10 MiB
     Given the store is running
     When I add an app titled "Huge" of 10 MiB and one byte
-    Then the store refuses it
+    Then the store refuses it as too large
     And "Huge" isn't in my apps
 
   @reliability

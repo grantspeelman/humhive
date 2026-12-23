@@ -80,7 +80,7 @@ These D-numbers collide with the first plan's, so code that cites one names this
 
 ## Slices
 
-The scenarios for these slices are written in `features/` and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`, `@s8`). A slice removes `@pending` from its scenarios when it builds them. A scenario tagged `@assumed` was inferred and is still to check with the owner; the rest are the owner's decisions. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
+The scenarios for these slices are written in `features/`, or, for a quality requirement, in `quality/` ([ADR 0030](../docs/adr/0030-quality-requirements-are-godog-scenarios-in-their-own-suite.md)), and tagged `@pending` (godog skips them), plus a tag naming the slice that builds them (`@s1`, `@s2`, `@s3`, `@s5`, `@s6`, `@s7`, `@s8`). A slice removes `@pending` from its scenarios when it builds them. A scenario tagged `@assumed` was inferred and is still to check with the owner; the rest are the owner's decisions. The [discovery doc](../docs/discovery/family-security-layers.md) holds the assumptions behind them and the owner's answers.
 
 - [x] **S1: Who's calling** (thinnest path that proves the idea)
   - Aim: the store knows who each tailnet caller is (Tailscale WhoIs), counts callers on the loopback listener as the admin (D9, ADR 0024), records the admin's login in SQLite at first join, and records an owner for every app (existing apps go to the admin). A `me` query returns the caller, and the store page shows who you're signed in as.
@@ -112,20 +112,20 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Areas: `internal/core` (choosing a port and never reusing it), `internal/sqlite` (storing each app's port and the retired ones), `internal/tailnet` (the `Tailnet` port opens and closes a listener per app at run time, not just one Serve), `internal/web` (routing by listener), `internal/fake` (`fake.LocalTailnet` maps each stored app port to a free loopback port), `internal/core` (links), `e2e/`, `docs/adr/` (ADR 0013's status).
   - Done check: godog scenarios (each app has its own private address; old links redirect; the API answers only on the store's name; a removed app's port is never given to a later app, even one with the same slug); a Playwright test deploys a hostile app that tries to read another app's `localStorage` and to call `/graphql`, and both fail; `rake go:cover` and `rake e2e` pass.
   - Depends on: S3, Spike S4 · rests on [A1], [A2]
-  - Scenarios: the three `@s5` scenarios in `features/apps.feature`; the two existing scenarios there move to the new addresses. The `@s5` scenarios speak of addresses, not names; S5 checks their wording against ports when it builds them.
+  - Scenarios: the `@s5` scenarios in `features/apps.feature`, and "An app's address can't be used to manage the store", which moved to `quality/store_api.feature` once the quality suite was built; the two existing scenarios there move to the new addresses. The `@s5` scenarios speak of addresses, not names; S5 checks their wording against ports when it builds them.
 - [x] **S6: CSP and strict headers, inline scripts as same-origin files**
   - Note: first planned as "CSP with inline-script hashes" ([ADR 0009](../docs/adr/0009-hash-based-script-src-for-inline-scripts.md)); after the security review, [ADR 0031](../docs/adr/0031-inline-scripts-are-served-as-same-origin-files.md) (D17) replaced the hashes with same-origin files.
   - Aim: every response on an app's port carries a strict Content-Security-Policy (`connect-src 'self'`, `script-src 'self'` with no outside scripts and no hash sources, `worker-src 'none'`) and the other strict headers, checked against a named checklist; the store moves the page's inline scripts into `__inline/<sha256>.js` files on the app's port as it serves it (D17). `'self'` is the app's own port origin (S5), so the CSP doesn't reach the store's API either. Known gaps: WebRTC and host-name lookups, and top-page navigation and pop-ups (until the sandboxed frame arrives).
   - Areas: `internal/web` (headers, moving inline scripts into files at serve time from the stored HTML), `e2e/`.
   - Done check: unit tests against the checklist; a Playwright hostile app whose outside fetch, outside script (with a matching `integrity` too), form post elsewhere, service worker and calls to the store's API are all blocked; a normal sample app still works.
   - Depends on: S5
-  - Scenarios: none in godog (unit and Playwright tests).
+  - Scenarios: the `@s6` scenarios in `quality/framing.feature` and `quality/app_reach.feature`, written once the quality suite was built; the browser's blocking stays in the unit and Playwright tests.
 - [ ] **S7: The store's cookie rules**
   - Aim: the store sets no cookies at all, since apps share its cookies across ports (ADRs 0025 and 0029); keeps no sessions in cookies; and tolerates oversized `Cookie` headers up to a browser's full cookie jar.
   - Areas: `internal/web`, `e2e/`.
   - Done check: unit tests; a Playwright test where an app floods the tailnet-wide cookie jar and the store page and other apps still load.
   - Depends on: S5
-  - Scenarios: none in godog (unit and Playwright tests).
+  - Scenarios: the `@s7` scenarios in `quality/cookies.feature` (the store sets no cookies passes already; the full and blocked cookie jars are `@pending`), with unit and Playwright tests.
 - [ ] **S8: Ready for family**
   - Aim:
     - The check by hand first, on the owner's real tailnet with the default policy and the store's node untagged, answers the open question below: can the store get Tailscale's link to turn on HTTPS certificates, does the store's node see a new person's device join (its peers and their owners in its netmap) without an API credential, does the default policy let family use an exit node the owner runs (check [Tailscale: sample policies](https://tailscale.com/kb/1192/acl-samples) and the policy syntax docs), and is device approval off by default?
@@ -135,7 +135,7 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Areas: `frontend/` (the walkthrough), `internal/core` (extending the `Tailnet` port in `internal/core/ports.go` first, per [ADR 0016](../docs/adr/0016-ports-and-adapters-with-fakes-and-the-testing-bar.md)), `internal/tailnet` (noticing a new device, the HTTPS check), `internal/fake`, `schema.graphql`, `internal/gql`, `features/`, `e2e/`, `README.md`, `docs/threat-model.md`, `docs/architecture.md`, `docs/ux.md`, `ROADMAP.md`, `plans/first-workflow-skeleton.md`, this plan.
   - Done check: godog scenarios pass under `go test ./...`; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test of the walkthrough in `rake e2e`; the tests cover the joiner's name shown as plain text (a name with markup in it) and starting over from the waiting step; and by hand, a family member invited with one click and no policy change, signed in as themselves on their phone, scans the store page's QR code, opens a Family app, and gets "not shared with you" on a Just me app.
   - Depends on: S6, S7 · rests on [A2]
-  - Scenarios: `features/letting_someone_in.feature` (all eight).
+  - Scenarios: `features/letting_someone_in.feature` (all eight), and the `@pending @s8` scenarios in `quality/store_page_links.feature` and `quality/onboarding.feature`.
 
 ## Later slices (agreed out of scope for this plan)
 
