@@ -9,8 +9,15 @@ Feature: Log in to put the store on my tailnet
     When the store joins my tailnet as "humhive.tail-test.ts.net"
     Then the store no longer asks me to log in
 
-  @s8
+  @assumed @s8
   Scenario: The store asks me to turn on HTTPS when it's off
     Given HTTPS certificates are off in the tailnet
     When I open the store
     Then the store asks me to turn on HTTPS
+
+  @assumed @s8
+  Scenario: Only the admin is asked to turn on HTTPS
+    Given HTTPS certificates are off in the tailnet
+    And I am signed in as "Sam"
+    When I open the store
+    Then the store doesn't ask me to turn on HTTPS

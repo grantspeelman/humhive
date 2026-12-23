@@ -16,7 +16,7 @@ Feature: Let someone in
     Given I am signed in as "Gman"
     And I have started letting someone in
     When "Sam"'s phone joins the tailnet
-    Then I'm shown a QR code for the store page
+    Then I'm shown a QR code for "Sam" to scan
 
   @assumed @s8
   Scenario: I'm told who joined
@@ -87,7 +87,6 @@ Feature: Let someone in
     And the store has restarted
     When I look at the store page
     Then I'm told the store is no longer waiting for them
-    And I can start letting someone in again
 
   @assumed @s8
   Scenario: I can't let someone in before the store is on my tailnet

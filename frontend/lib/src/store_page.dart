@@ -192,8 +192,12 @@ class _StorePageState extends State<StorePage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Humhive')),
       // One scroll view, banners and all, so nothing overflows on a small
-      // screen with large text.
+      // screen with large text. Its padding replaces the list's own, so it
+      // keeps the safe area's bottom inset.
       body: ListView(
+        padding: EdgeInsets.only(
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           if (!_failed && loginLink != null)
             _LinkBanner(
@@ -265,9 +269,13 @@ class _StorePageState extends State<StorePage> {
     }
     final me = store.me;
     return [
+      // With the cards' own margins of 4: 20 above the first card and at
+      // its sides, and 8 between cards, as before the header scrolled with
+      // them.
+      const SizedBox(height: 16),
       for (final app in apps)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: _AppCard(
             app: app,
             // Someone else's app says whose it is.

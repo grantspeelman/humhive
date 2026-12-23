@@ -137,7 +137,7 @@ The scenarios for these slices are written in `features/` and tagged `@pending` 
   - Areas: `frontend/` (the walkthrough), `internal/core` (extending the `Tailnet` port in `internal/core/ports.go` first, per [ADR 0016](../docs/adr/0016-ports-and-adapters-with-fakes-and-the-testing-bar.md)), `internal/tailnet` (noticing a new device, the HTTPS check), `internal/fake`, `schema.graphql`, `internal/gql`, `features/`, `e2e/`, `README.md`, `docs/threat-model.md`, `docs/architecture.md`, `docs/ux.md`, `docs/spike-findings.md`, `docs/adr/` (ADRs 0035 and 0036), `ROADMAP.md`, `plans/first-workflow-skeleton.md`, this plan.
   - Done check: godog scenarios pass under `go test ./...`; `rake go:cover` and `rake flutter:cover` at 100%; a Playwright test of the walkthrough in `rake e2e`; the tests cover the joiner's name shown as plain text (a name with markup in it) and starting over from the waiting step; and by hand, a family member invited with two clicks (the invite link and the approval) and no policy change, signed in as themselves on their phone, scans the store page's QR code, opens a Family app, and gets "not shared with you" on a Just me app.
   - Depends on: S6, S7 · rests on [A2]
-  - Scenarios: the scenarios in `features/letting_someone_in.feature`.
+  - Scenarios: the scenarios in `features/letting_someone_in.feature`, and the two `@s8` scenarios in `features/tailnet_login.feature` (asking the admin, and only the admin, to turn on HTTPS).
 
 ## Later slices (agreed out of scope for this plan)
 

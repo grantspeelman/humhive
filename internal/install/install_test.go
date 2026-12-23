@@ -465,7 +465,8 @@ func TestTheSkillHasTheBuildRules(t *testing.T) {
 		"every deploy that gives a link, updates included", "no link yet",
 		"open the store page (the reply gives its address) and follow the link at the top",
 		`"Log in to Tailscale" or "Turn on HTTPS"`,
-		"Once the user has done that, call `list_apps`", "To change or fix an app, update it",
+		"Once the user has done that, call `list_apps`", "If `list_apps` still says no link yet, pass on its request the same way.",
+		"To change or fix an app, update it",
 		"run `humhive install` and then start a new Claude Code session",
 	} {
 		assert.Contains(t, body, want)

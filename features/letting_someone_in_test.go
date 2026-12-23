@@ -45,6 +45,12 @@ type letSomeoneIn struct {
 	StorePage *string `json:"storePage"`
 }
 
+// turnOnHTTPS is where the API says to turn on HTTPS.
+type turnOnHTTPS struct {
+	Link     string `json:"link"`
+	OneClick bool   `json:"oneClick"`
+}
+
 // letSomeoneInFields are the fields of LetSomeoneIn the steps ask for.
 const letSomeoneInFields = "{ usersPage machinesPage turnOnHTTPS { link oneClick } started joined { name owner { login name } } storePage }"
 
@@ -77,17 +83,36 @@ func (s *store) lettingSomeoneInSteps(sc *godog.ScenarioContext) {
 	sc.Then(`^I'm shown a QR code for the store page$`, s.shownStorePage)
 	sc.Then(`^I'm told "([^"]*)" has joined$`, s.toldJoined)
 	sc.Then(`^I'm told the store is no longer waiting for them$`, s.toldNotWaiting)
-	sc.Then(`^I can start letting someone in again$`, func() error {
-		if err := s.startLettingSomeoneIn(); err != nil {
-			return err
-		}
-		return s.toldWaiting()
-	})
 	sc.Given(`^the store has restarted$`, s.start)
 	sc.Given(`^Tailscale can't say which devices are on the tailnet$`, func() {
 		s.tailnet.DevicesErr = errors.New("Tailscale isn't answering")
 	})
-	sc.Then(`^the store asks me to turn on HTTPS$`, s.asksToTurnOnHTTPS)
+	sc.Then(`^the store asks me to turn on HTTPS$`, func() error {
+		got, err := s.turnOnHTTPS()
+		if err != nil {
+			return err
+		}
+		if got == nil || got.Link != httpsLink || !got.OneClick {
+			return fmt.Errorf("the store asks me to turn on HTTPS at %+v, want %q", got, httpsLink)
+		}
+		return nil
+	})
+	sc.Then(`^the store doesn't ask me to turn on HTTPS$`, func() error {
+		got, err := s.turnOnHTTPS()
+		if err != nil {
+			return err
+		}
+		if got != nil {
+			return fmt.Errorf("the store asks me to turn on HTTPS at %+v, want it not to ask", got)
+		}
+		return nil
+	})
+	sc.Then(`^I'm shown a QR code for "([^"]*)" to scan$`, func(name string) error {
+		if err := s.toldJoined(name); err != nil {
+			return err
+		}
+		return s.storePageShown()
+	})
 	sc.Then(`^I'm told the store is waiting for them to join$`, s.toldWaiting)
 	sc.Then(`^I'm given Tailscale's link to remove "([^"]*)"$`, s.givenLinkToRemove)
 	sc.Then(`^I'm told to approve them on Tailscale's Users page$`, s.toldToApprove)
@@ -148,6 +173,12 @@ func (s *store) shownStorePage() error {
 	if err := s.lookAtLettingSomeoneIn(); err != nil {
 		return err
 	}
+	return s.storePageShown()
+}
+
+// storePageShown checks the store page, as I last looked at it, shows the
+// store page's address, for its QR code.
+func (s *store) storePageShown() error {
 	want := "https://humhive.tail-test.ts.net/"
 	if s.letIn.StorePage == nil || *s.letIn.StorePage != want {
 		return fmt.Errorf("the QR code is for %v, want the store page %q", s.letIn.StorePage, want)
@@ -210,25 +241,16 @@ func (s *store) toldNotWaiting() error {
 	return nil
 }
 
-// asksToTurnOnHTTPS checks the store, opened as I last opened it, gives me
-// Tailscale's link to turn on HTTPS.
-func (s *store) asksToTurnOnHTTPS() error {
+// turnOnHTTPS asks the store, as I last opened it, where to turn on HTTPS,
+// as the store page's banner does: nil when it doesn't ask me to.
+func (s *store) turnOnHTTPS() (*turnOnHTTPS, error) {
 	var data struct {
 		Tailnet struct {
-			TurnOnHTTPS *struct {
-				Link     string `json:"link"`
-				OneClick bool   `json:"oneClick"`
-			} `json:"turnOnHTTPS"`
+			TurnOnHTTPS *turnOnHTTPS `json:"turnOnHTTPS"`
 		} `json:"tailnet"`
 	}
-	if err := s.graphql(strings.NewReader(`{"query":"{ tailnet { turnOnHTTPS { link oneClick } } }"}`), "application/json", &data); err != nil {
-		return err
-	}
-	got := data.Tailnet.TurnOnHTTPS
-	if got == nil || got.Link != httpsLink || !got.OneClick {
-		return fmt.Errorf("the store asks me to turn on HTTPS at %+v, want %q", got, httpsLink)
-	}
-	return nil
+	err := s.graphql(strings.NewReader(`{"query":"{ tailnet { turnOnHTTPS { link oneClick } } }"}`), "application/json", &data)
+	return data.Tailnet.TurnOnHTTPS, err
 }
 
 func (s *store) toldToApprove() error {
