@@ -24,7 +24,7 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 | [`features/app_owners.feature`](../../features/app_owners.feature) | S2, plus one S1 scenario (apps added before owners) | 8 (7 for S2, 1 for S1) |
 | [`features/sharing.feature`](../../features/sharing.feature) | S3 | 9 |
 | [`features/apps.feature`](../../features/apps.feature) (the nine `@s5` scenarios) | S5 | 9 |
-| [`features/letting_someone_in.feature`](../../features/letting_someone_in.feature) | S8 | 8 |
+| [`features/letting_someone_in.feature`](../../features/letting_someone_in.feature) | S8 | the scenarios in `letting_someone_in.feature` |
 
 ## Assumptions
 
@@ -43,6 +43,8 @@ S1 (who's calling): every other layer checks the caller, so identity comes first
 13. Until someone joins, the walkthrough says the store is waiting for them, with a way to start over for a lost or expired link (unused invite links expire after 30 days): inferred, so that scenario is `@assumed` (check with: owner).
 14. The store can't know whom the owner expects, so it always names exactly who joined, with Tailscale's link to remove them if it wasn't who the owner expected (say, a leaked link was used by someone else): inferred, so that scenario is `@assumed` (check with: owner).
 15. When every app address has been given out, a new app is refused with "the store has given out every app address it has (ports 8400 to 8999) and never gives one out twice, so it can't add a new app, even after removing one; replace an app you no longer need instead, by updating it with the new app": S5 chose the wording, and the owner confirmed it on 21 Dec 2026 (see Answered questions), so that scenario in `apps.feature` is no longer `@assumed`.
+16. The `@assumed` scenarios S8 added in review, "I can start over while I wait", "Starting again forgets who joined before", "A joiner with no display name is named by their login" and "I'm shown Tailscale's DNS page when it gives no link to turn on HTTPS", were inferred from the family plan's S8 build notes and the first round of S8 review findings (check with: owner).
+17. Those S8 is still adding in review, "I can't let someone in before the store is on my tailnet", "I'm told when the store can't check with Tailscale", "While I wait, I can have them scan the store page's code" and "A restart stops the wait, and I can start over", were inferred the same way, from the plan's S8 build notes and the S8 review findings (check with: owner).
 
 ## Answered questions
 
@@ -95,3 +97,4 @@ The owner decided these in a discussion about making it easier to let family in 
 - 21 Dec 2026: S5 review added four scenarios for old `/apps/<slug>/` links: to an app not shared with me, to an app the store doesn't have, before the store has joined the tailnet, and on the store's laptop; and reworded assumption 15 with a next step.
 - 21 Dec 2026: the owner confirmed the full-range wording (assumption 15); its `apps.feature` scenario is no longer `@assumed`.
 - 23 Dec 2026: S8's check by hand found Tailscale's link to turn on HTTPS (assumption 10), and the owner kept User Approval on, so letting someone in is two clicks per person (the family plan's D22, [ADR 0036](../adr/0036-invited-family-wait-for-the-owners-approval.md)).
+- 23 Dec 2026: S8 review added `@assumed` scenarios to `letting_someone_in.feature` (assumptions 16 and 17); the S8 row no longer gives a count, as the file is still growing.

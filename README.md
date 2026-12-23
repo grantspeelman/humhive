@@ -83,7 +83,7 @@ its own on that name, like `https://humhive.<tailnet>.ts.net:8400/`, so apps can
 other's saved data.
 
 If HTTPS certificates are off in your tailnet, the service log says so once, with Tailscale's link,
-and the store page shows it in a banner: open it and click "Enable HTTPS". If Tailscale gives no
+and the store page shows it to you, the admin, in a "Turn on HTTPS" banner: open it and click "Enable HTTPS". If Tailscale gives no
 usable link, you get the admin console's DNS page instead: click Enable under "HTTPS Certificates",
 and turn on MagicDNS there if it's off. The store waits, checks every few seconds, and carries on by
 itself once they're on, with no restart.
