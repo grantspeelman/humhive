@@ -95,7 +95,12 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 	mux.Handle("/graphql", requireHeader(gql.NewHandler(service)))
 	mux.Handle("GET /apps/{slug}", redirectOldLink(service))
 	mux.Handle("GET /apps/{slug}/{rest...}", redirectOldLink(service))
-	return guarded(service, mux)
+	return wrapStore(service, mux)
+}
+
+// wrapStore returns the store's routes behind the guards (guarded).
+func wrapStore(service *core.Service, routes http.Handler) http.Handler {
+	return guarded(service, routes)
 }
 
 // NewAppHandler returns the handler of the app on the port, for that port's
@@ -104,7 +109,13 @@ func storeHandler(service *core.Service, page fs.FS) http.Handler {
 // Every response carries the app headers (withAppHeaders), the guards'
 // refusals, 404s and 405s included.
 func NewAppHandler(service *core.Service, port int) http.Handler {
-	return withAppHeaders(guarded(service, appRoutes(service, port)))
+	return wrapApp(service, appRoutes(service, port))
+}
+
+// wrapApp returns an app's routes behind the guards (guarded), with the app
+// headers on every response (withAppHeaders).
+func wrapApp(service *core.Service, routes http.Handler) http.Handler {
+	return withAppHeaders(guarded(service, routes))
 }
 
 // guarded returns routes behind the guards both handlers share: no

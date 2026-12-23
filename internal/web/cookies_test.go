@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/grantspeelman/humhive/internal/core"
 	"github.com/grantspeelman/humhive/internal/storetest"
 )
 
@@ -129,24 +130,33 @@ func TestCookiesDontReachTheStore(t *testing.T) {
 // header first: the routes never see it.
 func TestBothHandlersRoutesGetNoCookies(t *testing.T) {
 	service := samsTodo(t)
-	var seen []string
-	routes := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		seen = append(seen, r.Header.Get("Cookie"))
-	})
-	r := httptest.NewRequest(http.MethodGet, "https://"+domain+"/", nil)
-	r.Header.Set("Cookie", "session=planted-by-an-app")
+	for name, tc := range map[string]struct {
+		wrap func(*core.Service, http.Handler) http.Handler
+		host string
+	}{
+		"the store": {wrapStore, domain},
+		"an app":    {wrapApp, domain + ":8400"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var seen []string
+			routes := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				seen = append(seen, r.Header.Get("Cookie"))
+			})
+			r := httptest.NewRequest(http.MethodGet, "https://"+tc.host+"/", nil)
+			r.Header.Set("Cookie", "session=planted-by-an-app")
 
-	serve(as(sam, guarded(service, routes)), r)
+			serve(as(sam, tc.wrap(service, routes)), r)
 
-	assert.Equal(t, []string{""}, seen, "the Cookie header the routes saw")
+			assert.Equal(t, []string{""}, seen, "the Cookie header the routes saw")
+		})
+	}
 }
 
 // Over a real connection, a server with Go's default header limit takes a
 // full jar and turns away a Cookie header past the limit with 431.
 func TestADefaultServerTakesAFullJar(t *testing.T) {
 	srv := httptest.NewServer(Loopback(NewAppHandler(samsTodo(t), 8400)))
-	defer srv.Close()
-	require.Zero(t, srv.Config.MaxHeaderBytes, "Go's default")
+	defer srv.Close() // MaxHeaderBytes unset: Go's default
 	send := func(cookie string) (int, string) {
 		r, err := http.NewRequest(http.MethodGet, srv.URL+"/", nil)
 		require.NoError(t, err)

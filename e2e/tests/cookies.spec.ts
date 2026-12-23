@@ -106,6 +106,8 @@ test('the store sets no cookies, from its server or its page', async ({ page, co
   await expectListed(page, [app.name]);
   await page.goto(app.link);
   await expect(page.getByRole('heading', { name: 'Plain' })).toBeVisible();
+  // Every response is in before the reads are awaited.
+  await page.waitForLoadState('networkidle');
 
   await Promise.all(reads);
   expect(reads.length).toBeGreaterThan(0);

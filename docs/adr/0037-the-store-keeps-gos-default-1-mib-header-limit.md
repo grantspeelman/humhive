@@ -6,7 +6,7 @@ Date: 23 Dec 2026
 
 Accepted
 
-It refines the "tolerates oversized `Cookie` headers" mitigation of [ADR 0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md).
+It supersedes [ADR 0029](0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)'s mitigation that the store tolerates oversized `Cookie` headers up to a browser's full jar.
 
 ## Context
 
@@ -20,7 +20,7 @@ Building S7 measured how big the jar gets:
 
 ## Decision
 
-The store's servers, on the loopback listener and on the tailnet, keep Go's default 1 MiB header limit. It holds a full Chromium or Firefox jar, and about 250 WebKit cookies of 4 KiB. An app that sets more in WebKit makes every request to the store and to every app on the node fail with 431 in that browser, until the person clears the site's data. Accepted: no finite limit stops a hostile app that keeps adding cookies, and a higher one only costs memory per request.
+The store's servers, on the loopback listener and on the tailnet, keep Go's default 1 MiB header limit. It holds a full Chromium or Firefox jar, and about 250 WebKit cookies of 4 KiB. An app that sets more in WebKit makes every request to the store and to every app on the node fail with 431 in that browser, until the person clears the site's data. Accepted: no finite limit stops a hostile app that keeps adding cookies, and a higher one would cost memory per request without closing the risk.
 
 **Chosen over:** raising the limit, for example to 8 MiB, which holds more WebKit cookies but is still finite, so a hostile app can still outgrow it.
 
