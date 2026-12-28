@@ -1,6 +1,7 @@
 package storetest_test
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -23,4 +24,19 @@ func TestNewServiceRunsOnTheFakeClockAndIDs(t *testing.T) {
 
 	assert.Equal(t, "id-1", app.ID)
 	assert.WithinDuration(t, now, app.CreatedAt, 0)
+}
+
+func TestFullCookieJarIsAFullJar(t *testing.T) {
+	r, err := http.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, err)
+	r.Header.Set("Cookie", storetest.FullCookieJar())
+
+	cookies := r.Cookies()
+	if assert.Len(t, cookies, 180) {
+		assert.Equal(t, "flood000", cookies[0].Name)
+		assert.Len(t, cookies[0].Name+cookies[0].Value, 4096)
+		assert.Equal(t, "flood179", cookies[179].Name)
+		assert.Len(t, cookies[179].Name+cookies[179].Value, 4096)
+	}
+	assert.Greater(t, len(r.Header.Get("Cookie")), 720*1024)
 }
