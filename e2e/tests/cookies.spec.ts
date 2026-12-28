@@ -11,7 +11,7 @@ const moreThanChromiumKeeps = 300;
 const cookiesUnderOneMiB = 240;
 const cookiesOverOneMiB = 400;
 
-// On 127.0.0.1 browsers treat Domain= as host-only; cookies ignore ports, so the store and every app get them all.
+// Half the cookies set Domain= (tailnet-wide on a real tailnet; host-only on 127.0.0.1); cookies ignore ports, so the store and every app get them all.
 function floodApp(name: string, count: number): string {
   return `<!doctype html><title>${name}</title><h1>Flood</h1><pre id="out"></pre>
 <script>
@@ -111,7 +111,7 @@ test("an app that floods the cookie jar up to the 1 MiB header limit doesn't bre
   for (const url of [storePage(), new URL('/graphql', storePage()).href, other.link]) {
     expect(lengthByUrl[url], `the Cookie header sent to ${url}`).toBe(filled.bytes);
   }
-  expect(await context.cookies(storePage())).toHaveLength(filled.cookies);
+  expect(await context.cookies(storePage()), 'the store cleared no cookie').toHaveLength(filled.cookies);
 });
 
 test('in WebKit, a jar past the header limit locks the store and the apps out until cleared (accepted, ADR 0037)', async ({ page, context, request }, testInfo) => {
