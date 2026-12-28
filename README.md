@@ -213,8 +213,13 @@ the leaks below or, until the sandboxed frame arrives, by opening a pop-up or mo
 whole page. Only an app's owner or the admin can change it, and a Just me app opens only
 for its owner and the admin (anyone on the laptop that runs the store counts as the admin).
 The sandboxed frame, the dependency allowlist and the upload checks come in later steps.
-Cookies are shared across ports ([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)),
-so once the store's cookie rules land (the family plan's S7) it sets none of its own.
+Cookies are still shared across ports, so the store sets none and ignores any it gets, and
+an app that floods them doesn't break the store or other apps in Chromium
+([ADR 0029](docs/adr/0029-the-store-sets-no-cookies-and-apps-share-host-only-cookies-across-ports.md)).
+In Playwright's WebKit test browser, which keeps more cookies than Go's default 1 MiB
+header limit holds, an app can lock you out of the store until you clear the site's
+data; whether the iPhone's Safari does the same is unconfirmed
+([ADR 0037](docs/adr/0037-the-store-keeps-gos-default-1-mib-header-limit.md)).
 Only put apps you trust on it for now.
 
 - **Private by construction.** Apps live only on your tailnet. There's no option to make
