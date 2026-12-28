@@ -81,7 +81,7 @@ Feature: Let someone in
     Then I'm shown a QR code for the store page
 
   @assumed @s8
-  Scenario: A restart stops the wait, and I can start over
+  Scenario: A restart stops the wait
     Given I am signed in as "Gman"
     And I have started letting someone in
     And the store has restarted

@@ -61,6 +61,22 @@ void main() {
     ]);
   });
 
+  testWidgets('keeps the safe area\'s bottom inset below the list', (
+    tester,
+  ) async {
+    // A phone's home indicator: 34 logical pixels at the bottom.
+    tester.view.padding = FakeViewPadding(
+      bottom: 34 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetPadding);
+    await showPage(tester);
+    source.calls.single.complete(store([app('todo', 'Todo')]));
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(find.byType(ListView).first);
+    expect(list.padding, const EdgeInsets.only(bottom: 16 + 34));
+  });
+
   testWidgets('gives each link the link role and its address', (tester) async {
     await showPage(tester);
     source.calls.single.complete(store([app('todo', 'Todo')]));
