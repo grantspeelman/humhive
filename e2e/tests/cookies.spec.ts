@@ -11,7 +11,7 @@ const moreThanChromiumKeeps = 300;
 const cookiesUnderOneMiB = 240;
 const cookiesOverOneMiB = 400;
 
-// Half the cookies set Domain= (tailnet-wide on a real tailnet; host-only on 127.0.0.1); cookies ignore ports, so the store and every app get them all.
+// Half the cookies set Domain= (the node and its subdomains on a real tailnet; host-only on 127.0.0.1); cookies ignore ports, so the store and every app get them all.
 function floodApp(name: string, count: number): string {
   return `<!doctype html><title>${name}</title><h1>Flood</h1><pre id="out"></pre>
 <script>
