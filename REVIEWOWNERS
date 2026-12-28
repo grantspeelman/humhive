@@ -43,6 +43,7 @@
 AGENTS.md  security-reviewer
 CLAUDE.md  security-reviewer
 .claude/**/*  security-reviewer
+.cursor/**/*  security-reviewer
 .sandbox/**/*  security-reviewer
 internal/install/skill/**/*  security-reviewer
 docs/threat-model.md  security-reviewer
@@ -125,6 +126,7 @@ mise.lock  dependency-reviewer
 .sandbox/**/*.sha256  dependency-reviewer
 .claude/settings.json  dependency-reviewer
 .claude/hooks/**/*  dependency-reviewer
+.cursor/**/*  dependency-reviewer
 
 # The store's structure: its Go packages and commands, the schema, the store
 # page's code, the ADRs and the architecture docs. Tests, generated code and
@@ -144,8 +146,9 @@ docs/code-design.md  architecture-reviewer
 
 # How agents use Humhive and the instructions they follow: the MCP server,
 # what the skill it installs tells Claude, the agent instructions,
-# conventions and these rules, and everything in .claude/ but the subagent
-# definitions and skills, which are skill-and-agent-reviewer's.
+# conventions and these rules, everything in .claude/ but the subagent
+# definitions and skills, which are skill-and-agent-reviewer's, and the
+# Grok Build environment files in .cursor/.
 internal/mcpserver/**/*  agent-experience-reviewer
 internal/install/skill/**/*  agent-experience-reviewer
 AGENTS.md  agent-experience-reviewer
@@ -154,6 +157,7 @@ REVIEWOWNERS  agent-experience-reviewer
 .claude/**/*  agent-experience-reviewer
 !.claude/agents/**/*  agent-experience-reviewer
 !.claude/skills/**/*  agent-experience-reviewer
+.cursor/**/*  agent-experience-reviewer
 docs/conventions/**/*  agent-experience-reviewer
 docs/review-process.md  agent-experience-reviewer
 

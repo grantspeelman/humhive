@@ -1,5 +1,6 @@
 # Toolchain for Humhive, installed with `mise install`.
-# Cloud sessions install these automatically (see .claude/hooks/session-start.sh).
+# Cloud sessions install these automatically: Claude Code from
+# .claude/hooks/session-start.sh, Grok Build from .cursor/environment.json.
 # The sandbox kit (.sandbox/) installs them with `mise install --locked`.
 [tools]
 # agent-apropos puts the conventions in docs/conventions/ into the agent's
