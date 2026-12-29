@@ -327,6 +327,43 @@ func mustGet(address string) *http.Request {
 	return r
 }
 
+// storeAndApp are requests for the store page, its API (who I am, my apps
+// and its tailnet) and an old link to the app, at each of the store's
+// addresses, and for every kind of file the app titled title serves.
+func (w *world) storeAndApp(title string) ([]*http.Request, error) {
+	requests, err := w.appFiles(title)
+	if err != nil {
+		return nil, err
+	}
+	for _, address := range []string{w.store.loopback, w.store.tailnet} {
+		api, _ := http.NewRequest(http.MethodPost, address+"/graphql", strings.NewReader(`{"query":"{ me { login } apps { slug } tailnet { loginLink domain } }"}`))
+		api.Header.Set("Content-Type", "application/json")
+		api.Header.Set("X-Humhive", "1")
+		requests = append(requests, mustGet(address+"/"), api, mustGet(address+"/apps/"+w.apps[title].Slug+"/"))
+	}
+	return requests, nil
+}
+
+// fullJar is the Cookie header of a browser's cookie jar holding count
+// cookies, each with a name and value of size bytes, the most a browser
+// keeps per cookie (Chromium's is 4 KiB). The first is a session cookie
+// naming someone else, as an app could plant one.
+func fullJar(count, size int) string {
+	cookies := make([]string, count)
+	for i := range cookies {
+		name := fmt.Sprintf("c%03d", i)
+		if i == 0 {
+			name = "session"
+		}
+		value := strings.Repeat("x", size-len(name)-1)
+		if i == 0 {
+			value = "sam@example.com" + value[len("sam@example.com"):]
+		}
+		cookies[i] = name + "=" + value
+	}
+	return strings.Join(cookies, "; ")
+}
+
 // cspDirectives is a Content-Security-Policy's directives, each with its
 // sources.
 func cspDirectives(policy string) map[string][]string {
@@ -558,17 +595,57 @@ func (w *world) storeSteps(sc *godog.ScenarioContext) {
 		})
 	})
 	sc.When(`^I open the store page, its API and "([^"]*)" at each of their addresses$`, func(title string) error {
-		requests, err := w.appFiles(title)
+		requests, err := w.storeAndApp(title)
 		if err != nil {
 			return err
 		}
-		for _, address := range []string{w.store.loopback, w.store.tailnet} {
-			api, _ := http.NewRequest(http.MethodPost, address+"/graphql", strings.NewReader(`{"query":"{ me { login } apps { slug } tailnet { loginLink domain } }"}`))
-			api.Header.Set("Content-Type", "application/json")
-			api.Header.Set("X-Humhive", "1")
-			requests = append(requests, mustGet(address+"/"), api, mustGet(address+"/apps/"+w.apps[title].Slug+"/"))
-		}
 		return w.askAll(requests...)
+	})
+	sc.Given(`^an app has filled the browser's cookie jar with (\d+) cookies of (\d+) KiB each$`, func(count, kib int) {
+		w.jar = fullJar(count, kib<<10)
+	})
+	sc.When(`^I open the store page, its API and "([^"]*)" at each of their addresses with that jar$`, func(title string) error {
+		// Each request twice: as it comes with no cookies, then with the
+		// jar, so the Then step can compare the two answers.
+		bare, err := w.storeAndApp(title)
+		if err != nil {
+			return err
+		}
+		flooded, err := w.storeAndApp(title)
+		if err != nil {
+			return err
+		}
+		for _, r := range flooded {
+			r.Header.Set("Cookie", w.jar)
+		}
+		if err := w.askAll(bare...); err != nil {
+			return err
+		}
+		w.bare = w.answers
+		return w.askAll(flooded...)
+	})
+	sc.Then(`^every answer is the one the store gives with no cookies$`, func() error {
+		if len(w.bare) != len(w.answers) {
+			return fmt.Errorf("asked %d requests with no cookies and %d with the jar", len(w.bare), len(w.answers))
+		}
+		var errs []error
+		for i, a := range w.answers {
+			if a.status != w.bare[i].status || a.body != w.bare[i].body {
+				errs = append(errs, fmt.Errorf("with the jar, %v; with no cookies, %d %s", a, w.bare[i].status, strings.TrimSpace(w.bare[i].body)))
+			}
+		}
+		return errors.Join(errs...)
+	})
+	sc.Then(`^the store still knows me as "([^"]*)" on the tailnet$`, func(login string) error {
+		for _, a := range w.answers {
+			if strings.HasPrefix(a.asked, "POST "+w.store.tailnet+"/graphql") {
+				if !strings.Contains(a.body, `"login":"`+login+`"`) {
+					return fmt.Errorf("the store took me for someone else: %v", a)
+				}
+				return nil
+			}
+		}
+		return errors.New("the store's API on the tailnet wasn't asked")
 	})
 	sc.Then(`^no answer sets a cookie$`, func() error {
 		return w.everyAnswer(func(a answer) error {

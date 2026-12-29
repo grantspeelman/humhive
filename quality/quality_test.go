@@ -111,8 +111,12 @@ type world struct {
 	store *server
 	// apps are the apps the scenario added, by title.
 	apps map[string]app
-	// answers are the answers the last step got.
+	// answers are the answers the last step got, and bare the answers to
+	// the same requests sent with no cookies, when a step compares them.
 	answers []answer
+	bare    []answer
+	// jar is the Cookie header of a browser's cookie jar an app filled.
+	jar string
 	// run is the last command the scenario ran, once it has finished.
 	run *finished
 	// cleanups run after the scenario, last first.

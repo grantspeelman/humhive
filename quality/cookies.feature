@@ -9,14 +9,11 @@ Feature: The store works whatever apps do with cookies
     When I open the store page, its API and "Todo list" at each of their addresses
     Then no answer sets a cookie
 
-  @security @pending @s7
-  Scenario: The store works with a flooded cookie jar
-    Given an app has filled the browser's cookie jar with 180 cookies of 4 KB each
-    When I open the store page and another app
-    Then both load, and I'm still signed in as myself
-
-  @security @pending @s7
-  Scenario: The store works with cookies blocked
-    Given the browser blocks every cookie
-    When I open the store page and an app
-    Then both load, and I'm still signed in as myself
+  @security @s7
+  Scenario: A full cookie jar changes nothing the store answers
+    Given the store is running
+    And I have added an app titled "Todo list"
+    And an app has filled the browser's cookie jar with 180 cookies of 4 KiB each
+    When I open the store page, its API and "Todo list" at each of their addresses with that jar
+    Then every answer is the one the store gives with no cookies
+    And the store still knows me as "gman@example.com" on the tailnet
