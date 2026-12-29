@@ -16,6 +16,7 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
+	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/views"
 
 	"github.com/grantspeelman/humhive/internal/core"
@@ -63,14 +64,23 @@ func up(t *testing.T, url, hostname string, tags ...string) *tsnet.Server {
 	return device
 }
 
-// On the test control server each node gets its own user, numbered in the
-// order they sign up: the store's node is user 1, the phone user 2.
-func TestCallersAreWhoWhoIsSays(t *testing.T) {
+// servingEchoCaller starts the store's node serving echoCaller on a test
+// tailnet where devices can be tagged tag:shared, and returns the test
+// control server's URL, the server and the node.
+func servingEchoCaller(t *testing.T) (string, *testcontrol.Server, *started) {
+	t.Helper()
 	url, control := startControl(t, "tail-test.ts.net")
 	control.TagOwners = map[string][]string{"tag:shared": nil}
 	cert, _ := selfSigned(t)
 	node := &Node{server: testServer(t, url, Hostname), certs: &testCerts{cert: cert}}
-	s := start(t, node, echoCaller)
+	return url, control, start(t, node, echoCaller)
+}
+
+// On the test control server each node gets its own user, numbered in the
+// order they sign up: the store's node is user 1, the phone user 2.
+func TestCallersAreWhoWhoIsSays(t *testing.T) {
+	url, control, s := servingEchoCaller(t)
+	node := s.node
 
 	// The node reports the login it joined as.
 	assert.Equal(t, core.Person{Login: "user-1@fake-control.example.net", Name: "User 1"}, <-s.owners, "joined as")

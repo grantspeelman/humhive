@@ -1,0 +1,34 @@
+# The store page's "Let someone in" walkthrough (D19 of the family plan):
+# start letting someone in, then ask how it's going every few seconds while
+# it waits for them to join. Both give the same fields. graphql_codegen
+# generates let_someone_in.graphql.dart from this and schema.graphql (see
+# build.yaml).
+fragment LettingIn on LetSomeoneIn {
+  usersPage
+  machinesPage
+  turnOnHTTPS {
+    link
+    oneClick
+  }
+  started
+  joined {
+    name
+    owner {
+      login
+      name
+    }
+  }
+  storePage
+}
+
+mutation StartLettingSomeoneIn {
+  startLettingSomeoneIn {
+    ...LettingIn
+  }
+}
+
+query LetSomeoneIn {
+  letSomeoneIn {
+    ...LettingIn
+  }
+}

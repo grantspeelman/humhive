@@ -59,6 +59,21 @@ export async function samsAddress(link: string): Promise<string> {
   return found;
 }
 
+// Puts a device on the local tailnet, signed in as someone with the name
+// and login, as when someone the owner invited is let in: the local
+// tailnet's join page (fake.LocalTailnet), whose address `humhive serve`
+// printed to serve.log.
+export async function joinTailnet(request: APIRequestContext, person: { name: string; login: string }, device: string) {
+  const home = process.env.HUMHIVE_E2E_HOME;
+  if (!home) throw new Error('HUMHIVE_E2E_HOME is not set: run these tests with `rake e2e`');
+  const line = /a device joins it when a form with its owner's name and login and its own name is posted to (http:\/\/127\.0\.0\.1:\d+)\/join/;
+  const log = await readFile(join(home, 'serve.log'), 'utf8');
+  const page = log.match(line)?.[1];
+  if (!page) throw new Error("serve.log has no join page: did humhive serve start on the local tailnet?");
+  const response = await request.post(`${page}/join`, { form: { name: person.name, login: person.login, device } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
+
 export type App = { slug: string; name: string; link: string };
 
 // Sends a GraphQL request (body, a JSON one or a multipart upload) to the

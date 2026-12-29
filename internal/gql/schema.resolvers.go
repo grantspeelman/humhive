@@ -74,6 +74,11 @@ func (r *mutationResolver) ShareApp(ctx context.Context, slug string, with core.
 	return &app, nil
 }
 
+// StartLettingSomeoneIn is the resolver for the startLettingSomeoneIn field.
+func (r *mutationResolver) StartLettingSomeoneIn(ctx context.Context) (*generated.LetSomeoneIn, error) {
+	return letSomeoneIn(r.service.StartLettingSomeoneIn(ctx))
+}
+
 // Me is the resolver for the me field.
 func (r *queryResolver) Me(ctx context.Context) (*core.Me, error) {
 	me, err := r.service.Me(ctx)
@@ -90,11 +95,18 @@ func (r *queryResolver) Apps(ctx context.Context) ([]core.App, error) {
 
 // Tailnet is the resolver for the tailnet field.
 func (r *queryResolver) Tailnet(ctx context.Context) (*generated.Tailnet, error) {
-	// Each is null when "": no login to wait for, or not joined yet (D39).
+	// Each is null when there's none: no login to wait for, not joined yet
+	// (D39), or HTTPS certificates on.
 	return &generated.Tailnet{
-		LoginLink: orNull(r.service.LoginLink()),
-		Domain:    orNull(r.service.Domain()),
+		LoginLink:   orNull(r.service.LoginLink()),
+		Domain:      orNull(r.service.Domain()),
+		TurnOnHTTPS: r.service.TurnOnHTTPS(ctx),
 	}, nil
+}
+
+// LetSomeoneIn is the resolver for the letSomeoneIn field.
+func (r *queryResolver) LetSomeoneIn(ctx context.Context) (*generated.LetSomeoneIn, error) {
+	return letSomeoneIn(r.service.LetSomeoneIn(ctx))
 }
 
 // App returns generated.AppResolver implementation.

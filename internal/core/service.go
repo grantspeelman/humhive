@@ -12,6 +12,9 @@ type Service struct {
 	clock   Clock
 	ids     IDs
 	tailnet Tailnet
+	// letting is the walkthrough for letting someone in, while the admin
+	// has one going.
+	letting letting
 }
 
 // NewService returns a Service using the given ports.

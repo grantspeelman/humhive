@@ -2,6 +2,7 @@ import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
 
 import '../graphql/apps.graphql.dart';
+import '../graphql/let_someone_in.graphql.dart';
 import '../graphql/schema.graphql.dart';
 import '../graphql/share_app.graphql.dart';
 import 'store_page.dart';
@@ -54,14 +55,37 @@ class GraphqlAppsSource implements AppsSource {
         variables: Variables$Mutation$ShareApp(slug: slug, sharing: sharing),
       ),
     );
-    final exception = result.exception;
-    if (exception == null) return;
-    // The store said no, with its reason, which the page shows as it is.
-    // Anything else (it couldn't be reached, say) is thrown as it came.
-    final errors = exception.graphqlErrors;
-    if (errors.isNotEmpty) {
-      throw StoreRefusal(errors.map((e) => e.message).join('; '));
-    }
-    throw exception;
+    _refused(result);
   }
+
+  @override
+  Future<Fragment$LettingIn> startLettingSomeoneIn() async {
+    final result = await _client.mutate$StartLettingSomeoneIn();
+    _refused(result);
+    // A reply without errors has its data.
+    return result.parsedData!.startLettingSomeoneIn;
+  }
+
+  @override
+  Future<Fragment$LettingIn> letSomeoneIn() async {
+    final result = await _client.query$LetSomeoneIn(
+      // Always ask the store: that's how it notices someone join.
+      Options$Query$LetSomeoneIn(fetchPolicy: FetchPolicy.networkOnly),
+    );
+    _refused(result);
+    return result.parsedData!.letSomeoneIn;
+  }
+}
+
+/// Throws a [StoreRefusal] when the store said no to [result], with its
+/// reason, which the page shows as it is. Anything else that went wrong (it
+/// couldn't be reached, say) is thrown as it came.
+void _refused(QueryResult<Object?> result) {
+  final exception = result.exception;
+  if (exception == null) return;
+  final errors = exception.graphqlErrors;
+  if (errors.isNotEmpty) {
+    throw StoreRefusal(errors.map((e) => e.message).join('; '));
+  }
+  throw exception;
 }

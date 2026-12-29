@@ -61,6 +61,22 @@ void main() {
     ]);
   });
 
+  testWidgets('keeps the safe area\'s bottom inset below the list', (
+    tester,
+  ) async {
+    // A phone's home indicator: 34 logical pixels at the bottom.
+    tester.view.padding = FakeViewPadding(
+      bottom: 34 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetPadding);
+    await showPage(tester);
+    source.calls.single.complete(store([app('todo', 'Todo')]));
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(find.byType(ListView).first);
+    expect(list.padding, const EdgeInsets.only(bottom: 16 + 34));
+  });
+
   testWidgets('gives each link the link role and its address', (tester) async {
     await showPage(tester);
     source.calls.single.complete(store([app('todo', 'Todo')]));
@@ -748,6 +764,143 @@ void main() {
       // Joined by then: the ask that was waiting doesn't come.
       await tester.pump(joinPollInterval * 10);
       expect(source.calls, hasLength(2));
+    });
+  });
+
+  group('while HTTPS certificates are off', () {
+    Finder turnOn() => find.bySemanticsLabel('Turn on HTTPS');
+
+    testWidgets("shows Tailscale's one-click page in a banner, and asks "
+        'again until it is on', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [app('todo', 'Todo').copyWith(link: null)],
+          on: tailnet(domain: null, httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.textContaining('Turn on HTTPS in your tailnet'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('click "Enable HTTPS"'), findsOneWidget);
+      final semantics = tester.getSemantics(turnOn());
+      expect(semantics.getSemanticsData().linkUrl, Uri.parse(httpsLink));
+      await tester.tap(turnOn());
+      await tester.pump();
+      expect(launched(), [httpsLink]);
+
+      await tester.pump(joinPollInterval);
+      source.calls.last.complete(store([app('todo', 'Todo')]));
+      await tester.pumpAndSettle();
+      expect(turnOn(), findsNothing);
+    });
+
+    testWidgets("gives Tailscale's DNS page when there's no one-click page", (
+      tester,
+    ) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(domain: null, httpsLink: dnsPage, oneClick: false),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.textContaining(
+          "On Tailscale's DNS page, click Enable under HTTPS Certificates "
+          "(and turn on MagicDNS if it's off).",
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(turnOn()).getSemanticsData().linkUrl,
+        Uri.parse(dnsPage),
+      );
+    });
+
+    testWidgets('shows the banner only to the admin', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store([], on: tailnet(domain: null, httpsLink: httpsLink)),
+      );
+      await tester.pump();
+
+      expect(turnOn(), findsNothing);
+    });
+
+    testWidgets('keeps asking while HTTPS is off, even with a name', (
+      tester,
+    ) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump(joinPollInterval);
+
+      expect(source.calls, hasLength(2));
+    });
+
+    testWidgets('drops the banner when a later ask fails', (tester) async {
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [],
+          on: tailnet(domain: null, httpsLink: httpsLink),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+      expect(turnOn(), findsOneWidget);
+
+      await tester.pump(joinPollInterval);
+      source.calls.last.completeError(Exception('store stopped'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(turnOn(), findsNothing);
+      expect(
+        find.text("Couldn't load the apps. Is Humhive running?"),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('scrolls with the apps on a small screen with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await showPage(tester);
+      source.calls.single.complete(
+        store(
+          [app('todo', 'Todo').copyWith(link: null), app('budget', 'Budget')],
+          on: tailnet(domain: null, httpsLink: dnsPage, oneClick: false),
+          me: signedIn('Gman', admin: true),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+      expect(turnOn(), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Let someone in'), 100);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Budget'), 100);
+      expect(tester.takeException(), isNull);
     });
   });
 }

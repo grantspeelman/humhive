@@ -1,8 +1,9 @@
 # The store page's one query: who is looking at it (and whether they're the
 # admin), the apps they can open, oldest first, each with its owner and who
 # it's shared with, and the store's node on the tailnet (its login link
-# while it waits for the owner's Tailscale login, D39). graphql_codegen
-# generates apps.graphql.dart from this and schema.graphql (see build.yaml).
+# while it waits for the owner's Tailscale login, D39, and where to turn on
+# HTTPS certificates while they're off). graphql_codegen generates
+# apps.graphql.dart from this and schema.graphql (see build.yaml).
 query Apps {
   me {
     login
@@ -22,5 +23,9 @@ query Apps {
   tailnet {
     loginLink
     domain
+    turnOnHTTPS {
+      link
+      oneClick
+    }
   }
 }

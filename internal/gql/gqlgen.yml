@@ -24,9 +24,10 @@ resolver:
   package: gql
   filename_template: "{name}.resolvers.go"
 
-# The domain's own App, Me, Person and Sharing types, so there's no copy to keep in
-# step. An app's link depends on the store's name on the tailnet, so a
-# resolver asks the core; its owner is null until it has one.
+# The domain's own App, Me, Person, Device, TurnOnHTTPS and Sharing types,
+# so there's no copy to keep in step. An app's link depends on the store's
+# name on the tailnet, so a resolver asks the core; its owner is null until
+# it has one.
 models:
   App:
     model: github.com/grantspeelman/humhive/internal/core.App
@@ -43,6 +44,10 @@ models:
         resolver: true
   Person:
     model: github.com/grantspeelman/humhive/internal/core.Person
+  Device:
+    model: github.com/grantspeelman/humhive/internal/core.Device
+  TurnOnHTTPS:
+    model: github.com/grantspeelman/humhive/internal/core.TurnOnHTTPS
   # The domain's Sharing, with its values bound to the core's constants.
   Sharing:
     model: github.com/grantspeelman/humhive/internal/core.Sharing

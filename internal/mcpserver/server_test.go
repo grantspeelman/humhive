@@ -66,8 +66,10 @@ func TestInstructionsAndTools(t *testing.T) {
 		"the QR code in its code block", "the store page's address", "The user can't see tool output",
 		"Never redraw, shorten or summarise the QR code", "never draw one yourself", "Paste it as Markdown, not inside a code block of its own, and leave out the note",
 		"list_apps and remove_app replies have no QR code", "pass it on to the user",
-		"log in to Tailscale", "\"Log in to Tailscale\" link at the top of the store page (the reply gives its address",
-		"the login link in the service log: `journalctl --user -u humhive`", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
+		"log in to Tailscale", "Ask the user to open the store page (the reply gives its address)",
+		"\"Log in to Tailscale\" link while Humhive waits for the login",
+		"\"Turn on HTTPS\" link while it waits for HTTPS certificates",
+		"If the page shows neither link, check `journalctl --user -u humhive`, the service log, which has the same link", "deploy_app with its path and the app's slug", "from the deploy reply or from list_apps",
 		"keeps its link", "Called without a slug, deploy_app always adds a new app with its own link",
 		"leave the slug out only when the user wants a new app",
 		"If deploy_app says there's no app with that slug, call list_apps to find the right slug",
@@ -259,10 +261,12 @@ func updateApp1(t *testing.T, store *fake.StoreAPI) (*mcp.ClientSession, *mcp.Ca
 func TestDeployAppWithASlugBeforeJoiningTheTailnet(t *testing.T) {
 	_, res, text := updateApp1(t, &fake.StoreAPI{NotJoined: true})
 
-	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive hasn't joined the user's tailnet yet. ` +
-		"Ask the user to log in to Tailscale with the \"Log in to Tailscale\" link at the top of the store page, http://store.test:4747 " +
-		"(or, failing that, the login link in the service log: `journalctl --user -u humhive`; " +
-		"if it's not there, `systemctl --user restart humhive` shows it again), then call list_apps for the app's link."
+	want := `Updated "App 1" (slug app-1), but it has no link yet: Humhive isn't serving on the user's tailnet yet. ` +
+		"It waits for the user to log in to Tailscale, or, once it has joined, for HTTPS certificates to be turned on in their tailnet. " +
+		"Ask the user to open the store page, http://store.test:4747: at the top it shows a \"Log in to Tailscale\" link " +
+		"while Humhive waits for the login, or a \"Turn on HTTPS\" link while it waits for HTTPS certificates. " +
+		"If the page shows neither link, check `journalctl --user -u humhive`, the service log, which has the same link; " +
+		"if it's not there, `systemctl --user restart humhive` shows it again. Then call list_apps for the app's link."
 	// No link, store page or QR code, and what to do.
 	assert.False(t, res.IsError, text)
 	assert.Len(t, res.Content, 1)
@@ -430,11 +434,11 @@ func TestListAppsBeforeJoiningTheTailnet(t *testing.T) {
 
 	want := "Humhive has 1 app(s), oldest first:\n" +
 		`- "App 1" (slug app-1): no link yet` + "\n" +
-		"Humhive hasn't joined the user's tailnet yet."
+		"Humhive isn't serving on the user's tailnet yet"
 	assert.False(t, res.IsError, text)
 	assert.True(t, strings.HasPrefix(text, want), "list_apps = %q, want it to start %q", text, want)
 	assert.Contains(t, text, "log in to Tailscale")
-	assert.Contains(t, text, "top of the store page, http://store.test:4747 (")
+	assert.Contains(t, text, "open the store page, http://store.test:4747: ")
 }
 
 func TestServeOverPipesUntilInputEnds(t *testing.T) {
@@ -453,7 +457,7 @@ func TestServeOverPipesUntilInputEnds(t *testing.T) {
 	// was started with.
 	store.Deploy(t.Context(), []byte("one"), "")
 	_, text = call(t, cs, "list_apps", nil)
-	assert.Contains(t, text, "top of the store page, http://localhost:9999 (")
+	assert.Contains(t, text, "open the store page, http://localhost:9999: ")
 	cs.Close()
 
 	select {

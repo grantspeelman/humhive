@@ -2,6 +2,37 @@
 
 package generated
 
+import (
+	"github.com/grantspeelman/humhive/internal/core"
+)
+
+// How letting someone into the owner's tailnet is going: the admin invites
+// them on Tailscale's Users page and sends them the invite link; they sign up,
+// install Tailscale and join; the admin approves them on that page; then the
+// store page shows who joined, and a QR code of its address for them.
+type LetSomeoneIn struct {
+	// Tailscale's Users page, where the admin invites someone ("Invite users",
+	// then "Copy invite link"), approves them once they've joined, and removes
+	// them if someone else joined: https://login.tailscale.com/admin/users.
+	UsersPage string `json:"usersPage"`
+	// Tailscale's Machines page, where the admin removes a device that joined:
+	// https://login.tailscale.com/admin/machines.
+	MachinesPage string `json:"machinesPage"`
+	// Where to turn on HTTPS certificates in the tailnet, while they're off (as
+	// tailnet's turnOnHTTPS). Null when they're on, or while the store can't
+	// tell.
+	TurnOnHTTPS *core.TurnOnHTTPS `json:"turnOnHTTPS,omitempty"`
+	// Whether the admin has started letting someone in since the store started.
+	Started bool `json:"started"`
+	// The first device signed in to Tailscale to join the tailnet since the admin
+	// started, with who it belongs to. Null while the store waits for one.
+	Joined *core.Device `json:"joined,omitempty"`
+	// The store page's address, like https://humhive.tail1234.ts.net/, for the
+	// one who joins to open and add to their Home Screen. Null until the store
+	// serves on the tailnet: it hasn't joined it, or HTTPS certificates are off.
+	StorePage *string `json:"storePage,omitempty"`
+}
+
 type Mutation struct {
 }
 
@@ -19,4 +50,9 @@ type Tailnet struct {
 	// The store's name on the tailnet, like humhive.tail1234.ts.net. Null until
 	// the store has joined it (until then, apps have no link).
 	Domain *string `json:"domain,omitempty"`
+	// Where to turn on HTTPS certificates in the tailnet, while they're off: the
+	// store waits for them before it serves there, so until then apps have no
+	// link. Only the admin is told. Null when they're on, while the store can't
+	// tell (it isn't on the tailnet yet), or for anyone but the admin.
+	TurnOnHTTPS *core.TurnOnHTTPS `json:"turnOnHTTPS,omitempty"`
 }
