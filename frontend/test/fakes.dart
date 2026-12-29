@@ -166,7 +166,7 @@ Fragment$LettingIn lettingIn({
   bool oneClick = true,
   bool started = true,
   String? joined,
-  String device = 'Pixel 10a',
+  String device = 'Family phone',
   String? storePage = storePageAddress,
 }) => Fragment$LettingIn(
   usersPage: users,

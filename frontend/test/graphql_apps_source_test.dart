@@ -249,7 +249,7 @@ void main() {
 
   group('letting someone in', () {
     /// How it's going, as the store's JSON gives it: waiting, with HTTPS
-    /// off, or, once [joined] names someone, joined on a Pixel.
+    /// off, or, once [joined] names someone, joined on a family phone.
     Map<String, Object?> letting({String? joined}) => {
       '__typename': 'LetSomeoneIn',
       'usersPage': 'https://login.tailscale.com/admin/users',
@@ -264,7 +264,7 @@ void main() {
           ? null
           : {
               '__typename': 'Device',
-              'name': 'Pixel 10a',
+              'name': 'Family phone',
               'owner': {
                 '__typename': 'Person',
                 'login': 'sam@example.com',
@@ -320,7 +320,7 @@ void main() {
       await source.letSomeoneIn();
 
       expect(joined.joined?.owner.name, 'Sam');
-      expect(joined.joined?.name, 'Pixel 10a');
+      expect(joined.joined?.name, 'Family phone');
       expect(joined.storePage, 'https://humhive.tail-test.ts.net/');
       expect(requests, hasLength(2));
       requests.removeLast();

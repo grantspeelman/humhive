@@ -55,9 +55,9 @@ test('the admin lets someone in, step by step, and sees who joined', async ({ pa
   await expect(page.getByText('Keep this page open', { exact: false })).toBeVisible();
 
   // Their phone joins: the page notices on its next ask.
-  await joinTailnet(request, { name, login: `kim-${testInfo.project.name}@example.com` }, 'Pixel 10a');
+  await joinTailnet(request, { name, login: `kim-${testInfo.project.name}@example.com` }, 'Family phone');
 
-  await expect(page.getByRole('heading', { name: `${name} has joined on Pixel 10a`, exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: `${name} has joined on Family phone`, exact: true })).toBeVisible({ timeout: 30_000 });
   // The QR code's label, for screen readers: the code itself is painted.
   await expect(page.getByText('QR code for the store page', { exact: true })).toBeVisible();
   await expect(page.getByText(storePage(), { exact: true })).toBeVisible();

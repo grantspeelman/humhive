@@ -409,8 +409,8 @@ func TestLettingSomeoneIn(t *testing.T) {
 	assert.Equal(t, `{"startLettingSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":null,"storePage":"https://humhive.tail-test.ts.net/"}}`,
 		ask(`mutation { startLettingSomeoneIn `+fields+` }`), "once started, with HTTPS off")
 	// A name with markup comes back as it is, as text.
-	tailnet.AddDevice(core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}})
-	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":{"name":"Pixel 10a","owner":{"login":"sam@example.com","name":"\u003cb\u003eSam\u003c/b\u003e"}},"storePage":"https://humhive.tail-test.ts.net/"}}`,
+	tailnet.AddDevice(core.Device{ID: "n2", Name: "Family phone", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}})
+	assert.Equal(t, `{"letSomeoneIn":{"usersPage":"https://login.tailscale.com/admin/users","machinesPage":"https://login.tailscale.com/admin/machines","turnOnHTTPS":{"link":"https://login.tailscale.com/f/serve?node=n1","oneClick":true},"started":true,"joined":{"name":"Family phone","owner":{"login":"sam@example.com","name":"\u003cb\u003eSam\u003c/b\u003e"}},"storePage":"https://humhive.tail-test.ts.net/"}}`,
 		ask(`{ letSomeoneIn `+fields+` }`), "once Sam's phone joined")
 }
 

@@ -18,7 +18,7 @@ import (
 var (
 	gmansLaptop = core.Device{ID: "n1", Name: "laptop", Owner: gman}
 	server      = core.Device{ID: "n2", Name: "server"}
-	samsPhone   = core.Device{ID: "n3", Name: "Pixel 10a", Owner: sam}
+	samsPhone   = core.Device{ID: "n3", Name: "Family phone", Owner: sam}
 	alexsPhone  = core.Device{ID: "n4", Name: "iPhone", Owner: core.Person{Login: "alex@example.com", Name: "Alex"}}
 )
 

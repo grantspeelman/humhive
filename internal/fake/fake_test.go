@@ -341,7 +341,7 @@ func TestTailnetDevicesAreThoseThatJoined(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, none)
 	laptop := core.Device{ID: "n1", Name: "laptop", Owner: core.Person{Login: "gman@example.com", Name: "Gman"}}
-	phone := core.Device{ID: "n2", Name: "Pixel 10a", Owner: core.Person{Login: "sam@example.com", Name: "Sam"}}
+	phone := core.Device{ID: "n2", Name: "Family phone", Owner: core.Person{Login: "sam@example.com", Name: "Sam"}}
 
 	tailnet.AddDevice(laptop)
 	tailnet.AddDevice(phone)

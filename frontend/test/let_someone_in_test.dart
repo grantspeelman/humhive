@@ -386,9 +386,9 @@ void main() {
     source.asks.last.complete(lettingIn(joined: '<b>Sam</b>'));
     await tester.pumpAndSettle();
 
-    expect(find.text('<b>Sam</b> has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('<b>Sam</b> has joined on Family phone'), findsOneWidget);
     expect(
-      tester.getSemantics(find.text('<b>Sam</b> has joined on Pixel 10a')),
+      tester.getSemantics(find.text('<b>Sam</b> has joined on Family phone')),
       isSemantics(isHeader: true, isLiveRegion: true),
     );
     expect(find.bySemanticsLabel('QR code for the store page'), findsOneWidget);
@@ -427,7 +427,7 @@ void main() {
       lettingIn(joined: 'Sam', storePage: null, httpsLink: httpsLink),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('Sam has joined on Family phone'), findsOneWidget);
     expect(find.textContaining('HTTPS is still off'), findsOneWidget);
     expectLink(tester, 'Turn on HTTPS', httpsLink);
     expect(find.byType(QrImageView), findsNothing);
@@ -440,7 +440,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text("Couldn't reach Humhive. Is it running?"), findsOneWidget);
-    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('Sam has joined on Family phone'), findsOneWidget);
     await tester.pump(joinPollInterval);
     source.asks.last.complete(lettingIn(joined: 'Sam'));
     await tester.pumpAndSettle();
@@ -459,7 +459,7 @@ void main() {
     source.asks.last.complete(lettingIn(joined: 'Sam', storePage: null));
     await tester.pumpAndSettle();
 
-    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('Sam has joined on Family phone'), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
     expect(
       find.text(
@@ -476,7 +476,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(source.starts, isEmpty);
-    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('Sam has joined on Family phone'), findsOneWidget);
   });
 
   testWidgets('says when Humhive restarted while it waited', (tester) async {
@@ -542,7 +542,7 @@ void main() {
     await tester.pump(joinPollInterval);
     source.asks.last.complete(lettingIn(joined: 'Sam'));
     await tester.pumpAndSettle();
-    expect(find.text('Sam has joined on Pixel 10a'), findsOneWidget);
+    expect(find.text('Sam has joined on Family phone'), findsOneWidget);
     expect(scrolled(), 0);
   });
 

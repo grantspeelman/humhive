@@ -150,7 +150,7 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 		{ID: "local-phone", Name: "phone", Owner: FamilyMember},
 	}, devices)
 	for _, name := range []string{"<b>Kim</b>", "Lee"} {
-		res, err := http.PostForm(join+"/join", url.Values{"name": {name}, "login": {"kim@example.com"}, "device": {"Pixel 10a"}})
+		res, err := http.PostForm(join+"/join", url.Values{"name": {name}, "login": {"kim@example.com"}, "device": {"Family phone"}})
 		require.NoError(t, err)
 		body, _ := io.ReadAll(res.Body)
 		res.Body.Close()
@@ -159,8 +159,8 @@ func TestLocalTailnetServesOverHTTPSAtItsDomain(t *testing.T) {
 	devices, err = node.Devices(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []core.Device{
-		{ID: "local-joined-1", Name: "Pixel 10a", Owner: core.Person{Login: "kim@example.com", Name: "<b>Kim</b>"}},
-		{ID: "local-joined-2", Name: "Pixel 10a", Owner: core.Person{Login: "kim@example.com", Name: "Lee"}},
+		{ID: "local-joined-1", Name: "Family phone", Owner: core.Person{Login: "kim@example.com", Name: "<b>Kim</b>"}},
+		{ID: "local-joined-2", Name: "Family phone", Owner: core.Person{Login: "kim@example.com", Name: "Lee"}},
 	}, devices[2:], "the devices after two joins")
 	// Nothing else is on the join page.
 	res, err := http.Get(join + "/join")

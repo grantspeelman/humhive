@@ -116,7 +116,7 @@ type Device struct {
 	// ID is Tailscale's stable ID for the device, which never changes.
 	ID string
 	// Name is its name on the tailnet, as the admin console shows it, like
-	// "pixel-10a".
+	// "family-phone".
 	Name string
 	// Owner is who it belongs to: the login signed in on it. It's empty for
 	// a tagged device.

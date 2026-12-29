@@ -683,7 +683,7 @@ type LetSomeoneIn {
 
 "A device on the owner's tailnet."
 type Device {
-  "Its name on the tailnet, as the admin console shows it, like pixel-10a."
+  "Its name on the tailnet, as the admin console shows it, like family-phone."
   name: String!
   "Who it belongs to: who is signed in to Tailscale on it."
   owner: Person!

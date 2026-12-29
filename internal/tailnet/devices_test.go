@@ -172,10 +172,10 @@ func TestDevicesFromTheStatus(t *testing.T) {
 			8: {LoginName: "sam@example.com", DisplayName: "<b>Sam</b>"},
 		},
 		Peer: map[key.NodePublic]*ipnstate.PeerStatus{
-			key.NewNode().Public(): {ID: "nPhone", HostName: "Pixel 10a", DNSName: "pixel-10a.tail1234.ts.net.", UserID: 8},
+			key.NewNode().Public(): {ID: "nPhone", HostName: "Family phone", DNSName: "family-phone.tail1234.ts.net.", UserID: 8},
 			// An iPhone's Tailscale reports its host name as localhost: the
 			// admin console's name for it is its MagicDNS name.
-			key.NewNode().Public(): {ID: "nAdamsPhone", HostName: "localhost", DNSName: "adams-phone.tail1234.ts.net.", UserID: 8},
+			key.NewNode().Public(): {ID: "nKimsPhone", HostName: "localhost", DNSName: "kims-phone.tail1234.ts.net.", UserID: 8},
 			key.NewNode().Public(): {ID: "nLaptop", HostName: "laptop", DNSName: "laptop.tail1234.ts.net.", UserID: 7, Tags: &noTags},
 			key.NewNode().Public(): {ID: "nServer", HostName: "server", DNSName: "server.tail1234.ts.net.", UserID: 9, Tags: &tags},
 			// No MagicDNS name: its host name.
@@ -187,10 +187,10 @@ func TestDevicesFromTheStatus(t *testing.T) {
 
 	slices.SortFunc(got, func(a, b core.Device) int { return strings.Compare(a.ID, b.ID) })
 	assert.Equal(t, []core.Device{
-		{ID: "nAdamsPhone", Name: "adams-phone", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
+		{ID: "nKimsPhone", Name: "kims-phone", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
 		{ID: "nLaptop", Name: "laptop", Owner: core.Person{Login: "gman@example.com", Name: "Gman"}},
 		{ID: "nNoProfile", Name: "old"},
-		{ID: "nPhone", Name: "pixel-10a", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
+		{ID: "nPhone", Name: "family-phone", Owner: core.Person{Login: "sam@example.com", Name: "<b>Sam</b>"}},
 		{ID: "nServer", Name: "server"},
 	}, got)
 }
