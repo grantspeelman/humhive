@@ -604,6 +604,14 @@ func (w *world) storeSteps(sc *godog.ScenarioContext) {
 	sc.Given(`^an app has filled the browser's cookie jar with (\d+) cookies of (\d+) KiB each$`, func(count, kib int) {
 		w.jar = fullJar(count, kib<<10)
 	})
+	// What the full-jar scenario can and can't show. On the e2e build's fake
+	// tailnet the caller is fixed by the fake, whatever the headers, and
+	// loopback callers are the admin, so the planted session cookie can't by
+	// itself prove the store reads no cookies: that rests on internal/web's
+	// dropCookies unit tests. And the tailnet half runs on the fake
+	// tailnet's httptest servers, not tsnet's listener, so a header limit
+	// set only on the tsnet server wouldn't be caught here; the loopback
+	// half runs on humhive serve's own server.
 	sc.When(`^I open the store page, its API and "([^"]*)" at each of their addresses with that jar$`, func(title string) error {
 		// Each request twice: as it comes with no cookies, then with the
 		// jar, so the Then step can compare the two answers.
