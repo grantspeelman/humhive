@@ -62,6 +62,30 @@ describe Humhive::GoTestStaged do
       _(go_tests.map(&:command)).must_equal [%w[go test ./features]]
     end
 
+    it "tests quality/ for a staged quality scenario" do
+      write("quality/quality_test.go", "package quality\n")
+      staged.replace(%w[quality/store_api.feature])
+      counts["quality"] = "0 1 0"
+      check.run
+      _(go_tests.map(&:command)).must_equal [%w[go test -count=1 ./quality]]
+    end
+
+    it "tests quality/ uncached in a run of its own, after the other packages" do
+      write("quality/quality_test.go", "package quality\n")
+      staged.replace(%w[internal/web/web.go quality/store_test.go])
+      check.run
+      _(go_tests.map(&:command)).must_equal [%w[go test ./internal/web], %w[go test -count=1 ./quality]]
+    end
+
+    it "stops before quality/ when the other packages fail" do
+      write("quality/quality_test.go", "package quality\n")
+      staged.replace(%w[internal/web/web.go quality/store_test.go])
+      open3.on("go", "test", status: 1)
+      error = _ { check.run }.must_raise Humhive::Error
+      _(error.message).must_equal "FAIL: go test ./internal/web"
+      _(go_tests.map(&:command)).must_equal [%w[go test ./internal/web]]
+    end
+
     it "runs nothing and succeeds when no staged file maps to a package" do
       staged.replace(%w[README.md go.mod docs/apps.feature internal/core/testdata/x.go])
       check.run
@@ -142,8 +166,9 @@ describe Humhive::GoTestStaged do
       _(candidates("_x.go", "testdata.go", "a/testdatax/b.go")).must_equal %w[. a/testdatax]
     end
 
-    it "takes feature files in features/ only" do
-      _(candidates("features/a.feature", "features/sub/b.feature", "e2e/c.feature", "features/README.md")).must_equal %w[features]
+    it "takes feature files in features/ and quality/ only" do
+      _(candidates("features/a.feature", "features/sub/b.feature", "e2e/c.feature", "features/README.md",
+                   "quality/d.feature", "quality/README.md")).must_equal %w[features quality]
     end
   end
 

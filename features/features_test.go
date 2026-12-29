@@ -223,8 +223,6 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	sc.Then(`^"([^"]*)" has an address apart from the store's and from "([^"]*)"'s$`, s.hasAddressApart)
 	sc.Then(`^opening "([^"]*)" at its own address shows "([^"]*)"$`, s.opensAtItsAddress)
 	sc.Then(`^I'm sent on to "([^"]*)" at its own address$`, s.sentOn)
-	sc.When(`^I try to manage the store from "([^"]*)"'s own address$`, s.tryToManageFrom)
-	sc.Then(`^the store isn't found there$`, s.notFound)
 	sc.When(`^I try to remove the app with the slug "([^"]*)"$`, s.tryToRemoveApp)
 	sc.Given(`^"([^"]*)" has added an app titled "([^"]*)"$`, s.addedBy)
 	sc.Then(`^"([^"]*)" is unchanged$`, s.isUnchanged)
@@ -516,29 +514,6 @@ func (s *store) opensAtItsAddress(title, shows string) error {
 		return err
 	}
 	return s.opens(link, shows)
-}
-
-// tryToManageFrom asks the API at the app titled title's own address what
-// apps the store has, as a page there might, keeping the answer.
-func (s *store) tryToManageFrom(title string) error {
-	link, err := s.linkOf(title)
-	if err != nil {
-		return err
-	}
-	u, err := url.Parse(link)
-	if err != nil {
-		return err
-	}
-	h, err := s.listener(u)
-	if err != nil {
-		return err
-	}
-	r := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ apps { slug } }"}`))
-	r.Host = u.Host
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set(web.Header, "1")
-	s.opened = s.send(r, h, true)
-	return nil
 }
 
 // notFound checks that what I last opened or tried found nothing there.

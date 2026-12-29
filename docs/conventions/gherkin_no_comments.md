@@ -1,5 +1,5 @@
 ---
-paths: ["features/**/*.feature"]
+paths: ["features/**/*.feature", "quality/**/*.feature"]
 contents: ['(?m)^\s*#']
 ---
 
@@ -11,4 +11,4 @@ Leave every `#` comment out of a `.feature` file. If a scenario needs a comment 
 
 ## Verify
 
-- `grep -rnE '^[[:space:]]*#' features/ --include=*.feature` finds nothing.
+- `grep -rnE '^[[:space:]]*#' features/ quality/ --include=*.feature` finds nothing.

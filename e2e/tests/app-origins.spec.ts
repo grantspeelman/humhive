@@ -5,7 +5,7 @@ import { deploy, emptyStore, loopback, storePage, type App } from './store';
 // the root of a port of its own on the store's name, so the browser keeps
 // each app's saved data apart from every other's, and an app's page can't
 // reach the store's API. These tests are the proof of that security
-// requirement until the quality suite exists (ADR 0030).
+// requirement until the quality suite can drive a browser (ADR 0030).
 
 test.beforeEach(async ({ request }) => emptyStore(request));
 

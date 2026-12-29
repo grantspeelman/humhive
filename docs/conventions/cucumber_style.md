@@ -1,5 +1,5 @@
 ---
-paths: ["features/**"]
+paths: ["features/**", "quality/**"]
 ---
 
 # Cucumber style
@@ -53,7 +53,7 @@ A scenario in `quality/` states one quality requirement as a quality attribute s
 The tags below apply in both `features/` and `quality/`; a quality scenario also carries its ISO 25010 tag.
 
 - `@pending` marks a scenario that's written but not built; godog skips it (`Tags: "~@pending"` in `features/features_test.go`; the `quality/` runner skips it the same way).
-- `@sN` names the plan slice that builds it; that slice removes `@pending` and defines the steps. `@sN` stays after `@pending` goes, as a record of which slice built the scenario.
+- `@sN` names the plan slice that builds it; that slice removes `@pending` and defines the steps. `@sN` stays after `@pending` goes, as a record of which slice built the scenario. A scenario for work no plan has sliced yet carries `@pending` alone.
 - Tag every scenario the user hasn't decided with `@assumed`; an untagged scenario is one the user decided. Remove `@assumed` once the user confirms the scenario. The source of an `@assumed` scenario is recorded in the plan or discovery doc, not in the feature file.
 
 Tags go on the line above `Scenario:`:

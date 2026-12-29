@@ -1,14 +1,19 @@
 # The check behind `rake go:test_staged` (rakelib/go.rake), which the
 # pre-commit hook runs (lefthook.yml): `go test` on the root Go module's
 # packages that have staged Go files, and on ./features (the godog
-# scenarios) when a feature file in features/ is staged. Only those
+# scenarios) when a feature file in features/ is staged, or ./quality (the
+# quality scenarios, ADR 0030) when one in quality/ is. Only those
 # packages: not the whole module, and not the packages that import them,
 # to keep the hook quick. CI runs everything. The plain build only, without
 # -tags e2e.
 #
-# Only staged Go files and features/*.feature files pick packages. A staged
-# testdata file, go.mod or go.sum, embedded file or schema.graphql change
-# triggers no tests on its own.
+# Only staged Go files and the feature files in features/ and quality/ pick
+# packages. A staged testdata file, go.mod or go.sum, embedded file or
+# schema.graphql change triggers no tests on its own.
+#
+# The quality suite runs in a go test of its own, with -count=1: its
+# scenarios build humhive and run it, which go test's cache can't see, so a
+# cached pass could hide a change to the store.
 #
 # The staged files come from git (`git diff --cached --name-only`), with
 # renames split into a deletion and an addition, so a file moved out of a
@@ -30,6 +35,7 @@ require_relative "streaming"
 module Humhive
   class GoTestStaged
     FEATURES = "features"
+    QUALITY = "quality"
     LIST_FORMAT = "{{.Dir}}\t{{len .GoFiles}} {{len .TestGoFiles}} {{len .XTestGoFiles}}"
 
     # root is the repository root, where the root Go module is. Every
@@ -48,9 +54,14 @@ module Humhive
         return
       end
 
-      command = ["go", "test", *packages]
-      @out.puts command.join(" ")
-      raise Error, "FAIL: #{command.join(' ')}" unless stream_in_root(*command)
+      quality, others = packages.partition { |package| package == "./#{QUALITY}" }
+      commands = []
+      commands << ["go", "test", *others] unless others.empty?
+      commands << ["go", "test", "-count=1", *quality] unless quality.empty?
+      commands.each do |command|
+        @out.puts command.join(" ")
+        raise Error, "FAIL: #{command.join(' ')}" unless stream_in_root(*command)
+      end
     end
 
     # The directories, relative to the root ("." for the root), that the
@@ -61,8 +72,8 @@ module Humhive
 
         if path.end_with?(".go")
           File.dirname(path)
-        elsif path.start_with?("#{FEATURES}/") && path.end_with?(".feature")
-          FEATURES
+        elsif path.end_with?(".feature")
+          [FEATURES, QUALITY].find { |suite| path.start_with?("#{suite}/") }
         end
       end.uniq.sort
     end
